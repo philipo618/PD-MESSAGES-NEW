@@ -1,1 +1,62 @@
 
+name: PD MESSAGES Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "PD-MESSAGES2-main.zip"
+      - ".github/workflows/android-build.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Extract Android project
+        run: |
+          mkdir extracted
+          unzip -q PD-MESSAGES2-main.zip -d extracted
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/extracted/PD-MESSAGES2-main" >> $GITHUB_ENV
+
+      - name: Prepare debug keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$PROJECT_DIR/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Build Debug APK
+        working-directory: extracted/PD-MESSAGES2-main
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PD-MESSAGES-Debug-APK
+          path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
