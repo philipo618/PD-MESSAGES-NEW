@@ -16,25 +16,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Prepare Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36-ext1" \
+            "build-tools;36.0.0"
 
-      - name: Extract Android project
+      - name: Extract project ZIP
         run: |
           mkdir extracted
           unzip -q PD-MESSAGES2-main.zip -d extracted
-          echo "PROJECT_DIR=$GITHUB_WORKSPACE/extracted/PD-MESSAGES2-main" >> $GITHUB_ENV
+          test -f extracted/PD-MESSAGES2-main/settings.gradle.kts
 
-      - name: Prepare debug keystore
+      - name: Create debug keystore
         run: |
           keytool -genkeypair -v \
-            -keystore "$PROJECT_DIR/debug.keystore" \
+            -keystore extracted/PD-MESSAGES2-main/debug.keystore \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -59,4 +65,3 @@ jobs:
           path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
