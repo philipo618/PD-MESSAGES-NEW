@@ -8,9 +8,14 @@ on:
       - "PD-MESSAGES2-main.zip"
       - ".github/workflows/android-build.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build PD MESSAGES APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -22,25 +27,62 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Prepare Android SDK
+      - name: Locate Android SDK
+        shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-36-ext1" \
-            "build-tools;36.0.0"
+          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
+          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Extract project ZIP
+          SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: Android SDK manager not found."
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "Using SDK manager: $SDKMANAGER"
+
+      - name: Accept Android SDK licenses
+        shell: bash
         run: |
-          mkdir extracted
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.1.0"
+
+      - name: Extract PD MESSAGES project
+        shell: bash
+        run: |
+          mkdir -p extracted
+
           unzip -q PD-MESSAGES2-main.zip -d extracted
-          test -f extracted/PD-MESSAGES2-main/settings.gradle.kts
 
-      - name: Create debug keystore
+          PROJECT_DIR="extracted/PD-MESSAGES2-main"
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "ERROR: Android project was not found in ZIP."
+            find extracted -maxdepth 3 -type f | head -100
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project extracted successfully."
+
+      - name: Create temporary Debug keystore
+        shell: bash
         run: |
           keytool -genkeypair -v \
-            -keystore extracted/PD-MESSAGES2-main/debug.keystore \
+            -keystore "$PROJECT_DIR/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -49,16 +91,41 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Build Debug APK
+      - name: Check build environment
+        shell: bash
         working-directory: extracted/PD-MESSAGES2-main
-        run: gradle --no-daemon assembleDebug
+        run: |
+          java -version
+          gradle --version
+          ls -la
+          test -f debug.keystore
 
-      - name: Upload APK
+      - name: Build Debug APK
+        shell: bash
+        working-directory: extracted/PD-MESSAGES2-main
+        run: |
+          gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK file was not generated."
+            find extracted/PD-MESSAGES2-main/app/build/outputs \
+              -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: PD-MESSAGES-Debug-APK
