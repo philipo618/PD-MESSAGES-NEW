@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   build:
-    name: Build PD MESSAGES APK
+    name: Build PD MESSAGES Debug and Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -64,6 +64,11 @@ jobs:
         run: |
           mkdir -p extracted
 
+          if [ ! -f "PD-MESSAGES2-main.zip" ]; then
+            echo "ERROR: PD-MESSAGES2-main.zip was not found."
+            exit 1
+          fi
+
           unzip -q PD-MESSAGES2-main.zip -d extracted
 
           PROJECT_DIR="extracted/PD-MESSAGES2-main"
@@ -77,6 +82,29 @@ jobs:
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
 
           echo "Project extracted successfully."
+
+      - name: Prepare permanent Release keystore
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks"
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "ERROR: Release keystore could not be created."
+            exit 1
+          fi
+
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+          echo "Release keystore prepared successfully."
 
       - name: Create temporary Debug keystore
         shell: bash
@@ -104,26 +132,64 @@ jobs:
           gradle --version
           ls -la
           test -f debug.keystore
+          test -s "$KEYSTORE_PATH"
 
-      - name: Build Debug APK
+      - name: Build Debug and Release APKs
         shell: bash
         working-directory: extracted/PD-MESSAGES2-main
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          gradle --no-daemon --stacktrace assembleDebug
+          if [ -z "$STORE_PASSWORD" ] || \
+             [ -z "$KEY_PASSWORD" ] || \
+             [ -z "$KEY_ALIAS" ]; then
+            echo "ERROR: One or more Release signing secrets are missing."
+            exit 1
+          fi
 
-      - name: Verify APK
+          gradle --no-daemon --stacktrace \
+            assembleDebug \
+            assembleRelease
+
+      - name: Verify generated APKs
         shell: bash
         run: |
-          APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/app-debug.apk"
+          DEBUG_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/app-release.apk"
 
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK file was not generated."
+          if [ ! -f "$DEBUG_APK" ]; then
+            echo "ERROR: Debug APK was not generated."
+            exit 1
+          fi
+
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "ERROR: Release APK was not generated."
             find extracted/PD-MESSAGES2-main/app/build/outputs \
               -type f 2>/dev/null || true
             exit 1
           fi
 
-          ls -lh "$APK"
+          echo "Both APK files were generated:"
+          ls -lh "$DEBUG_APK" "$RELEASE_APK"
+
+      - name: Verify Release APK signature
+        shell: bash
+        run: |
+          RELEASE_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/app-release.apk"
+
+          APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+
+          if [ ! -f "$APKSIGNER" ]; then
+            echo "ERROR: apksigner was not found."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK"
+
+          echo "Release APK signature verification completed."
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -132,3 +198,11 @@ jobs:
           path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PD-MESSAGES-Release-APK
+          path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
