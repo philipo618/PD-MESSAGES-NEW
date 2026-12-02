@@ -319,17 +319,18 @@ jobs:
             exit 1
           fi
 
-          BADGING=$("$AAPT2" dump badging "$RELEASE_APK" | head -n 5)
-          echo "$BADGING"
+          BADGING=$("$AAPT2" dump badging "$RELEASE_APK")
 
-          PKG_NAME=$(printf '%s\n' "$BADGING" \
-            | sed -n "s/.*name='\([^']*\)'.*/\1/p" | head -n 1)
+          PACKAGE_LINE=$(printf '%s\n' "$BADGING" | grep "^package:" | head -n 1)
 
-          VER_CODE=$(printf '%s\n' "$BADGING" \
-            | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
+          PKG_NAME=$(printf '%s\n' "$PACKAGE_LINE" \
+            | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
 
-          VER_NAME=$(printf '%s\n' "$BADGING" \
-            | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+          VER_CODE=$(printf '%s\n' "$PACKAGE_LINE" \
+            | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+
+          VER_NAME=$(printf '%s\n' "$PACKAGE_LINE" \
+            | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
 
           echo "Package: $PKG_NAME"
           echo "Version code: $VER_CODE"
@@ -341,12 +342,12 @@ jobs:
           fi
 
           if [ -z "$VER_CODE" ] || [ "$VER_CODE" -lt 2 ]; then
-            echo "ERROR: Release versionCode must be at least 2." >&2
+            echo "ERROR: Invalid versionCode." >&2
             exit 1
           fi
 
           if [ -z "$VER_NAME" ]; then
-            echo "ERROR: Release versionName is empty." >&2
+            echo "ERROR: versionName is empty." >&2
             exit 1
           fi
 
@@ -357,6 +358,8 @@ jobs:
           cat "${RELEASE_APK}.sha256"
 
           ls -lh "$DEBUG_APK" "$RELEASE_APK"
+
+          echo "APK metadata verification passed."
 
       - name: Verify Release APK signature and enforce expected fingerprint
         shell: bash
