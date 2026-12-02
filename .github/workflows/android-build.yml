@@ -1,11 +1,18 @@
-
 name: PD MESSAGES Android Build
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
-      - "PD-MESSAGES2-main.zip"
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
       - ".github/workflows/android-build.yml"
 
 permissions:
@@ -18,7 +25,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # 1. Download repository files
+      # 1. Checkout repository directly at root
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -33,14 +40,21 @@ jobs:
       - name: Locate Android SDK
         shell: bash
         run: |
+          set -euo pipefail
+
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME}" ]; then
+            echo "ERROR: ANDROID_HOME is not configured on the runner." >&2
+            exit 1
+          fi
+
           echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
           echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
 
           SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" \
-            -type f -name sdkmanager | sort -V | tail -n 1)
+            -type f -name sdkmanager | sort -V | tail -n 1 || true)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: Android SDK manager not found."
+            echo "ERROR: Android SDK manager not found." >&2
             exit 1
           fi
 
@@ -50,104 +64,114 @@ jobs:
       - name: Accept Android SDK licenses
         shell: bash
         run: |
+          set +o pipefail
           yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" --licenses || true
+            --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
 
       # 5. Install SDK versions required by the project
       - name: Install Android SDK packages
         shell: bash
         run: |
+          set -euo pipefail
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.1.0"
 
-      # 6. Extract the Android project from ZIP
-      - name: Extract PD MESSAGES project
+      # 6. Verify repository-root Android project files and enable Gradle wrapper
+      - name: Verify Android project root and Gradle wrapper
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          ZIP_FILE="PD-MESSAGES2-main.zip"
+          for required_file in \
+            "settings.gradle.kts" \
+            "build.gradle.kts" \
+            "app/build.gradle.kts" \
+            "gradle.properties" \
+            "gradlew" \
+            "gradle/wrapper/gradle-wrapper.properties" \
+            "gradle/wrapper/gradle-wrapper.jar"; do
+            if [ ! -f "$required_file" ]; then
+              echo "ERROR: Required Android project file missing: $required_file" >&2
+              exit 1
+            fi
+          done
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP file not found."
-            exit 1
-          fi
+          chmod +x gradlew
+          echo "Verified repository root Android project and enabled ./gradlew."
 
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+      # 7. Enable Gradle caching while using the repository's own Gradle wrapper (9.3.1)
+      - name: Configure Gradle wrapper caching
+        uses: gradle/actions/setup-gradle@v4
 
-          PROJECT_DIR="extracted/PD-MESSAGES2-main"
-
-          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            echo "ERROR: Android project root not found."
-            find extracted -maxdepth 3 -type f | head -100
-            exit 1
-          fi
-
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: app/build.gradle.kts not found."
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Android project extracted successfully."
-
-      # 7. Prepare permanent Release keystore from GitHub Secret
+      # 8. Prepare permanent Release keystore from GitHub Secret
       - name: Prepare Release keystore
         shell: bash
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          set -e
+          set -euo pipefail
 
-          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing."
+          if [ -z "${RELEASE_KEYSTORE_BASE64:-}" ]; then
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing or empty." >&2
             exit 1
           fi
 
           KEYSTORE_FILE="$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks"
 
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" \
-            | base64 --decode > "$KEYSTORE_FILE"
+          if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" \
+            | tr -d '[:space:]' \
+            | base64 --decode > "$KEYSTORE_FILE"; then
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 could not be base64-decoded." >&2
+            rm -f "$KEYSTORE_FILE"
+            exit 1
+          fi
 
           if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "ERROR: Keystore file is empty or invalid."
+            echo "ERROR: Decoded release keystore file is empty." >&2
+            rm -f "$KEYSTORE_FILE"
             exit 1
           fi
 
           chmod 600 "$KEYSTORE_FILE"
-
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-
           echo "Release keystore prepared."
 
-      # 8. Create temporary Debug keystore
-      - name: Create Debug keystore
+      # 9. Ensure debug.keystore is available for debugConfig without committing it
+      - name: Prepare Debug keystore
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          keytool -genkeypair -v \
-            -keystore "$PROJECT_DIR/debug.keystore" \
+          if [ ! -s "debug.keystore" ] && [ -s "debug.keystore.base64" ]; then
+            tr -d '[:space:]' < "debug.keystore.base64" \
+              | base64 --decode > "debug.keystore"
+            chmod 600 "debug.keystore"
+          fi
+
+          if [ -s "debug.keystore" ] && keytool -list \
+            -keystore "debug.keystore" \
             -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+            -alias androiddebugkey >/dev/null 2>&1; then
+            echo "Debug keystore verified."
+          else
+            rm -f "debug.keystore"
+            keytool -genkeypair -noprompt \
+              -keystore "debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+            chmod 600 "debug.keystore"
+            echo "Generated temporary debug.keystore for CI build."
+          fi
 
-      # 9. Install the exact Gradle version used by the project
-      - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
-
-      # 10. Verify signing secrets and keystore alias
+      # 10. Verify all Release signing secrets, keystore, password, and alias together
       - name: Verify Release signing configuration
         shell: bash
         env:
@@ -155,33 +179,60 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          set -e
+          set -euo pipefail
 
-          if [ -z "$STORE_PASSWORD" ] || \
-             [ -z "$KEY_PASSWORD" ] || \
-             [ -z "$KEY_ALIAS" ]; then
-            echo "ERROR: One or more signing secrets are missing."
+          if [ -z "${KEYSTORE_PATH:-}" ] || [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "ERROR: Decoded release keystore is missing or empty." >&2
             exit 1
           fi
 
-          if [ "$KEY_ALIAS" != "pd-messages" ]; then
-            echo "ERROR: Unexpected key alias."
+          if [ -z "${STORE_PASSWORD:-}" ]; then
+            echo "ERROR: RELEASE_STORE_PASSWORD secret is missing or empty." >&2
             exit 1
           fi
 
-          keytool -list \
+          if [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "ERROR: RELEASE_KEY_PASSWORD secret is missing or empty." >&2
+            exit 1
+          fi
+
+          if [ -z "${KEY_ALIAS:-}" ]; then
+            echo "ERROR: RELEASE_KEY_ALIAS secret is missing or empty." >&2
+            exit 1
+          fi
+
+          if ! keytool -list \
             -keystore "$KEYSTORE_PATH" \
-            -storepass "$STORE_PASSWORD" \
-            -alias "$KEY_ALIAS" > /dev/null
+            -storepass:env STORE_PASSWORD \
+            -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "ERROR: Release keystore verification failed. Check RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, and RELEASE_KEY_ALIAS." >&2
+            exit 1
+          fi
 
-          echo "Release keystore and alias verified."
+          VERIFY_TMP_KS="$RUNNER_TEMP/verify-keycheck.p12"
+          trap 'rm -f "$VERIFY_TMP_KS"' EXIT
+          rm -f "$VERIFY_TMP_KS"
 
-      # 11. Adapt the existing signing configuration without changing the ZIP
-      - name: Configure Release signing alias
+          if ! keytool -importkeystore -noprompt \
+            -srckeystore "$KEYSTORE_PATH" \
+            -srcstorepass:env STORE_PASSWORD \
+            -srcalias "$KEY_ALIAS" \
+            -srckeypass:env KEY_PASSWORD \
+            -destkeystore "$VERIFY_TMP_KS" \
+            -deststoretype PKCS12 \
+            -deststorepass "TempVerifyOnly#1" \
+            -destkeypass "TempVerifyOnly#1" >/dev/null 2>&1; then
+            echo "ERROR: RELEASE_KEY_PASSWORD failed to unlock the configured alias in the release keystore." >&2
+            exit 1
+          fi
+
+          echo "Release keystore, store password, alias, and key password verified."
+
+      # 11. Bind KEY_ALIAS dynamically in the ephemeral CI workspace without altering repo config
+      - name: Configure Release signing alias in runner workspace
         shell: bash
-        working-directory: extracted/PD-MESSAGES2-main
         run: |
-          set -e
+          set -euo pipefail
 
           python3 - <<'PY'
           from pathlib import Path
@@ -193,48 +244,49 @@ jobs:
           new = 'keyAlias = System.getenv("KEY_ALIAS") ?: "upload"'
 
           if new in content:
-              print("Signing alias is already configurable.")
+              print("Signing alias is already dynamically configured.")
           elif content.count(old) == 1:
               path.write_text(
                   content.replace(old, new, 1),
-                  encoding="utf-8"
+                  encoding="utf-8",
               )
-              print("Release signing alias configured.")
+              print("Configured dynamic KEY_ALIAS in CI runner workspace.")
           else:
               raise SystemExit(
-                  "ERROR: Expected signing alias line was not found exactly once."
+                  "ERROR: Expected signing alias line was not found exactly once in app/build.gradle.kts."
               )
           PY
 
       # 12. Check build environment
       - name: Check build environment
         shell: bash
-        working-directory: extracted/PD-MESSAGES2-main
         run: |
-          set -e
+          set -euo pipefail
 
           java -version
-          gradle --version
+          ./gradlew --version
 
           test -f settings.gradle.kts
+          test -f build.gradle.kts
           test -f app/build.gradle.kts
+          test -f gradle.properties
+          test -f gradle/wrapper/gradle-wrapper.properties
           test -f debug.keystore
           test -s "$KEYSTORE_PATH"
 
           echo "Build environment checks passed."
 
-      # 13. Build both APK variants
+      # 13. Build both APK variants from repository root using ./gradlew
       - name: Build Debug and Release APKs
         shell: bash
-        working-directory: extracted/PD-MESSAGES2-main
         env:
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
-          set -e
+          set -euo pipefail
 
-          gradle --no-daemon --stacktrace \
+          ./gradlew --no-daemon --stacktrace \
             assembleDebug \
             assembleRelease
 
@@ -242,60 +294,76 @@ jobs:
       - name: Verify generated APK files
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          DEBUG_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/app-debug.apk"
-          RELEASE_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/app-release.apk"
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
 
           if [ ! -f "$DEBUG_APK" ]; then
-            echo "ERROR: Debug APK was not generated."
+            echo "ERROR: Debug APK was not generated at $DEBUG_APK." >&2
+            find app/build/outputs -type f 2>/dev/null || true
             exit 1
           fi
 
           if [ ! -f "$RELEASE_APK" ]; then
-            echo "ERROR: Release APK was not generated."
-            find extracted/PD-MESSAGES2-main/app/build/outputs \
-              -type f 2>/dev/null || true
+            echo "ERROR: Release APK was not generated at $RELEASE_APK." >&2
+            find app/build/outputs -type f 2>/dev/null || true
             exit 1
           fi
 
           ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
-      # 15. Verify Release APK signature
+      # 15. Verify Release APK signature and print certificate SHA-256 fingerprint
       - name: Verify Release APK signature
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          RELEASE_APK="extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/app-release.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
 
-          if [ ! -f "$APKSIGNER" ]; then
-            echo "ERROR: apksigner not found."
+          if [ ! -x "$APKSIGNER" ]; then
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)
+          fi
+
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: Android SDK apksigner not found." >&2
             exit 1
           fi
 
-          "$APKSIGNER" verify \
-            --verbose \
-            --print-certs \
-            "$RELEASE_APK"
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
+          printf '%s\n' "$VERIFY_OUTPUT"
 
-          echo "Release APK signature verified successfully."
+          SHA256_LINE=$(printf '%s\n' "$VERIFY_OUTPUT" | grep -i "SHA-256 digest" | head -n 1 || true)
+          if [ -z "$SHA256_LINE" ]; then
+            echo "ERROR: Could not extract SHA-256 certificate fingerprint." >&2
+            exit 1
+          fi
 
-      # 16. Upload Debug APK
+          echo "Release signing certificate fingerprint: $SHA256_LINE"
+          echo "Note: Updating an existing installed APK requires this SHA-256 fingerprint to match the installed APK's certificate."
+
+      # 16. Upload Debug APK artifact
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: PD-MESSAGES-Debug-APK
-          path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
-      # 17. Upload signed Release APK
+      # 17. Upload signed Release APK artifact
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: PD-MESSAGES-Release-APK
-          path: extracted/PD-MESSAGES2-main/app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      # 18. Remove temporary decoded release keystore
+      - name: Clean up temporary release keystore
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${KEYSTORE_PATH:-}" "$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks" "$RUNNER_TEMP/verify-keycheck.p12"
