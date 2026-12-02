@@ -62,7 +62,7 @@ object DefaultPackageArchiveInspector : PackageArchiveInspector {
 object DefaultApkVerifier : ApkVerifierDelegate {
 
   const val EXPECTED_RELEASE_CERT_SHA256 =
-    "46d860559ab62abb762432351d7eab6605a4fcffb6ffeb4fee153f35d6b7629c"
+    "46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c"
 
   fun normalizeFingerprint(raw: String): String =
     raw.trim()
