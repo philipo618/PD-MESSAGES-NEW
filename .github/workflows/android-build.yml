@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    name: Build PD MESSAGES Debug and Signed Release
+    name: Build, Test, Verify & Package PD MESSAGES
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -276,8 +276,8 @@ jobs:
 
           echo "Build environment checks passed."
 
-      # 13. Build both APK variants from repository root using ./gradlew
-      - name: Build Debug and Release APKs
+      # 13. Run unit tests, Android Lint, and build Debug & Signed Release APKs
+      - name: Run tests, lint, and build Debug and Release APKs
         shell: bash
         env:
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -287,11 +287,13 @@ jobs:
           set -euo pipefail
 
           ./gradlew --no-daemon --stacktrace \
+            testDebugUnitTest \
+            lintDebug \
             assembleDebug \
             assembleRelease
 
-      # 14. Verify that both APK files exist
-      - name: Verify generated APK files
+      # 14. Verify generated APK files, package ID, version info, and SHA-256 checksums
+      - name: Verify APK metadata and compute SHA-256 checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -311,15 +313,54 @@ jobs:
             exit 1
           fi
 
+          AAPT2="$ANDROID_HOME/build-tools/36.1.0/aapt2"
+          if [ ! -x "$AAPT2" ]; then
+            AAPT2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1 || true)
+          fi
+
+          if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
+            echo "ERROR: Android SDK aapt2 not found." >&2
+            exit 1
+          fi
+
+          BADGING=$("$AAPT2" dump badging "$RELEASE_APK" | head -n 5)
+          echo "$BADGING"
+
+          PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | head -n 1)
+          VER_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
+          VER_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+
+          echo "Release packageName=$PKG_NAME versionCode=$VER_CODE versionName=$VER_NAME"
+
+          if [ "$PKG_NAME" != "com.aistudio.pdmessages.pdxsmq" ]; then
+            echo "ERROR: Unexpected Release package ID: $PKG_NAME" >&2
+            exit 1
+          fi
+
+          if [ -z "$VER_CODE" ] || [ "$VER_CODE" -lt 2 ]; then
+            echo "ERROR: Release versionCode ($VER_CODE) must be >= 2." >&2
+            exit 1
+          fi
+
+          if [ -z "$VER_NAME" ]; then
+            echo "ERROR: Release versionName is empty." >&2
+            exit 1
+          fi
+
+          sha256sum "$DEBUG_APK" > "${DEBUG_APK}.sha256"
+          sha256sum "$RELEASE_APK" > "${RELEASE_APK}.sha256"
+          cat "${DEBUG_APK}.sha256"
+          cat "${RELEASE_APK}.sha256"
           ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
-      # 15. Verify Release APK signature and print certificate SHA-256 fingerprint
-      - name: Verify Release APK signature
+      # 15. Verify Release APK signature and enforce expected certificate SHA-256 fingerprint
+      - name: Verify Release APK signature and enforce expected fingerprint
         shell: bash
         run: |
           set -euo pipefail
 
           RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          EXPECTED_SHA256="46d860559ab62abb762432351d7eab6605a4fcffb6ffeb4fee153f35d6b7629c"
           APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
 
           if [ ! -x "$APKSIGNER" ]; then
@@ -334,21 +375,34 @@ jobs:
           VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
           printf '%s\n' "$VERIFY_OUTPUT"
 
-          SHA256_LINE=$(printf '%s\n' "$VERIFY_OUTPUT" | grep -i "SHA-256 digest" | head -n 1 || true)
-          if [ -z "$SHA256_LINE" ]; then
-            echo "ERROR: Could not extract SHA-256 certificate fingerprint." >&2
+          RAW_DIGEST=$(printf '%s\n' "$VERIFY_OUTPUT" \
+            | sed -n 's/.*SHA-256 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
+            | head -n 1 || true)
+          ACTUAL_SHA256=$(printf '%s' "$RAW_DIGEST" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          NORMALIZED_EXPECTED=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+
+          if [ -z "$ACTUAL_SHA256" ]; then
+            echo "ERROR: Could not extract certificate SHA-256 fingerprint from apksigner output." >&2
             exit 1
           fi
 
-          echo "Release signing certificate fingerprint: $SHA256_LINE"
-          echo "Note: Updating an existing installed APK requires this SHA-256 fingerprint to match the installed APK's certificate."
+          echo "Normalized Release certificate SHA-256: $ACTUAL_SHA256"
+
+          if [ "$ACTUAL_SHA256" != "$NORMALIZED_EXPECTED" ]; then
+            echo "ERROR: Release APK signing certificate SHA-256 ($ACTUAL_SHA256) does not match expected fingerprint ($NORMALIZED_EXPECTED)." >&2
+            exit 1
+          fi
+
+          echo "Release APK signature verified and matched expected PD MESSAGES certificate."
 
       # 16. Upload Debug APK artifact
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: PD-MESSAGES-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -357,7 +411,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PD-MESSAGES-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 30
 

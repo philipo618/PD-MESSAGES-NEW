@@ -40,6 +40,7 @@ data class AvailableReleaseInfo(
   val expectedSha256: String? = null,
   val sha256AssetUrl: String? = null,
   val htmlUrl: String = "",
+  val declaredVersionCode: Long? = null,
 )
 
 data class ParsedVersion(
@@ -98,19 +99,41 @@ object VersionComparator {
 
 object ReleaseAssetMapper {
 
-  private val sha256HexRegex = Regex("""(?i)\b([a-f0-9]{64})\b""")
-  private val sha256LineRegex = Regex("""(?im)(?:sha-?256|checksum)\s*[:=]\s*([a-f0-9]{64})\b""")
+  private val sha256HexRegex = Regex("""^[a-f0-9]{64}$""")
+  private val sha256LineRegex = Regex("""(?im)(?:sha-?256|checksum)\s*[:=]\s*([a-f0-9:\s]{64,128})""")
+  private val versionCodeLineRegex = Regex("""(?im)versionCode\s*[:=]\s*(\d+)""")
+
+  fun normalizeSha256(raw: String?): String? {
+    if (raw.isNullOrBlank()) return null
+    val cleaned =
+      raw.trim()
+        .removePrefix("sha256:")
+        .removePrefix("SHA256:")
+        .removePrefix("SHA-256:")
+        .replace(":", "")
+        .replace(" ", "")
+        .lowercase(Locale.ROOT)
+    return cleaned.takeIf { sha256HexRegex.matches(it) }
+  }
 
   fun mapRelease(dto: GitHubReleaseDto): AvailableReleaseInfo? {
-    if (dto.draft) return null
+    if (dto.draft || dto.prerelease) return null
     val tag = dto.tagName.trim()
     if (tag.isBlank()) return null
 
-    // Strictly choose .apk release assets and ignore .zip, .aab, unsigned APKs when signed exists
+    // Strictly select signed release .apk assets over HTTPS and ignore debug, unsigned, test, or unrelated files.
     val apkCandidates =
       dto.assets.filter { asset ->
         val lowerName = asset.name.trim().lowercase(Locale.ROOT)
-        lowerName.endsWith(".apk") && asset.browserDownloadUrl.startsWith("https://", ignoreCase = true)
+        val isApk = lowerName.endsWith(".apk")
+        val isHttps = asset.browserDownloadUrl.startsWith("https://", ignoreCase = true)
+        val isIgnoredVariant =
+          "debug" in lowerName ||
+            "unsigned" in lowerName ||
+            "androidtest" in lowerName ||
+            "-test" in lowerName
+        val hasValidSizeIfReported = asset.size == 0L || asset.size > 1024L
+        isApk && isHttps && !isIgnoredVariant && hasValidSizeIfReported
       }
     if (apkCandidates.isEmpty()) return null
 
@@ -120,24 +143,29 @@ object ReleaseAssetMapper {
         var score = 0
         if ("release" in lower) score += 4
         if ("pd" in lower || "messages" in lower) score += 2
-        if ("unsigned" !in lower) score += 3
-        if ("debug" !in lower) score += 1
+        if ("aligned" in lower || "signed" in lower) score += 1
         score
       }.first()
 
+    val chosenLower = chosenApk.name.trim().lowercase(Locale.ROOT)
     val sha256Asset =
       dto.assets.firstOrNull { asset ->
         val lower = asset.name.trim().lowercase(Locale.ROOT)
-        (lower.endsWith(".sha256") || lower.endsWith(".sha256sum") || lower == "${chosenApk.name.lowercase(Locale.ROOT)}.sha256") &&
+        (lower == "$chosenLower.sha256" || lower == "$chosenLower.sha256sum") &&
+          asset.browserDownloadUrl.startsWith("https://", ignoreCase = true)
+      } ?: dto.assets.firstOrNull { asset ->
+        val lower = asset.name.trim().lowercase(Locale.ROOT)
+        "debug" !in lower &&
+          (lower.endsWith(".sha256") || lower.endsWith(".sha256sum")) &&
           asset.browserDownloadUrl.startsWith("https://", ignoreCase = true)
       }
 
     val digestHex =
-      chosenApk.digest
-        ?.removePrefix("sha256:")
-        ?.trim()
-        ?.takeIf { sha256HexRegex.matches(it) }
-        ?: sha256LineRegex.find(dto.body)?.groupValues?.getOrNull(1)
+      normalizeSha256(chosenApk.digest)
+        ?: sha256LineRegex.find(dto.body)?.groupValues?.getOrNull(1)?.let(::normalizeSha256)
+
+    val declaredVersionCode =
+      versionCodeLineRegex.find(dto.body)?.groupValues?.getOrNull(1)?.toLongOrNull()
 
     return AvailableReleaseInfo(
       tagName = tag,
@@ -149,9 +177,10 @@ object ReleaseAssetMapper {
       apkAssetName = chosenApk.name,
       apkDownloadUrl = chosenApk.browserDownloadUrl,
       apkSizeBytes = chosenApk.size.coerceAtLeast(0L),
-      expectedSha256 = digestHex?.lowercase(Locale.ROOT),
+      expectedSha256 = digestHex,
       sha256AssetUrl = sha256Asset?.browserDownloadUrl,
       htmlUrl = dto.htmlUrl,
+      declaredVersionCode = declaredVersionCode,
     )
   }
 
@@ -163,7 +192,11 @@ object ReleaseAssetMapper {
       body.lines()
         .map { it.trim() }
         .filter { it.isNotBlank() }
-        .filterNot { it.startsWith("#") || sha256LineRegex.containsMatchIn(it) }
+        .filterNot {
+          it.startsWith("#") ||
+            sha256LineRegex.containsMatchIn(it) ||
+            versionCodeLineRegex.containsMatchIn(it)
+        }
         .map { line ->
           line
             .removePrefix("- ")

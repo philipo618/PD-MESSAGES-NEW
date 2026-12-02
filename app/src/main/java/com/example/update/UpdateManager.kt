@@ -51,7 +51,7 @@ sealed class UpdateStatus {
 }
 
 data class UpdateUiState(
-  val installedVersion: String = "1.0",
+  val installedVersion: String = "1.1",
   val status: UpdateStatus = UpdateStatus.Idle,
   val availableRelease: AvailableReleaseInfo? = null,
   val showPulseIndicator: Boolean = false,
@@ -69,6 +69,7 @@ class UpdateManager(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val installedVersion: String by lazy { readInstalledVersionName(context) }
+  private val installedVersionCode: Long by lazy { readInstalledVersionCode(context) }
 
   private val _uiState =
     MutableStateFlow(UpdateUiState(installedVersion = readInstalledVersionName(context)))
@@ -126,8 +127,10 @@ class UpdateManager(
         is ReleaseFetchResult.Found -> {
           preferencesRepository.updateLastUpdateCheckMs(now)
           val rel = res.release
-          val isNewer = VersionComparator.isNewer(rel.versionDisplay, installedVersion)
-          if (isNewer) {
+          val isNewerVersionName = VersionComparator.isNewer(rel.versionDisplay, installedVersion)
+          val isNewerVersionCode =
+            rel.declaredVersionCode == null || rel.declaredVersionCode > installedVersionCode
+          if (isNewerVersionName && isNewerVersionCode) {
             val isDismissedForBanner = !manual && prefs.skippedUpdateTag == rel.tagName
             _uiState.value =
               _uiState.value.copy(
@@ -187,9 +190,19 @@ class UpdateManager(
           _uiState.value.copy(
             status = UpdateStatus.Downloading(release, 0L, release.apkSizeBytes),
           )
+        val expectsSha = release.expectedSha256 != null || release.sha256AssetUrl != null
         val expectedSha =
           release.expectedSha256
             ?: release.sha256AssetUrl?.let { apiClient.fetchSha256Text(it) }
+
+        if (expectsSha && expectedSha.isNullOrBlank()) {
+          _uiState.value =
+            _uiState.value.copy(
+              status = UpdateStatus.Failed("Unable to fetch or validate release SHA-256 checksum.", release),
+              showPulseIndicator = false,
+            )
+          return@launch
+        }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetApk = File(updatesDir, "pd_messages_${release.versionDisplay}.apk")
@@ -210,7 +223,16 @@ class UpdateManager(
 
         downloadResult
           .onSuccess { downloadedFile ->
-            when (val verification = apkVerifier.verify(context, downloadedFile, expectedSha)) {
+            val verification =
+              apkVerifier.verify(
+                context = context,
+                apkFile = downloadedFile,
+                expectedSha256 = expectedSha,
+                installedVersionCode = installedVersionCode,
+                requireSha256 = expectsSha,
+                expectedSigningCertSha256 = DefaultApkVerifier.EXPECTED_RELEASE_CERT_SHA256,
+              )
+            when (verification) {
               is ApkVerificationResult.Verified -> {
                 _uiState.value =
                   _uiState.value.copy(
@@ -229,11 +251,13 @@ class UpdateManager(
                 _uiState.value =
                   _uiState.value.copy(
                     status = UpdateStatus.Failed(verification.reason, release),
+                    showPulseIndicator = false,
                   )
               }
             }
           }
           .onFailure { err ->
+            targetApk.delete()
             val msg =
               if (cancelFlag.get()) "Update download cancelled."
               else err.localizedMessage ?: "Failed to download APK."
@@ -285,6 +309,9 @@ class UpdateManager(
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+      check(installIntent.resolveActivity(activityContext.packageManager) != null) {
+        "No Android package installer activity is available on this device."
+      }
       activityContext.startActivity(installIntent)
       true
     }
@@ -330,7 +357,24 @@ class UpdateManager(
           @Suppress("DEPRECATION")
           context.packageManager.getPackageInfo(context.packageName, 0)
         }
-      pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.0"
-    }.getOrDefault("1.0")
+      pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.1"
+    }.getOrDefault("1.1")
+  }
+
+  private fun readInstalledVersionCode(context: Context): Long {
+    return runCatching {
+      val pkgInfo =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(0L),
+          )
+        } else {
+          @Suppress("DEPRECATION")
+          context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode
+      else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
+    }.getOrDefault(0L)
   }
 }

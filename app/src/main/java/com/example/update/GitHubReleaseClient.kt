@@ -54,7 +54,6 @@ class GitHubReleaseClient(
             ReleaseFetchResult.Found(mapped)
           }
           404 -> {
-            // Repository may not have a "latest" non-prerelease tag yet; check list endpoint cleanly
             val listUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
             val (listCode, listBody) = executeGet(listUrl)
             if (listCode in 200..299) {
@@ -87,7 +86,7 @@ class GitHubReleaseClient(
       runCatching {
         val (code, body) = executeGet(url)
         if (code in 200..299) {
-          sha256Regex.find(body)?.groupValues?.getOrNull(1)?.lowercase()
+          sha256Regex.find(body)?.groupValues?.getOrNull(1)?.let(ReleaseAssetMapper::normalizeSha256)
         } else {
           null
         }
@@ -114,8 +113,8 @@ class GitHubReleaseClient(
         try {
           val code = conn.responseCode
           require(code in 200..299) { "Download failed with HTTP $code." }
-          val totalBytes =
-            conn.contentLengthLong.takeIf { it > 0L } ?: expectedSizeBytes.coerceAtLeast(-1L)
+          val contentLength = conn.contentLengthLong
+          val totalBytes = contentLength.takeIf { it > 0L } ?: expectedSizeBytes.coerceAtLeast(-1L)
           val buffer = ByteArray(16 * 1024)
           var totalRead = 0L
           conn.inputStream.use { input ->
@@ -134,9 +133,18 @@ class GitHubReleaseClient(
             }
           }
           require(totalRead > 1024L) { "Downloaded APK file is incomplete or empty." }
+          if (contentLength > 0L) {
+            require(totalRead == contentLength) {
+              "Incomplete APK download ($totalRead of $contentLength bytes)."
+            }
+          }
           if (destFile.exists()) destFile.delete()
           check(tempFile.renameTo(destFile)) { "Could not finalize downloaded APK file." }
           destFile
+        } catch (t: Throwable) {
+          tempFile.delete()
+          destFile.delete()
+          throw t
         } finally {
           conn.disconnect()
         }
