@@ -1127,7 +1127,7 @@ fun GroupConversationScreen(
       text = {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
           Text(
-            text = "${recips.size} recipient(s) • Overall: ${MessageStatus.fromStorage(liveMsg.overallStatus).name}",
+            text = "${recips.size} recipient(s) • Overall: ${MessageStatus.fromStorage(liveMsg.overallStatus).userFriendlyLabel()}",
             style = MaterialTheme.typography.bodySmall,
             color = theme.textSecondary,
           )
@@ -1159,7 +1159,7 @@ fun GroupConversationScreen(
                   }
                   GroupStatusIcon(status = rStatus, tint = theme.textSecondary)
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text(rStatus.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = theme.textPrimary)
+                  Text(rStatus.userFriendlyLabel(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = theme.textPrimary)
                 }
               }
             }
@@ -1604,13 +1604,12 @@ internal fun GroupStatusIcon(
   when (status) {
     MessageStatus.DELIVERED ->
       Icon(Icons.Default.DoneAll, contentDescription = "Delivered", tint = Color(0xFF60A5FA), modifier = Modifier.size(14.dp))
-    MessageStatus.SENT ->
-      Icon(Icons.Default.Check, contentDescription = "Sent", tint = tint.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
+    MessageStatus.SENT,
     MessageStatus.UNCONFIRMED ->
-      Icon(Icons.Default.WarningAmber, contentDescription = "Unconfirmed", tint = Color(0xFFFDE68A), modifier = Modifier.size(13.dp))
+      Icon(Icons.Default.Check, contentDescription = "Sent", tint = tint.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
     MessageStatus.FAILED ->
       Icon(Icons.Default.ErrorOutline, contentDescription = "Failed", tint = Color(0xFFFFB4AB), modifier = Modifier.size(14.dp))
     else ->
-      Icon(Icons.Default.Schedule, contentDescription = status.name, tint = tint.copy(alpha = 0.75f), modifier = Modifier.size(12.dp))
+      Icon(Icons.Default.Schedule, contentDescription = status.userFriendlyLabel(), tint = tint.copy(alpha = 0.75f), modifier = Modifier.size(12.dp))
   }
 }

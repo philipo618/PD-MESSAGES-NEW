@@ -20,6 +20,7 @@ import com.example.domain.MessageStatus
 import com.example.domain.ReplyProtocol
 import com.example.domain.ReplyTarget
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,7 +32,10 @@ sealed class SmsSendResult {
     val isEmulatorSimulated: Boolean = false,
   ) : SmsSendResult()
 
-  data class Rejected(val reason: String) : SmsSendResult()
+  data class Rejected(
+    val reason: String,
+    val isDuplicateIgnored: Boolean = false,
+  ) : SmsSendResult()
 }
 
 class SmsEngine(
@@ -52,6 +56,10 @@ class SmsEngine(
     const val EXTRA_SUBSCRIPTION_ID = "extra_subscription_id"
 
     private val pendingRequestCounter = AtomicInteger(10_000)
+    private const val DUPLICATE_COOLDOWN_MS = 2_000L
+    private val inFlightSignatures = ConcurrentHashMap.newKeySet<String>()
+    private val recentSendSignatures = ConcurrentHashMap<String, Long>()
+    private val seenOperationNonces = ConcurrentHashMap<String, Long>()
 
     internal fun nextPendingIntentRequestCode(): Int {
       return pendingRequestCounter.updateAndGet { current ->
@@ -83,6 +91,7 @@ class SmsEngine(
     @Suppress("UNUSED_PARAMETER") usePdReplyMetadata: Boolean = false,
     @Suppress("UNUSED_PARAMETER") includePlainTextFallback: Boolean = true,
     overrideTrackingKey: String? = null,
+    operationNonce: String? = null,
   ): SmsSendResult =
     withContext(Dispatchers.IO) {
       val cleanRecipient = recipient.trim()
@@ -100,14 +109,19 @@ class SmsEngine(
         )
       }
 
-      val simResolution = simManager.resolveSendingSubscription(preferredSubId)
-      val resolved =
-        when (simResolution) {
-          is SimResolutionResult.Ready -> simResolution
-          is SimResolutionResult.Unavailable ->
-            return@withContext SmsSendResult.Rejected(simResolution.reason)
+      if (!operationNonce.isNullOrBlank()) {
+        val prev = seenOperationNonces.putIfAbsent(operationNonce, System.currentTimeMillis())
+        if (prev != null) {
+          return@withContext SmsSendResult.Rejected(
+            reason = "Duplicate send request ignored.",
+            isDuplicateIgnored = true,
+          )
         }
-      val effectiveSubId = resolved.subscriptionId
+        if (seenOperationNonces.size > 200) {
+          val cutoff = System.currentTimeMillis() - 60_000L
+          seenOperationNonces.entries.removeIf { it.value < cutoff }
+        }
+      }
 
       val encoded =
         ReplyProtocol.encodeOutgoingReply(
@@ -117,19 +131,54 @@ class SmsEngine(
           includePlainTextFallback = true,
         )
 
-      val smsManager = getSmsManagerForSub(effectiveSubId)
-      val parts =
-        try {
-          smsManager.divideMessage(encoded.wireBody)
-        } catch (_: Throwable) {
-          arrayListOf(encoded.wireBody)
+      val signature =
+        if (!overrideTrackingKey.isNullOrBlank()) {
+          "tx:$overrideTrackingKey"
+        } else {
+          "${Categorizer.matchKey(cleanRecipient)}::${encoded.wireBody.hashCode()}"
         }
-      val totalParts = parts.size.coerceAtLeast(1)
 
-      val now = System.currentTimeMillis()
-      val trackingKey =
-        overrideTrackingKey?.takeIf { it.isNotBlank() }
-          ?: "tx_${now}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+      if (!inFlightSignatures.add(signature)) {
+        return@withContext SmsSendResult.Rejected(
+          reason = "Message is already being sent.",
+          isDuplicateIgnored = true,
+        )
+      }
+
+      try {
+        val nowCheck = System.currentTimeMillis()
+        if (overrideTrackingKey.isNullOrBlank() && operationNonce.isNullOrBlank()) {
+          val lastSent = recentSendSignatures[signature]
+          if (lastSent != null && (nowCheck - lastSent) < DUPLICATE_COOLDOWN_MS) {
+            return@withContext SmsSendResult.Rejected(
+              reason = "Duplicate tap ignored while message is dispatching.",
+              isDuplicateIgnored = true,
+            )
+          }
+        }
+
+        val simResolution = simManager.resolveSendingSubscription(preferredSubId)
+        val resolved =
+          when (simResolution) {
+            is SimResolutionResult.Ready -> simResolution
+            is SimResolutionResult.Unavailable ->
+              return@withContext SmsSendResult.Rejected(simResolution.reason)
+          }
+        val effectiveSubId = resolved.subscriptionId
+
+        val smsManager = getSmsManagerForSub(effectiveSubId)
+        val parts =
+          try {
+            smsManager.divideMessage(encoded.wireBody)
+          } catch (_: Throwable) {
+            arrayListOf(encoded.wireBody)
+          }
+        val totalParts = parts.size.coerceAtLeast(1)
+
+        val now = System.currentTimeMillis()
+        val trackingKey =
+          overrideTrackingKey?.takeIf { it.isNotBlank() }
+            ?: "tx_${now}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 
       var providerUri: Uri? = null
       var providerMsgId = -1L
@@ -279,6 +328,12 @@ class SmsEngine(
           )
         }
 
+        recentSendSignatures[signature] = System.currentTimeMillis()
+        if (recentSendSignatures.size > 200) {
+          val cutoff = System.currentTimeMillis() - 10_000L
+          recentSendSignatures.entries.removeIf { it.value < cutoff }
+        }
+
         SmsSendResult.Dispatched(
           trackingKey = trackingKey,
           subscriptionId = effectiveSubId,
@@ -293,6 +348,9 @@ class SmsEngine(
         )
         markProviderFailed(providerUri)
         SmsSendResult.Rejected(errorMsg)
+      }
+      } finally {
+        inFlightSignatures.remove(signature)
       }
     }
 

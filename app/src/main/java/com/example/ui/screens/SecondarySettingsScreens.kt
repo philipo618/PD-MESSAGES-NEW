@@ -3,13 +3,16 @@ package com.example.ui.screens
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,16 +30,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,23 +69,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.example.R
+import com.example.audio.MessageTonePlayer
+import com.example.audio.ReceivedToneOption
+import com.example.audio.SentToneOption
 import com.example.data.local.BlockedNumberEntity
 import com.example.data.local.FilteredMessageEntity
 import com.example.data.local.UserPreferences
 import com.example.domain.Categorizer
 import com.example.security.AppLockManager
 import com.example.telephony.NotificationHelper
+import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdDangerRed
 import com.example.ui.theme.PdSuccessGreen
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotificationSettingsScreen(
   preferences: UserPreferences,
@@ -92,14 +101,72 @@ fun NotificationSettingsScreen(
   onToggleVibrate: (Boolean) -> Unit,
   onToggleSentSound: (Boolean) -> Unit,
   onToggleInChatIncomingSound: (Boolean) -> Unit,
-  onSelectMessageToneStyle: (String) -> Unit,
+  onSelectMessageToneStyle: (String) -> Unit = {},
+  onSelectSentTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
+  onSelectReceivedTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
+  onToggleEdgeLighting: (Boolean) -> Unit = {},
+  onSelectEdgeLightingStyle: (String) -> Unit = {},
+  onPreviewEdgeLighting: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val context = LocalContext.current
-  var showToneStyleMenu by remember { mutableStateOf(false) }
+
+  val currentSentOption = remember(preferences.sentToneId) { SentToneOption.fromId(preferences.sentToneId) }
+  val currentReceivedOption =
+    remember(preferences.receivedToneId) { ReceivedToneOption.fromId(preferences.receivedToneId) }
+  val currentEdgeStyle =
+    remember(preferences.edgeLightingStyle) { EdgeLightingStyle.fromId(preferences.edgeLightingStyle) }
+
+  val sentCustomName =
+    remember(preferences.sentToneCustomUri) {
+      MessageTonePlayer.resolveAudioDisplayName(context, preferences.sentToneCustomUri)
+    }
+  val sentCustomAccessible =
+    remember(preferences.sentToneCustomUri) {
+      preferences.sentToneCustomUri.isNotBlank() &&
+        MessageTonePlayer.isCustomUriAccessible(context, preferences.sentToneCustomUri)
+    }
+
+  val receivedCustomName =
+    remember(preferences.receivedToneCustomUri) {
+      MessageTonePlayer.resolveAudioDisplayName(context, preferences.receivedToneCustomUri)
+    }
+  val receivedCustomAccessible =
+    remember(preferences.receivedToneCustomUri) {
+      preferences.receivedToneCustomUri.isNotBlank() &&
+        MessageTonePlayer.isCustomUriAccessible(context, preferences.receivedToneCustomUri)
+    }
+
+  val pickSentCustomLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        onSelectSentTone(SentToneOption.CUSTOM.id, uri.toString())
+        MessageTonePlayer.previewSentTone(context, SentToneOption.CUSTOM.id, uri.toString())
+      }
+    }
+
+  val pickReceivedCustomLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        onSelectReceivedTone(ReceivedToneOption.CUSTOM.id, uri.toString())
+        MessageTonePlayer.previewReceivedTone(context, ReceivedToneOption.CUSTOM.id, uri.toString())
+      }
+    }
 
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
-    PdGradientHeader(title = "Notifications", onBack = onBack)
+    PdGradientHeader(title = "Notifications & Tones", onBack = onBack)
 
     Column(
       modifier =
@@ -138,6 +205,7 @@ fun NotificationSettingsScreen(
         }
       }
 
+      // General Notification Alerts Card
       Surface(
         color = theme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -169,57 +237,267 @@ fun NotificationSettingsScreen(
             onCheckedChange = onToggleVibrate,
             tag = "notif_vibrate_switch",
           )
-          HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.6f))
+        }
+      }
+
+      // Sent Message Tone Card
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(16.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SettingsSwitchRow(
-            title = "Sound when sending a message",
-            subtitle = "Play a short confirmation tone when Send is pressed",
+            title = "Sent Message Tone",
+            subtitle = "Short confirmation sound when your SMS sends (distinct from incoming alert)",
             checked = preferences.sentMessageSoundEnabled,
             onCheckedChange = onToggleSentSound,
             tag = "notif_sent_sound_switch",
           )
-          HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.6f))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Selected: ${currentSentOption.label}",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text =
+                  if (currentSentOption == SentToneOption.CUSTOM) {
+                    sentCustomName ?: "No audio file selected"
+                  } else {
+                    currentSentOption.description
+                  },
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+            OutlinedButton(
+              onClick = {
+                MessageTonePlayer.previewSentTone(
+                  context = context,
+                  toneId = preferences.sentToneId,
+                  customUri = preferences.sentToneCustomUri,
+                )
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("preview_sent_tone_btn"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = theme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Preview", color = theme.primary)
+            }
+          }
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            SentToneOption.entries.forEach { option ->
+              FilterChip(
+                selected = currentSentOption == option,
+                onClick = {
+                  if (option == SentToneOption.CUSTOM && preferences.sentToneCustomUri.isBlank()) {
+                    pickSentCustomLauncher.launch(arrayOf("audio/*"))
+                  } else {
+                    onSelectSentTone(option.id, null)
+                    onSelectMessageToneStyle(option.id)
+                  }
+                },
+                label = { Text(option.label, fontSize = 12.sp) },
+                modifier = Modifier.testTag("sent_tone_chip_${option.id}"),
+              )
+            }
+          }
+
+          OutlinedButton(
+            onClick = { pickSentCustomLauncher.launch(arrayOf("audio/*")) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("choose_sent_custom_audio_btn"),
+          ) {
+            Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text =
+                if (sentCustomName != null) "Change Sent Audio File ($sentCustomName)"
+                else "Choose Custom Sent Audio File",
+              color = theme.primary,
+            )
+          }
+
+          if (currentSentOption == SentToneOption.CUSTOM && !sentCustomAccessible) {
+            Text(
+              text =
+                "Selected custom sent audio file is unavailable or inaccessible; default confirmation tone will play gracefully.",
+              fontSize = 11.5.sp,
+              color = PdDangerRed,
+            )
+          }
+        }
+      }
+
+      // Received Message Tone Card
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(16.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SettingsSwitchRow(
-            title = "Sound for incoming messages in an open chat",
-            subtitle = "Play a subtle tone when a new SMS arrives in the active conversation",
+            title = "Received Message Tone",
+            subtitle = "Play alert tone when an incoming SMS arrives in an open conversation",
             checked = preferences.inChatIncomingSoundEnabled,
             onCheckedChange = onToggleInChatIncomingSound,
             tag = "notif_chat_incoming_sound_switch",
           )
-          Box {
-            Row(
-              modifier = Modifier.fillMaxWidth().clickable { showToneStyleMenu = true }.padding(vertical = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text("In-chat sound style", color = theme.textPrimary, fontWeight = FontWeight.SemiBold)
-                Text(
-                  when (preferences.messageToneStyle) {
-                    "soft" -> "Soft beep"
-                    "digital" -> "Digital key tone"
-                    else -> "Classic confirmation"
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Selected: ${currentReceivedOption.label}",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text =
+                  if (currentReceivedOption == ReceivedToneOption.CUSTOM) {
+                    receivedCustomName ?: "No audio file selected"
+                  } else {
+                    currentReceivedOption.description
                   },
-                  color = theme.textSecondary,
-                  fontSize = 12.sp,
-                )
-              }
-              Text("Change", color = theme.primary, fontWeight = FontWeight.SemiBold)
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
             }
-            DropdownMenu(
-              expanded = showToneStyleMenu,
-              onDismissRequest = { showToneStyleMenu = false },
+            OutlinedButton(
+              onClick = {
+                MessageTonePlayer.previewReceivedTone(
+                  context = context,
+                  toneId = preferences.receivedToneId,
+                  customUri = preferences.receivedToneCustomUri,
+                )
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("preview_received_tone_btn"),
             ) {
-              listOf("soft" to "Soft beep", "classic" to "Classic confirmation", "digital" to "Digital key tone")
-                .forEach { (id, label) ->
-                  DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                      onSelectMessageToneStyle(id)
-                      showToneStyleMenu = false
-                    },
-                  )
-                }
+              Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = theme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Preview", color = theme.primary)
             }
           }
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            ReceivedToneOption.entries.forEach { option ->
+              FilterChip(
+                selected = currentReceivedOption == option,
+                onClick = {
+                  if (option == ReceivedToneOption.CUSTOM && preferences.receivedToneCustomUri.isBlank()) {
+                    pickReceivedCustomLauncher.launch(arrayOf("audio/*"))
+                  } else {
+                    onSelectReceivedTone(option.id, null)
+                  }
+                },
+                label = { Text(option.label, fontSize = 12.sp) },
+                modifier = Modifier.testTag("received_tone_chip_${option.id}"),
+              )
+            }
+          }
+
+          OutlinedButton(
+            onClick = { pickReceivedCustomLauncher.launch(arrayOf("audio/*")) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("choose_received_custom_audio_btn"),
+          ) {
+            Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text =
+                if (receivedCustomName != null) "Change Received Audio File ($receivedCustomName)"
+                else "Choose Custom Received Audio File",
+              color = theme.primary,
+            )
+          }
+
+          if (currentReceivedOption == ReceivedToneOption.CUSTOM && !receivedCustomAccessible) {
+            Text(
+              text =
+                "Selected custom received audio file is unavailable or inaccessible; default notification tone will play gracefully.",
+              fontSize = 11.5.sp,
+              color = PdDangerRed,
+            )
+          }
+        }
+      }
+
+      // Incoming SMS Edge Lighting Card
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(16.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          SettingsSwitchRow(
+            title = "Incoming SMS Edge Lighting",
+            subtitle = "Animated glowing perimeter light effect when a new SMS arrives",
+            checked = preferences.edgeLightingEnabled,
+            onCheckedChange = onToggleEdgeLighting,
+            tag = "edge_lighting_switch",
+          )
+
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            EdgeLightingStyle.entries.forEach { style ->
+              FilterChip(
+                selected = currentEdgeStyle == style,
+                onClick = { onSelectEdgeLightingStyle(style.id) },
+                label = { Text(style.label, fontSize = 12.sp) },
+                modifier = Modifier.testTag("edge_style_chip_${style.id}"),
+              )
+            }
+          }
+
+          OutlinedButton(
+            onClick = onPreviewEdgeLighting,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("preview_edge_lighting_btn"),
+          ) {
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = theme.primary)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Preview Edge Lighting", color = theme.primary)
+          }
+
+          Text(
+            text =
+              "Note: Edge Lighting animates around the app perimeter while PD MESSAGES is active. Lock-screen / Always-On-Display lighting depends on your Android Notification Channel & OEM system settings.",
+            fontSize = 11.5.sp,
+            color = theme.textSecondary,
+          )
         }
       }
 
@@ -676,8 +954,19 @@ fun AppLockSetupScreen(
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(
+  onBack: () -> Unit,
+  onCheckUpdates: () -> Unit = {},
+) {
   val theme = LocalPdTheme.current
+  val context = LocalContext.current
+  val installedVersion =
+    remember(context) {
+      runCatching {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+      }.getOrDefault("1.0")
+    }
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(title = "About PD MESSAGES", onBack = onBack)
 
@@ -702,7 +991,7 @@ fun AboutScreen(onBack: () -> Unit) {
         color = theme.textPrimary,
       )
       Text(
-        text = "Version 1.0 (Native Android SMS)",
+        text = "Version $installedVersion (Native Android SMS)",
         style = MaterialTheme.typography.bodySmall,
         color = theme.textSecondary,
       )
@@ -732,6 +1021,17 @@ fun AboutScreen(onBack: () -> Unit) {
             lineHeight = 19.sp,
           )
         }
+      }
+      Spacer(modifier = Modifier.height(16.dp))
+      Button(
+        onClick = onCheckUpdates,
+        colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().testTag("about_check_updates_btn"),
+      ) {
+        Icon(Icons.Default.SystemUpdateAlt, contentDescription = null, tint = Color.White)
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Check for App Updates", color = Color.White, fontWeight = FontWeight.SemiBold)
       }
     }
   }

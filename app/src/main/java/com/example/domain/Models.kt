@@ -19,6 +19,18 @@ enum class MessageStatus {
   UNCONFIRMED,
   ;
 
+  fun userFriendlyLabel(isEmulatorSimulated: Boolean = false): String =
+    when (this) {
+      RECEIVED -> "Received"
+      QUEUED -> "Queued"
+      SENDING -> "Sending"
+      PENDING -> "Pending"
+      SENT -> "Sent"
+      DELIVERED -> if (isEmulatorSimulated) "Delivered (Emulator)" else "Delivered"
+      FAILED -> "Failed"
+      UNCONFIRMED -> "Sent"
+    }
+
   companion object {
     fun fromStorage(raw: String?): MessageStatus {
       return when (raw?.trim()?.uppercase()) {

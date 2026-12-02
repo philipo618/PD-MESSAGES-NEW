@@ -9,6 +9,7 @@ import android.media.RingtoneManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -83,6 +84,7 @@ object NotificationHelper {
     threadId: Long,
     showPreview: Boolean,
     vibrate: Boolean,
+    subscriptionId: Int = -1,
   ) {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
@@ -92,6 +94,7 @@ object NotificationHelper {
     val openIntent =
       Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        data = Uri.parse("pdnotif://$notificationId/open")
         putExtra(EXTRA_ADDRESS, address)
         putExtra(EXTRA_THREAD_ID, threadId)
       }
@@ -106,6 +109,7 @@ object NotificationHelper {
     val markReadIntent =
       Intent(context, NotificationActionReceiver::class.java).apply {
         action = ACTION_MARK_READ
+        data = Uri.parse("pdnotif://$notificationId/mark_read")
         putExtra(EXTRA_ADDRESS, address)
         putExtra(EXTRA_THREAD_ID, threadId)
       }
@@ -121,8 +125,10 @@ object NotificationHelper {
     val replyIntent =
       Intent(context, NotificationActionReceiver::class.java).apply {
         action = ACTION_QUICK_REPLY
+        data = Uri.parse("pdnotif://$notificationId/quick_reply")
         putExtra(EXTRA_ADDRESS, address)
         putExtra(EXTRA_THREAD_ID, threadId)
+        putExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, subscriptionId)
       }
     val replyFlags =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

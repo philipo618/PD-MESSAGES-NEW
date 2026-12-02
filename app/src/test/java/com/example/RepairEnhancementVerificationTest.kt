@@ -242,8 +242,13 @@ class RepairEnhancementVerificationTest {
     composeRule.onNodeWithText("In reply to", useUnmergedTree = true).assertIsDisplayed()
     composeRule.onNodeWithText("wewe", useUnmergedTree = true).assertIsDisplayed()
 
-    // Honest status label ("Unconfirmed") shown instead of confusing "Report N/A"
-    composeRule.onNodeWithText("Unconfirmed", useUnmergedTree = true).assertIsDisplayed()
+    // Honest "Sent" label shown when carrier report is not confirmed (never "Unconfirmed" or "Report N/A")
+    composeRule.onNodeWithText("Sent", useUnmergedTree = true).assertIsDisplayed()
+    assertTrue(
+      composeRule.onAllNodesWithText("Unconfirmed", substring = true, ignoreCase = true, useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .isEmpty()
+    )
     assertTrue(
       composeRule.onAllNodesWithText("Report N/A", substring = true, useUnmergedTree = true)
         .fetchSemanticsNodes()

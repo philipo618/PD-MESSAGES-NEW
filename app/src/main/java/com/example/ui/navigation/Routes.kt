@@ -40,4 +40,6 @@ sealed interface PdRoute {
   @Serializable data object About : PdRoute
 
   @Serializable data object HelpSupport : PdRoute
+
+  @Serializable data object ApplicationUpdate : PdRoute
 }

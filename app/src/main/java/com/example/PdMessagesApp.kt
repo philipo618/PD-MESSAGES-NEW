@@ -11,6 +11,8 @@ import com.example.data.sms.SmsRepository
 import com.example.telephony.NotificationHelper
 import com.example.telephony.SimManager
 import com.example.telephony.SmsEngine
+import com.example.update.UpdateCheckWorker
+import com.example.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +47,9 @@ class PdMessagesApp : Application() {
     private set
 
   lateinit var groupAndBulkRepository: GroupAndBulkRepository
+    private set
+
+  lateinit var updateManager: UpdateManager
     private set
 
   override fun onCreate() {
@@ -92,6 +97,13 @@ class PdMessagesApp : Application() {
         smsEngine = smsEngine,
         wallpaperRepository = wallpaperRepository,
       )
+    updateManager =
+      UpdateManager(
+        context = this,
+        preferencesRepository = preferencesRepository,
+      )
+    updateManager.start()
+    UpdateCheckWorker.schedulePeriodic(this)
     appScope.launch {
       groupAndBulkRepository.reconcileInterruptedQueuesOnStartup()
     }

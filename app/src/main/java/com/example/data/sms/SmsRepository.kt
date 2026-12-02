@@ -563,55 +563,76 @@ class SmsRepository(
     }
 
   suspend fun deleteConversation(address: String, threadId: Long): Boolean =
+    deleteConversations(listOf(address to threadId))
+
+  suspend fun deleteConversations(targets: List<Pair<String, Long>>): Boolean =
     withContext(Dispatchers.IO) {
-      localStatusDao.deleteForConversation(address, threadId)
+      if (targets.isEmpty()) return@withContext true
+      targets.forEach { (address, threadId) ->
+        localStatusDao.deleteForConversation(address, threadId)
+      }
       if (!DefaultSmsHelper.isDefaultSmsApp(context)) {
         refreshFromProvider()
         return@withContext false
       }
-      val deleted =
-        try {
-          if (threadId > 0) {
-            context.contentResolver.delete(
-              Uri.parse("content://sms/conversations/$threadId"),
-              null,
-              null,
-            ) > 0
-          } else {
-            context.contentResolver.delete(
-              Telephony.Sms.CONTENT_URI,
-              "${Telephony.Sms.ADDRESS} = ?",
-              arrayOf(address),
-            ) > 0
+      var allDeleted = true
+      targets.forEach { (address, threadId) ->
+        val deleted =
+          try {
+            if (threadId > 0) {
+              context.contentResolver.delete(
+                Uri.parse("content://sms/conversations/$threadId"),
+                null,
+                null,
+              ) >= 0
+            } else {
+              context.contentResolver.delete(
+                Telephony.Sms.CONTENT_URI,
+                "${Telephony.Sms.ADDRESS} = ?",
+                arrayOf(address),
+              ) >= 0
+            }
+          } catch (_: Throwable) {
+            false
           }
-        } catch (_: Throwable) {
-          false
-        }
+        if (!deleted) allDeleted = false
+      }
       refreshFromProvider()
-      deleted
+      allDeleted
     }
 
   suspend fun deleteMessage(message: ChatMessage): Boolean =
+    deleteMessages(listOf(message))
+
+  suspend fun deleteMessages(messages: List<ChatMessage>): Boolean =
     withContext(Dispatchers.IO) {
-      localStatusDao.deleteByKey(message.trackingKey)
-      replyMetaDao.deleteByKey(message.trackingKey)
-      replyMetaDao.deleteByKey("sms_${message.id}")
-      if (!DefaultSmsHelper.isDefaultSmsApp(context) || message.id <= 0) {
-        refreshFromProvider()
-        return@withContext false
+      if (messages.isEmpty()) return@withContext true
+      messages.forEach { message ->
+        localStatusDao.deleteByKey(message.trackingKey)
+        replyMetaDao.deleteByKey(message.trackingKey)
+        replyMetaDao.deleteByKey("sms_${message.id}")
       }
-      val deleted =
-        try {
-          context.contentResolver.delete(
-            Telephony.Sms.CONTENT_URI,
-            "${Telephony.Sms._ID} = ?",
-            arrayOf(message.id.toString()),
-          ) > 0
-        } catch (_: Throwable) {
-          false
-        }
+      val hasProviderRows = messages.any { it.id > 0 }
+      if (!DefaultSmsHelper.isDefaultSmsApp(context) || !hasProviderRows) {
+        refreshFromProvider()
+        return@withContext !hasProviderRows
+      }
+      var allDeleted = true
+      messages.filter { it.id > 0 }.forEach { message ->
+        val deleted =
+          try {
+            context.contentResolver.delete(
+              Telephony.Sms.CONTENT_URI,
+              "${Telephony.Sms._ID} = ?",
+              arrayOf(message.id.toString()),
+            ) > 0
+          } catch (_: Throwable) {
+            false
+          }
+        if (!deleted) allDeleted = false
+      }
       refreshFromProvider()
-      deleted
+      allDeleted
     }
 
   suspend fun togglePin(address: String, threadId: Long) =

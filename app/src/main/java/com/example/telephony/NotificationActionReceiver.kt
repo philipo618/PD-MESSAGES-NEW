@@ -40,6 +40,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
               val db = PdDatabase.getInstance(appContext)
               val simManager = SimManager(appContext)
               val prefs = PreferencesRepository(appContext).preferencesFlow.first()
+              val incomingSubId = intent.getIntExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, -1)
+              val effectiveSubId =
+                if (incomingSubId > 0) incomingSubId else prefs.defaultSubscriptionId
               val engine =
                 SmsEngine(
                   context = appContext,
@@ -52,7 +55,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                   engine.sendSms(
                     recipient = address,
                     rawBody = replyText,
-                    preferredSubId = prefs.defaultSubscriptionId,
+                    preferredSubId = effectiveSubId,
                     requestDeliveryReport = prefs.deliveryReportsEnabled,
                   )
               ) {

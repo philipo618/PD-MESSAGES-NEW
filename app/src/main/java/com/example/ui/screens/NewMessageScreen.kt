@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,20 +23,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,10 +81,14 @@ fun NewMessageScreen(
   onStartConversation: (address: String, chosenSubId: Int) -> Unit,
   onCreateGroup: () -> Unit = {},
   onOpenMultipleText: () -> Unit = {},
+  onOpenScheduledSms: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
+  val context = androidx.compose.ui.platform.LocalContext.current
   var input by remember { mutableStateOf("") }
   var selectedSubId by remember(defaultSubId) { mutableIntStateOf(defaultSubId) }
+  var showMoreMenu by remember { mutableStateOf(false) }
+  var showCallConfirm by remember { mutableStateOf(false) }
 
   val isValidPhone = remember(input) { Categorizer.isValidRecipient(input) }
 
@@ -93,6 +108,57 @@ fun NewMessageScreen(
       title = "New Message",
       subtitle = "Enter a number or select a contact",
       onBack = onBack,
+      actions = {
+        IconButton(
+          onClick = { if (isValidPhone) showCallConfirm = true },
+          enabled = isValidPhone,
+          modifier = Modifier.testTag("new_msg_call_btn"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Call,
+            contentDescription = "Call recipient",
+            tint = if (isValidPhone) theme.onHeader else theme.onHeader.copy(alpha = 0.45f),
+          )
+        }
+        Box {
+          IconButton(
+            onClick = { showMoreMenu = true },
+            modifier = Modifier.testTag("new_msg_more_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.MoreVert,
+              contentDescription = "More options",
+              tint = theme.onHeader,
+            )
+          }
+          DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+            DropdownMenuItem(
+              text = { Text("Create Group") },
+              leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
+              onClick = {
+                showMoreMenu = false
+                onCreateGroup()
+              },
+            )
+            DropdownMenuItem(
+              text = { Text("Multiple Text") },
+              leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+              onClick = {
+                showMoreMenu = false
+                onOpenMultipleText()
+              },
+            )
+            DropdownMenuItem(
+              text = { Text("Scheduled SMS") },
+              leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
+              onClick = {
+                showMoreMenu = false
+                onOpenScheduledSms()
+              },
+            )
+          }
+        }
+      },
     )
 
     Column(modifier = Modifier.padding(16.dp)) {
@@ -298,5 +364,29 @@ fun NewMessageScreen(
         }
       }
     }
+  }
+
+  if (showCallConfirm && isValidPhone) {
+    val cleanNumber = Categorizer.normalizePhone(input)
+    AlertDialog(
+      onDismissRequest = { showCallConfirm = false },
+      title = { Text("Start Phone Call?") },
+      text = { Text("Open phone dialer for $cleanNumber?") },
+      confirmButton = {
+        Button(
+          onClick = {
+            showCallConfirm = false
+            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(cleanNumber)}"))
+            runCatching { context.startActivity(dialIntent) }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+        ) {
+          Text("Dial", color = Color.White)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCallConfirm = false }) { Text("Cancel") }
+      },
+    )
   }
 }

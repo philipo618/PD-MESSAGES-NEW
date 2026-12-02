@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -82,8 +83,8 @@ fun PdMessagesTheme(
     SideEffect {
       val window = (view.context as? Activity)?.window ?: return@SideEffect
       val controller = WindowCompat.getInsetsController(window, view)
-      // Light status bar icons when header is dark/colored; dark icons on Light White / iPhone headers
-      val useDarkStatusIcons = pdTheme.id == "light_white" || pdTheme.id == "iphone"
+      // Light status bar icons when header is dark/colored; dark icons on bright headers
+      val useDarkStatusIcons = pdTheme.headerStart.luminance() > 0.65f
       controller.isAppearanceLightStatusBars = useDarkStatusIcons
       controller.isAppearanceLightNavigationBars = !pdTheme.isDark
     }

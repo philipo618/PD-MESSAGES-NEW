@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.Telephony
+import com.example.PdMessagesApp
 import com.example.data.local.FilteredMessageEntity
 import com.example.data.local.MessageReplyMetaEntity
 import com.example.data.local.PdDatabase
@@ -147,7 +148,17 @@ class SmsDeliverReceiver : BroadcastReceiver() {
           val threadPref = db.threadPreferenceDao().getByKey(normalizedKey)
           val isMuted = threadPref?.isMuted == true
 
-          if (prefs.notificationsEnabled && !isMuted) {
+          ActiveChatTracker.emitIncomingSms(
+            senderAddress = sender,
+            timestamp = timestamp,
+            isMuted = isMuted,
+          )
+          (appContext as? PdMessagesApp)?.let { app ->
+            runCatching { app.smsRepository.refreshFromProvider() }
+          }
+
+          val isActiveChat = ActiveChatTracker.isChatActive(sender)
+          if (prefs.notificationsEnabled && !isMuted && !isActiveChat) {
             val contactName = lookupContactName(appContext, sender) ?: sender
             NotificationHelper.postIncomingSmsNotification(
               context = appContext,
@@ -157,6 +168,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               threadId = threadId,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
+              subscriptionId = subId,
             )
           }
         }

@@ -20,8 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
@@ -34,15 +36,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.audio.MessageTonePlayer
 import com.example.data.local.GroupSendResult
 import com.example.data.local.WallpaperRepository
 import com.example.domain.AvatarTarget
 import com.example.domain.Categorizer
 import com.example.domain.ContactAvatarResolver
+import com.example.telephony.ActiveChatTracker
 import com.example.telephony.DefaultSmsHelper
 import com.example.telephony.MmsHelper
 import com.example.telephony.NotificationHelper
 import com.example.ui.components.ContactAvatarCustomizerSheet
+import com.example.ui.components.EdgeLightingOverlay
 import com.example.ui.navigation.PdRoute
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AppLockScreen
@@ -66,6 +71,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmsSettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ThemesScreen
+import com.example.ui.screens.UpdateScreen
 import com.example.ui.theme.PdMessagesTheme
 import com.example.ui.theme.PdThemeCatalog
 import com.example.ui.viewmodel.MainViewModel
@@ -144,6 +150,7 @@ private fun PdMessagesRoot(
   val multipleTextOperations by vm.multipleTextOperations.collectAsStateWithLifecycle()
   val preselectedGroupCandidates by vm.preselectedGroupCandidates.collectAsStateWithLifecycle()
   val preselectedMultipleTextCandidates by vm.preselectedMultipleTextCandidates.collectAsStateWithLifecycle()
+  val updateState by vm.updateState.collectAsStateWithLifecycle()
 
   val ownPhoneNumbers =
     remember(activeSims) {
@@ -151,12 +158,15 @@ private fun PdMessagesRoot(
     }
 
   var activeAvatarTarget by remember { mutableStateOf<AvatarTarget?>(null) }
+  var edgeLightingTriggerKey by remember { mutableLongStateOf(0L) }
+  var isPreviewEdgeLighting by remember { mutableStateOf(false) }
 
   val activeTheme = remember(preferences.themeId) { PdThemeCatalog.findById(preferences.themeId) }
   val navController = rememberNavController()
   val snackbarHostState = remember { SnackbarHostState() }
   val lifecycleOwner = LocalLifecycleOwner.current
   val context = androidx.compose.ui.platform.LocalContext.current
+  val latestPrefs by rememberUpdatedState(preferences)
 
   // Refresh permissions, SIMs, and SMS state whenever Activity resumes
   DisposableEffect(lifecycleOwner) {
@@ -167,6 +177,26 @@ private fun PdMessagesRoot(
     }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  LaunchedEffect(Unit) {
+    ActiveChatTracker.incomingEvents.collect { event ->
+      val p = latestPrefs
+      if (!event.isMuted) {
+        if (event.isActiveChat && p.inChatIncomingSoundEnabled) {
+          MessageTonePlayer.playReceivedIfEnabled(
+            context = context,
+            enabled = true,
+            toneId = p.receivedToneId,
+            customUri = p.receivedToneCustomUri,
+          )
+        }
+        if (p.edgeLightingEnabled) {
+          isPreviewEdgeLighting = false
+          edgeLightingTriggerKey = System.currentTimeMillis()
+        }
+      }
+    }
   }
 
   LaunchedEffect(uiNotice) {
@@ -331,6 +361,7 @@ private fun PdMessagesRoot(
                     if (!convo.groupId.isNullOrBlank()) vm.deleteGroup(convo.groupId)
                     else vm.deleteConversation(convo.address, convo.threadId)
                   },
+                  onDeleteConversations = vm::deleteConversations,
                   onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
                   onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
                   onOpenSettings = { onSwitchTab(3) },
@@ -344,6 +375,11 @@ private fun PdMessagesRoot(
                   },
                   onOpenGroupInfo = { groupId ->
                     navController.navigate(PdRoute.GroupInfo(groupId = groupId))
+                  },
+                  showUpdateBadge = updateState.showPulseIndicator,
+                  onOpenUpdate = {
+                    vm.checkForUpdates(manual = false)
+                    navController.navigate(PdRoute.ApplicationUpdate)
                   },
                 )
               },
@@ -396,6 +432,8 @@ private fun PdMessagesRoot(
                   activeSims = activeSims,
                   appLockEnabled = preferences.appLockEnabled,
                   activeThemeName = activeTheme.name,
+                  hasUpdateAvailable = updateState.availableRelease != null,
+                  latestUpdateVersion = updateState.availableRelease?.versionDisplay,
                   onOpenAppLockSetup = { navController.navigate(PdRoute.AppLockSetup) },
                   onOpenThemes = { navController.navigate(PdRoute.Themes) },
                   onOpenCustomization = { navController.navigate(PdRoute.Customization) },
@@ -404,6 +442,10 @@ private fun PdMessagesRoot(
                   onOpenBackupRestore = { navController.navigate(PdRoute.BackupRestore) },
                   onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
                   onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
+                  onOpenUpdates = {
+                    vm.checkForUpdates(manual = true)
+                    navController.navigate(PdRoute.ApplicationUpdate)
+                  },
                   onOpenAbout = { navController.navigate(PdRoute.About) },
                   onOpenHelp = { navController.navigate(PdRoute.HelpSupport) },
                 )
@@ -437,6 +479,7 @@ private fun PdMessagesRoot(
                 vm.clearPreselectedMultipleTextCandidates()
                 navController.navigate(PdRoute.MultipleText)
               },
+              onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
             )
           }
 
@@ -679,6 +722,11 @@ private fun PdMessagesRoot(
               simEnvironmentState = simEnvironmentState,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
               isDefaultSmsApp = isDefaultSmsApp,
+              contacts = contacts,
+              hasContactsPermission = hasContactsPermission,
+              onRequestContactsPermission = {
+                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+              },
               onBack = { navController.popBackStack() },
               onSendMessage = { body, replyTarget, onSent ->
                 if (!hasSmsPermissions) {
@@ -690,6 +738,7 @@ private fun PdMessagesRoot(
               },
               onSelectSim = vm::setSelectedSimOverride,
               onDeleteMessage = vm::deleteMessage,
+              onDeleteMessages = vm::deleteMessages,
               onBlockContact = {
                 vm.blockNumber(args.address, contactName ?: args.address)
                 navController.popBackStack()
@@ -794,6 +843,14 @@ private fun PdMessagesRoot(
               onToggleSentSound = vm::updateSentMessageSound,
               onToggleInChatIncomingSound = vm::updateInChatIncomingSound,
               onSelectMessageToneStyle = vm::updateMessageToneStyle,
+              onSelectSentTone = vm::updateSentTone,
+              onSelectReceivedTone = vm::updateReceivedTone,
+              onToggleEdgeLighting = vm::updateEdgeLightingEnabled,
+              onSelectEdgeLightingStyle = vm::updateEdgeLightingStyle,
+              onPreviewEdgeLighting = {
+                isPreviewEdgeLighting = true
+                edgeLightingTriggerKey = System.currentTimeMillis()
+              },
             )
           }
 
@@ -843,13 +900,37 @@ private fun PdMessagesRoot(
           }
 
           composable<PdRoute.About> {
-            AboutScreen(onBack = { navController.popBackStack() })
+            AboutScreen(
+              onBack = { navController.popBackStack() },
+              onCheckUpdates = {
+                vm.checkForUpdates(manual = true)
+                navController.navigate(PdRoute.ApplicationUpdate)
+              },
+            )
           }
 
           composable<PdRoute.HelpSupport> {
             HelpSupportScreen(onBack = { navController.popBackStack() })
           }
+
+          composable<PdRoute.ApplicationUpdate> {
+            UpdateScreen(
+              updateState = updateState,
+              onBack = { navController.popBackStack() },
+              onCheckNow = { vm.checkForUpdates(manual = true) },
+              onStartDownload = vm::startUpdateDownload,
+              onCancelDownload = vm::cancelUpdateDownload,
+              onInstallApk = { file -> vm.installReadyApk(context, file) },
+              onLater = vm::postponeUpdate,
+            )
+          }
         }
+
+        EdgeLightingOverlay(
+          triggerKey = edgeLightingTriggerKey,
+          enabled = preferences.edgeLightingEnabled || isPreviewEdgeLighting,
+          styleId = preferences.edgeLightingStyle,
+        )
       }
     }
 

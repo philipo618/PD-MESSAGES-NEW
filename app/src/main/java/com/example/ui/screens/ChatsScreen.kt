@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
@@ -47,8 +54,9 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -129,6 +138,8 @@ fun ChatsScreen(
   onCreateGroup: () -> Unit = {},
   onOpenMultipleText: () -> Unit = {},
   onOpenGroupInfo: (String) -> Unit = {},
+  showUpdateBadge: Boolean = false,
+  onOpenUpdate: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
@@ -228,6 +239,15 @@ fun ChatsScreen(
                 },
               )
               DropdownMenuItem(
+                text = { Text("App Updates") },
+                leadingIcon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onOpenUpdate()
+                },
+                modifier = Modifier.testTag("menu_app_updates"),
+              )
+              DropdownMenuItem(
                 text = { Text("Settings") },
                 leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
                 onClick = {
@@ -277,14 +297,22 @@ fun ChatsScreen(
             Text(
               text = stringResource(R.string.app_name),
               color = theme.onHeader,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
               style =
                 MaterialTheme.typography.titleLarge.copy(
                   fontWeight = FontWeight.ExtraBold,
-                  fontSize = 20.sp,
-                  letterSpacing = 0.5.sp,
+                  fontSize = 19.sp,
+                  letterSpacing = 0.4.sp,
                 ),
               modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
+            if (showUpdateBadge) {
+              HeaderUpdatePulseBadge(
+                onClick = onOpenUpdate,
+                modifier = Modifier.padding(end = 2.dp),
+              )
+            }
             IconButton(
               onClick = { isSearchActive = true },
               modifier = Modifier.testTag("inbox_search_button"),
@@ -472,27 +500,54 @@ fun ChatsScreen(
         }
       } else {
         if (selectedConversations.isNotEmpty()) {
+          val allSelected =
+            filteredConversations.isNotEmpty() &&
+              selectedConversations.size >= filteredConversations.size
           Surface(
             color = theme.surface,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            tonalElevation = 3.dp,
+            modifier =
+              Modifier.fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .border(1.dp, theme.cardBorder, RoundedCornerShape(14.dp))
+                .testTag("chat_selection_toolbar"),
             shape = RoundedCornerShape(14.dp),
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
                 "${selectedConversations.size} selected",
                 color = theme.textPrimary,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
               )
-              TextButton(onClick = { confirmBulkDelete = true }) {
+              IconButton(
+                onClick = {
+                  selectedConversations.clear()
+                  if (!allSelected) selectedConversations.addAll(filteredConversations)
+                },
+                modifier = Modifier.testTag("chat_select_all_btn"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.SelectAll,
+                  contentDescription = if (allSelected) "Deselect all chats" else "Select all chats",
+                  tint = theme.primary,
+                )
+              }
+              TextButton(
+                onClick = { confirmBulkDelete = true },
+                modifier = Modifier.testTag("chat_bulk_delete_btn"),
+              ) {
                 Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFDC2626))
                 Spacer(Modifier.width(4.dp))
                 Text("Delete", color = Color(0xFFDC2626))
               }
-              TextButton(onClick = { selectedConversations.clear() }) { Text("Cancel") }
+              TextButton(
+                onClick = { selectedConversations.clear() },
+                modifier = Modifier.testTag("chat_selection_cancel_btn"),
+              ) { Text("Cancel") }
             }
           }
         }
@@ -561,6 +616,25 @@ fun ChatsScreen(
                     ),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
+                if (selectedConversations.isNotEmpty()) {
+                  val isRowSelected = selectedConversations.contains(convo)
+                  if (isRowSelected) {
+                    Icon(
+                      imageVector = Icons.Default.CheckCircle,
+                      contentDescription = "Selected conversation",
+                      tint = theme.primary,
+                      modifier = Modifier.padding(end = 10.dp).size(22.dp),
+                    )
+                  } else {
+                    Box(
+                      modifier =
+                        Modifier.padding(end = 10.dp)
+                          .size(22.dp)
+                          .clip(CircleShape)
+                          .border(1.5.dp, theme.textSecondary.copy(alpha = 0.5f), CircleShape)
+                    )
+                  }
+                }
                 if (isNamedGroup) {
                   GroupAvatar(
                     groupName = convo.displayName,
@@ -646,20 +720,12 @@ fun ChatsScreen(
                           )
                           Spacer(modifier = Modifier.width(4.dp))
                         }
-                        MessageStatus.SENT -> {
+                        MessageStatus.SENT,
+                        MessageStatus.UNCONFIRMED -> {
                           Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Sent",
                             tint = theme.textSecondary,
-                            modifier = Modifier.size(13.dp),
-                          )
-                          Spacer(modifier = Modifier.width(4.dp))
-                        }
-                        MessageStatus.UNCONFIRMED -> {
-                          Icon(
-                            imageVector = Icons.Default.WarningAmber,
-                            contentDescription = "Delivery unconfirmed",
-                            tint = Color(0xFFD97706),
                             modifier = Modifier.size(13.dp),
                           )
                           Spacer(modifier = Modifier.width(4.dp))
@@ -846,8 +912,9 @@ fun ChatsScreen(
             selectedConversations.clear()
             confirmBulkDelete = false
             onDeleteConversations(snapshot)
-          }
-        ) { Text("Delete", color = Color(0xFFDC2626)) }
+          },
+          modifier = Modifier.testTag("confirm_bulk_delete_chats_btn"),
+        ) { Text("Delete", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold) }
       },
       dismissButton = {
         TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
@@ -883,6 +950,63 @@ fun ChatsScreen(
       dismissButton = {
         TextButton(onClick = { pendingDeleteTarget = null }) { Text("Cancel") }
       },
+    )
+  }
+}
+
+@Composable
+private fun HeaderUpdatePulseBadge(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val infiniteTransition = rememberInfiniteTransition(label = "update_pulse")
+  val pulseScale by infiniteTransition.animateFloat(
+    initialValue = 0.85f,
+    targetValue = 1.25f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "pulse_scale",
+  )
+
+  Row(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(50))
+        .background(Color(0xFF16A34A))
+        .border(1.dp, Color(0xFF86EFAC).copy(alpha = 0.7f), RoundedCornerShape(50))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .testTag("header_update_pill"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  ) {
+    Box(
+      modifier = Modifier.size(14.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.size(12.dp)
+            .scale(pulseScale)
+            .clip(CircleShape)
+            .background(Color(0xFF86EFAC).copy(alpha = 0.45f))
+      )
+      Box(
+        modifier =
+          Modifier.size(7.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFDCFCE7))
+      )
+    }
+    Text(
+      text = "UPDATE",
+      color = Color.White,
+      fontSize = 10.sp,
+      fontWeight = FontWeight.ExtraBold,
+      letterSpacing = 0.4.sp,
     )
   }
 }

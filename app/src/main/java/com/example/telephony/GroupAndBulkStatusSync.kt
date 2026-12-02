@@ -97,11 +97,11 @@ object GroupAndBulkStatusSync {
     }
 
     val activeRemaining = queued + sending
+    val totalSentDisplay = sent + unconfirmed
     val noteParts = mutableListOf<String>()
     if (delivered > 0) noteParts.add("$delivered/$total delivered")
-    if (sent > 0) noteParts.add("$sent sent")
+    if (totalSentDisplay > 0) noteParts.add("$totalSentDisplay sent")
     if (pending > 0) noteParts.add("$pending pending")
-    if (unconfirmed > 0) noteParts.add("$unconfirmed unconfirmed")
     if (failed > 0) noteParts.add("$failed failed")
     if (cancelled > 0) noteParts.add("$cancelled cancelled")
     if (activeRemaining > 0) noteParts.add("$activeRemaining queued")

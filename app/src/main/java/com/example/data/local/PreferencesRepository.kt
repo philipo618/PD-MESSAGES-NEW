@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.audio.ReceivedToneOption
+import com.example.audio.SentToneOption
 import com.example.domain.BubbleStyleOption
 import com.example.domain.CharacterCounterMode
 import com.example.domain.DeliveryDisplayStyle
@@ -48,6 +51,14 @@ data class UserPreferences(
   val sentMessageSoundEnabled: Boolean = true,
   val inChatIncomingSoundEnabled: Boolean = true,
   val messageToneStyle: String = "classic",
+  val sentToneId: String = SentToneOption.CHIME.id,
+  val sentToneCustomUri: String = "",
+  val receivedToneId: String = ReceivedToneOption.BELL_DROP.id,
+  val receivedToneCustomUri: String = "",
+  val edgeLightingEnabled: Boolean = true,
+  val edgeLightingStyle: String = "theme",
+  val skippedUpdateTag: String = "",
+  val lastUpdateCheckMs: Long = 0L,
   val defaultSubscriptionId: Int = -1,
   val autoRetrieveMms: Boolean = true,
   val characterCounterMode: CharacterCounterMode = CharacterCounterMode.AUTO,
@@ -85,6 +96,14 @@ class PreferencesRepository(private val context: Context) {
     val SENT_MESSAGE_SOUND = booleanPreferencesKey("sent_message_sound")
     val IN_CHAT_INCOMING_SOUND = booleanPreferencesKey("in_chat_incoming_sound")
     val MESSAGE_TONE_STYLE = stringPreferencesKey("message_tone_style")
+    val SENT_TONE_ID = stringPreferencesKey("sent_tone_id")
+    val SENT_TONE_CUSTOM_URI = stringPreferencesKey("sent_tone_custom_uri")
+    val RECEIVED_TONE_ID = stringPreferencesKey("received_tone_id")
+    val RECEIVED_TONE_CUSTOM_URI = stringPreferencesKey("received_tone_custom_uri")
+    val EDGE_LIGHTING_ENABLED = booleanPreferencesKey("edge_lighting_enabled")
+    val EDGE_LIGHTING_STYLE = stringPreferencesKey("edge_lighting_style")
+    val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
+    val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     val DEFAULT_SUB_ID = intPreferencesKey("default_sub_id")
     val AUTO_RETRIEVE_MMS = booleanPreferencesKey("auto_retrieve_mms")
     val CHAR_COUNTER_MODE = stringPreferencesKey("char_counter_mode")
@@ -100,43 +119,58 @@ class PreferencesRepository(private val context: Context) {
         if (e is IOException) emit(emptyPreferences()) else throw e
       }
       .map { p ->
-        UserPreferences(
-          themeId = p[Keys.THEME_ID] ?: "blue",
-          fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
-          fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
-          fontWeight = FontWeightOption.fromId(p[Keys.FONT_WEIGHT] ?: FontWeightOption.REGULAR.id),
-          bubbleStyle = BubbleStyleOption.fromId(p[Keys.BUBBLE_STYLE] ?: "rounded"),
-          bubbleCornerRadiusDp = (p[Keys.BUBBLE_RADIUS_DP] ?: 18f).coerceIn(8f, 26f),
-          bubbleSpacingDp = (p[Keys.BUBBLE_SPACING_DP] ?: 8f).coerceIn(4f, 16f),
-          wallpaperId = p[Keys.WALLPAPER_ID] ?: "default",
-          customWallpaperPath = p[Keys.CUSTOM_WALLPAPER_PATH] ?: "",
-          wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM_ALPHA] ?: 0.15f).coerceIn(0f, 0.7f),
-          wallpaperFitMode = p[Keys.WALLPAPER_FIT_MODE] ?: "CROP",
-          swipeToReplyEnabled = p[Keys.SWIPE_TO_REPLY] ?: true,
-          confirmReplyBeforeSending = p[Keys.CONFIRM_REPLY] ?: false,
-          usePdReplyMetadata = false, // Retired: outgoing replies never expose internal [[PD:R:...]] headers
-          includePlainTextReplyQuote = p[Keys.PLAIN_TEXT_REPLY] ?: true,
-          deliveryReportsEnabled = p[Keys.DELIVERY_REPORTS] ?: true,
-          deliveryDisplayStyle =
-            DeliveryDisplayStyle.fromId(p[Keys.DELIVERY_DISPLAY_STYLE] ?: "both"),
-          deliverySoundAlert = p[Keys.DELIVERY_SOUND_ALERT] ?: false,
-          showDeliveryTimestamp = p[Keys.SHOW_DELIVERY_TIMESTAMP] ?: true,
-          notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
-          notificationShowPreview = p[Keys.NOTIFICATION_PREVIEW] ?: true,
-          notificationVibrate = p[Keys.NOTIFICATION_VIBRATE] ?: true,
-          sentMessageSoundEnabled = p[Keys.SENT_MESSAGE_SOUND] ?: true,
-          inChatIncomingSoundEnabled = p[Keys.IN_CHAT_INCOMING_SOUND] ?: true,
-          messageToneStyle = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic",
-          defaultSubscriptionId = p[Keys.DEFAULT_SUB_ID] ?: -1,
-          autoRetrieveMms = p[Keys.AUTO_RETRIEVE_MMS] ?: true,
-          characterCounterMode =
-            CharacterCounterMode.fromId(p[Keys.CHAR_COUNTER_MODE] ?: "auto"),
-          appLockEnabled = p[Keys.APP_LOCK_ENABLED] ?: false,
-          appLockUseBiometrics = p[Keys.APP_LOCK_BIOMETRICS] ?: true,
-          appLockPinHash = p[Keys.APP_LOCK_PIN_HASH] ?: "",
-          appLockPinSalt = p[Keys.APP_LOCK_PIN_SALT] ?: "",
-        )
-      }
+        val legacyTone = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
+          UserPreferences(
+            themeId = p[Keys.THEME_ID] ?: "blue",
+            fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
+            fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
+            fontWeight = FontWeightOption.fromId(p[Keys.FONT_WEIGHT] ?: FontWeightOption.REGULAR.id),
+            bubbleStyle = BubbleStyleOption.fromId(p[Keys.BUBBLE_STYLE] ?: "rounded"),
+            bubbleCornerRadiusDp = (p[Keys.BUBBLE_RADIUS_DP] ?: 18f).coerceIn(8f, 26f),
+            bubbleSpacingDp = (p[Keys.BUBBLE_SPACING_DP] ?: 8f).coerceIn(4f, 16f),
+            wallpaperId = p[Keys.WALLPAPER_ID] ?: "default",
+            customWallpaperPath = p[Keys.CUSTOM_WALLPAPER_PATH] ?: "",
+            wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM_ALPHA] ?: 0.15f).coerceIn(0f, 0.7f),
+            wallpaperFitMode = p[Keys.WALLPAPER_FIT_MODE] ?: "CROP",
+            swipeToReplyEnabled = p[Keys.SWIPE_TO_REPLY] ?: true,
+            confirmReplyBeforeSending = p[Keys.CONFIRM_REPLY] ?: false,
+            usePdReplyMetadata = false, // Retired: outgoing replies never expose internal [[PD:R:...]] headers
+            includePlainTextReplyQuote = p[Keys.PLAIN_TEXT_REPLY] ?: true,
+            deliveryReportsEnabled = p[Keys.DELIVERY_REPORTS] ?: true,
+            deliveryDisplayStyle =
+              DeliveryDisplayStyle.fromId(p[Keys.DELIVERY_DISPLAY_STYLE] ?: "both"),
+            deliverySoundAlert = p[Keys.DELIVERY_SOUND_ALERT] ?: false,
+            showDeliveryTimestamp = p[Keys.SHOW_DELIVERY_TIMESTAMP] ?: true,
+            notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            notificationShowPreview = p[Keys.NOTIFICATION_PREVIEW] ?: true,
+            notificationVibrate = p[Keys.NOTIFICATION_VIBRATE] ?: true,
+            sentMessageSoundEnabled = p[Keys.SENT_MESSAGE_SOUND] ?: true,
+            inChatIncomingSoundEnabled = p[Keys.IN_CHAT_INCOMING_SOUND] ?: true,
+            messageToneStyle = legacyTone,
+            sentToneId =
+              p[Keys.SENT_TONE_ID]?.let { SentToneOption.fromId(it).id }
+                ?: p[Keys.MESSAGE_TONE_STYLE]?.let { SentToneOption.fromId(it).id }
+                ?: SentToneOption.CHIME.id,
+            sentToneCustomUri = p[Keys.SENT_TONE_CUSTOM_URI] ?: "",
+            receivedToneId =
+              p[Keys.RECEIVED_TONE_ID]?.let { ReceivedToneOption.fromId(it).id }
+                ?: p[Keys.MESSAGE_TONE_STYLE]?.let { ReceivedToneOption.fromId(it).id }
+                ?: ReceivedToneOption.BELL_DROP.id,
+            receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
+            edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
+            edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
+            skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
+            lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            defaultSubscriptionId = p[Keys.DEFAULT_SUB_ID] ?: -1,
+            autoRetrieveMms = p[Keys.AUTO_RETRIEVE_MMS] ?: true,
+            characterCounterMode =
+              CharacterCounterMode.fromId(p[Keys.CHAR_COUNTER_MODE] ?: "auto"),
+            appLockEnabled = p[Keys.APP_LOCK_ENABLED] ?: false,
+            appLockUseBiometrics = p[Keys.APP_LOCK_BIOMETRICS] ?: true,
+            appLockPinHash = p[Keys.APP_LOCK_PIN_HASH] ?: "",
+            appLockPinSalt = p[Keys.APP_LOCK_PIN_SALT] ?: "",
+          )
+        }
 
   suspend fun updateTheme(themeId: String) {
     context.pdDataStore.edit { it[Keys.THEME_ID] = themeId }
@@ -259,7 +293,47 @@ class PreferencesRepository(private val context: Context) {
  
   suspend fun updateMessageToneStyle(style: String) {
     val safeStyle = style.takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
-    context.pdDataStore.edit { it[Keys.MESSAGE_TONE_STYLE] = safeStyle }
+    context.pdDataStore.edit {
+      it[Keys.MESSAGE_TONE_STYLE] = safeStyle
+      it[Keys.SENT_TONE_ID] = SentToneOption.fromId(safeStyle).id
+      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.fromId(safeStyle).id
+    }
+  }
+
+  suspend fun updateSentTone(toneId: String, customUri: String? = null) {
+    val safe = SentToneOption.fromId(toneId)
+    context.pdDataStore.edit {
+      it[Keys.SENT_TONE_ID] = safe.id
+      if (customUri != null) {
+        it[Keys.SENT_TONE_CUSTOM_URI] = customUri
+      }
+    }
+  }
+
+  suspend fun updateReceivedTone(toneId: String, customUri: String? = null) {
+    val safe = ReceivedToneOption.fromId(toneId)
+    context.pdDataStore.edit {
+      it[Keys.RECEIVED_TONE_ID] = safe.id
+      if (customUri != null) {
+        it[Keys.RECEIVED_TONE_CUSTOM_URI] = customUri
+      }
+    }
+  }
+
+  suspend fun updateEdgeLightingEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_ENABLED] = enabled }
+  }
+
+  suspend fun updateEdgeLightingStyle(style: String) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_STYLE] = style }
+  }
+
+  suspend fun updateSkippedUpdateTag(tag: String) {
+    context.pdDataStore.edit { it[Keys.SKIPPED_UPDATE_TAG] = tag }
+  }
+
+  suspend fun updateLastUpdateCheckMs(timestampMs: Long) {
+    context.pdDataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = timestampMs }
   }
 
   suspend fun updateDefaultSubscriptionId(subId: Int) {
@@ -316,6 +390,10 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.SENT_MESSAGE_SOUND] = restored.sentMessageSoundEnabled
       it[Keys.IN_CHAT_INCOMING_SOUND] = restored.inChatIncomingSoundEnabled
       it[Keys.MESSAGE_TONE_STYLE] = restored.messageToneStyle
+      it[Keys.SENT_TONE_ID] = restored.sentToneId
+      it[Keys.RECEIVED_TONE_ID] = restored.receivedToneId
+      it[Keys.EDGE_LIGHTING_ENABLED] = restored.edgeLightingEnabled
+      it[Keys.EDGE_LIGHTING_STYLE] = restored.edgeLightingStyle
       it[Keys.AUTO_RETRIEVE_MMS] = restored.autoRetrieveMms
       it[Keys.CHAR_COUNTER_MODE] = restored.characterCounterMode.id
     }

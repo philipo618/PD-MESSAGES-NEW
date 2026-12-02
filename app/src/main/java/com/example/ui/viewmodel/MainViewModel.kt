@@ -2,17 +2,17 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.ContentValues
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.location.Location
-import android.location.LocationManager
 import android.net.Uri
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.PdMessagesApp
+import com.example.update.UpdateUiState
 import com.example.data.local.BlockedNumberEntity
 import com.example.data.local.FilteredMessageEntity
 import com.example.data.local.GroupActionResult
@@ -79,6 +79,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val avatarRepo = app.contactAvatarRepository
   private val wallpaperRepo = app.wallpaperRepository
   private val groupAndBulkRepo = app.groupAndBulkRepository
+  private val updateManager = app.updateManager
+
+  val updateState: StateFlow<UpdateUiState> = updateManager.uiState
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepo.preferencesFlow.stateIn(
@@ -355,6 +358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     replyTarget: ReplyTarget? = null,
     onSent: () -> Unit = {},
   ) {
+    val nonce = "msg_${System.currentTimeMillis()}_${recipient.hashCode()}_${body.hashCode()}"
     viewModelScope.launch {
       val prefs = preferences.value
       val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
@@ -368,14 +372,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             replyTarget = replyTarget,
             usePdReplyMetadata = false,
             includePlainTextFallback = true,
+            operationNonce = nonce,
           )
       ) {
         is SmsSendResult.Dispatched -> {
-          smsRepo.refreshFromProvider()
           onSent()
+          launch { smsRepo.refreshFromProvider() }
         }
         is SmsSendResult.Rejected -> {
-          _uiNotice.value = result.reason
+          if (!result.isDuplicateIgnored) {
+            _uiNotice.value = result.reason
+          }
         }
       }
     }
@@ -393,12 +400,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun deleteConversations(targets: List<ConversationSummary>) {
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      val namedGroups = targets.filter { !it.groupId.isNullOrBlank() }
+      val smsThreads = targets.filter { it.groupId.isNullOrBlank() }
+      namedGroups.forEach { convo ->
+        convo.groupId?.let { groupAndBulkRepo.deleteGroup(it) }
+      }
+      val deletedSmsProvider =
+        if (smsThreads.isNotEmpty()) {
+          smsRepo.deleteConversations(smsThreads.map { it.address to it.threadId })
+        } else {
+          true
+        }
+      _uiNotice.value =
+        if (smsThreads.isNotEmpty() && !deletedSmsProvider && !DefaultSmsHelper.isDefaultSmsApp(app)) {
+          "Removed local data. Set PD MESSAGES as Default SMS App to delete system SMS threads."
+        } else {
+          "Deleted ${targets.size} conversation(s)."
+        }
+    }
+  }
+
   fun deleteMessage(message: ChatMessage) {
     viewModelScope.launch {
       val deletedFromProvider = smsRepo.deleteMessage(message)
       if (!deletedFromProvider && !DefaultSmsHelper.isDefaultSmsApp(app) && message.id > 0) {
         _uiNotice.value =
           "Set PD MESSAGES as Default SMS App to delete messages stored in Android's SMS database."
+      }
+    }
+  }
+
+  fun deleteMessages(messages: List<ChatMessage>) {
+    if (messages.isEmpty()) return
+    viewModelScope.launch {
+      val deletedFromProvider = smsRepo.deleteMessages(messages)
+      if (!deletedFromProvider && !DefaultSmsHelper.isDefaultSmsApp(app) && messages.any { it.id > 0 }) {
+        _uiNotice.value =
+          "Removed local records. Set PD MESSAGES as Default SMS App to delete messages stored in Android's SMS database."
+      } else {
+        _uiNotice.value = "Deleted ${messages.size} message(s)."
       }
     }
   }
@@ -991,6 +1034,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateMessageToneStyle(style) }
   }
 
+  fun updateSentTone(toneId: String, customUri: String? = null) {
+    viewModelScope.launch { prefsRepo.updateSentTone(toneId, customUri) }
+  }
+
+  fun updateReceivedTone(toneId: String, customUri: String? = null) {
+    viewModelScope.launch { prefsRepo.updateReceivedTone(toneId, customUri) }
+  }
+
+  fun updateEdgeLightingEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingEnabled(enabled) }
+  }
+
+  fun updateEdgeLightingStyle(style: String) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingStyle(style) }
+  }
+
+  // App Updates (GitHub Releases)
+  fun checkForUpdates(manual: Boolean = true) {
+    updateManager.checkForUpdates(manual = manual)
+  }
+
+  fun startUpdateDownload() {
+    updateManager.startDownloadAndVerify()
+  }
+
+  fun cancelUpdateDownload() {
+    updateManager.cancelDownload()
+  }
+
+  fun postponeUpdate() {
+    updateManager.postponeUpdate()
+  }
+
+  fun installReadyApk(activityContext: Context, apkFile: File) {
+    updateManager.launchInstall(activityContext, apkFile)
+      .onSuccess { launched ->
+        if (!launched) {
+          _uiNotice.value = "Allow 'Install unknown apps' for PD MESSAGES, then tap Install Now."
+        }
+      }
+      .onFailure { err ->
+        _uiNotice.value = err.localizedMessage ?: "Unable to launch package installer."
+      }
+  }
+
   fun updateDefaultSim(subId: Int) {
     viewModelScope.launch { prefsRepo.updateDefaultSubscriptionId(subId) }
   }
@@ -1081,39 +1169,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  // Location helper for Attachment Tray
-  @Suppress("MissingPermission")
-  fun fetchCurrentLocationText(onResult: (String?) -> Unit) {
-    val hasFine =
-      ContextCompat.checkSelfPermission(app, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED
-    val hasCoarse =
-      ContextCompat.checkSelfPermission(app, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
-        android.content.pm.PackageManager.PERMISSION_GRANTED
-    if (!hasFine && !hasCoarse) {
-      onResult(null)
-      return
-    }
-    try {
-      val lm = app.getSystemService(LocationManager::class.java)
-      val providers = lm?.getProviders(true).orEmpty()
-      var best: Location? = null
-      for (p in providers) {
-        val loc = lm?.getLastKnownLocation(p) ?: continue
-        if (best == null || loc.accuracy < best.accuracy) best = loc
-      }
-      if (best != null) {
-        val lat = String.format(java.util.Locale.US, "%.5f", best.latitude)
-        val lng = String.format(java.util.Locale.US, "%.5f", best.longitude)
-        onResult("My current location: https://maps.google.com/?q=$lat,$lng")
-      } else {
-        onResult(null)
-        _uiNotice.value = "No recent GPS fix available yet. Try again outdoors or with location active."
-      }
-    } catch (_: Throwable) {
-      onResult(null)
-    }
-  }
 
   // Encrypted Backup & Restore
   fun exportBackup(destUri: Uri, passphrase: String, includeSmsArchive: Boolean) {

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +76,8 @@ fun SettingsScreen(
   activeSims: List<SimCardInfo>,
   appLockEnabled: Boolean,
   activeThemeName: String,
+  hasUpdateAvailable: Boolean = false,
+  latestUpdateVersion: String? = null,
   onOpenAppLockSetup: () -> Unit,
   onOpenThemes: () -> Unit,
   onOpenCustomization: () -> Unit,
@@ -83,6 +86,7 @@ fun SettingsScreen(
   onOpenBackupRestore: () -> Unit,
   onOpenBlockedNumbers: () -> Unit,
   onOpenScheduledSms: () -> Unit,
+  onOpenUpdates: () -> Unit = {},
   onOpenAbout: () -> Unit,
   onOpenHelp: () -> Unit,
 ) {
@@ -157,6 +161,17 @@ fun SettingsScreen(
         iconBg = Color(0xFFDC2626),
         tag = "settings_blocked",
         onClick = onOpenBlockedNumbers,
+      ),
+      SettingsEntry(
+        title = "App Updates",
+        subtitle =
+          if (hasUpdateAvailable && !latestUpdateVersion.isNullOrBlank())
+            "Update available: v$latestUpdateVersion (Tap to download)"
+          else "Check GitHub Releases for new PD MESSAGES versions",
+        icon = Icons.Default.SystemUpdate,
+        iconBg = Color(0xFF16A34A),
+        tag = "settings_updates",
+        onClick = onOpenUpdates,
       ),
       SettingsEntry(
         title = "About PD MESSAGES",

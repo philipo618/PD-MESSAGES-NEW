@@ -19,6 +19,12 @@ val TileFileBg = Color(0xFFECEBFF)
 val TileFileIcon = Color(0xFF4F46E5)
 val TileLocationBg = Color(0xFFE6F7EC)
 val TileLocationIcon = Color(0xFF16A34A)
+val TileVideoBg = Color(0xFFFFEAEA)
+val TileVideoIcon = Color(0xFFE11D48)
+val TileAudioBg = Color(0xFFE6F9EE)
+val TileAudioIcon = Color(0xFF16A34A)
+val TileContactBg = Color(0xFFFFF0E2)
+val TileContactIcon = Color(0xFFEA580C)
 
 // High-contrast avatar palettes for saved contacts without photos
 val AvatarPalette =

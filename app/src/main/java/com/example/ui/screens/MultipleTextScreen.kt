@@ -559,8 +559,11 @@ private fun MultipleTextProgressCard(
       it.status != MessageStatus.QUEUED.name && it.status != MessageStatus.SENDING.name
     }
   val delivered = recipients.count { it.status == MessageStatus.DELIVERED.name }
-  val sent = recipients.count { it.status == MessageStatus.SENT.name || it.status == MessageStatus.PENDING.name }
-  val unconfirmed = recipients.count { it.status == MessageStatus.UNCONFIRMED.name }
+  val sent =
+    recipients.count {
+      it.status == MessageStatus.SENT.name || it.status == MessageStatus.UNCONFIRMED.name
+    }
+  val pending = recipients.count { it.status == MessageStatus.PENDING.name }
   val failed = recipients.count { it.status == MessageStatus.FAILED.name }
   val hasQueued =
     !operation.isCompleted &&
@@ -610,7 +613,7 @@ private fun MultipleTextProgressCard(
       )
 
       Text(
-        text = "Delivered: $delivered • Sent/Pending: $sent • Unconfirmed: $unconfirmed • Failed: $failed",
+        text = "Delivered: $delivered • Sent: $sent • Pending: $pending • Failed: $failed",
         fontSize = 12.sp,
         color = theme.textSecondary,
       )
@@ -663,7 +666,7 @@ private fun MultipleTextProgressCard(
               }
               GroupStatusIcon(status = st, tint = theme.textSecondary)
               Spacer(modifier = Modifier.width(4.dp))
-              Text(st.name, fontSize = 11.sp, color = theme.textSecondary)
+              Text(st.userFriendlyLabel(), fontSize = 11.sp, color = theme.textSecondary)
             }
           }
           if (recipients.size > 30) {
