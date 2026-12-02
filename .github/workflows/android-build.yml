@@ -26,32 +26,29 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      # 1. Checkout repository directly at root
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Java 21 (required by Robolectric SDK 36)
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
-      # 3. Locate Android SDK tools
       - name: Locate Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME}" ]; then
-            echo "ERROR: ANDROID_HOME is not configured on the runner." >&2
+          if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
+            echo "ERROR: ANDROID_HOME is not configured." >&2
             exit 1
           fi
 
-          echo "ANDROID_HOME=${ANDROID_HOME}" >> "$GITHUB_ENV"
-          echo "${ANDROID_HOME}/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
-          SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" \
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager | sort -V | tail -n 1 || true)
 
           if [ -z "$SDKMANAGER" ]; then
@@ -61,7 +58,6 @@ jobs:
 
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
-      # 4. Accept Android SDK licenses
       - name: Accept Android SDK licenses
         shell: bash
         run: |
@@ -69,18 +65,17 @@ jobs:
           yes | "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
 
-      # 5. Install SDK versions required by the project
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
+
           "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.1.0"
 
-      # 6. Verify repository-root Android project files and enable Gradle wrapper
       - name: Verify Android project root and Gradle wrapper
         shell: bash
         run: |
@@ -94,20 +89,19 @@ jobs:
             "gradlew" \
             "gradle/wrapper/gradle-wrapper.properties" \
             "gradle/wrapper/gradle-wrapper.jar"; do
+
             if [ ! -f "$required_file" ]; then
-              echo "ERROR: Required Android project file missing: $required_file" >&2
+              echo "ERROR: Required file missing: $required_file" >&2
               exit 1
             fi
           done
 
           chmod +x gradlew
-          echo "Verified repository root Android project and enabled ./gradlew."
+          echo "Android project files verified."
 
-      # 7. Enable Gradle caching while using the repository's own Gradle wrapper (9.3.1)
       - name: Configure Gradle wrapper caching
         uses: gradle/actions/setup-gradle@v4
 
-      # 8. Prepare permanent Release keystore from GitHub Secret
       - name: Prepare Release keystore
         shell: bash
         env:
@@ -116,7 +110,7 @@ jobs:
           set -euo pipefail
 
           if [ -z "${RELEASE_KEYSTORE_BASE64:-}" ]; then
-            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing or empty." >&2
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 secret is missing." >&2
             exit 1
           fi
 
@@ -125,22 +119,21 @@ jobs:
           if ! printf '%s' "$RELEASE_KEYSTORE_BASE64" \
             | tr -d '[:space:]' \
             | base64 --decode > "$KEYSTORE_FILE"; then
-            echo "ERROR: RELEASE_KEYSTORE_BASE64 could not be base64-decoded." >&2
+            echo "ERROR: Could not decode release keystore." >&2
             rm -f "$KEYSTORE_FILE"
             exit 1
           fi
 
           if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "ERROR: Decoded release keystore file is empty." >&2
-            rm -f "$KEYSTORE_FILE"
+            echo "ERROR: Release keystore is empty." >&2
             exit 1
           fi
 
           chmod 600 "$KEYSTORE_FILE"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
           echo "Release keystore prepared."
 
-      # 9. Ensure debug.keystore is available for debugConfig without committing it
       - name: Prepare Debug keystore
         shell: bash
         run: |
@@ -149,16 +142,18 @@ jobs:
           if [ ! -s "debug.keystore" ] && [ -s "debug.keystore.base64" ]; then
             tr -d '[:space:]' < "debug.keystore.base64" \
               | base64 --decode > "debug.keystore"
-            chmod 600 "debug.keystore"
+            chmod 600 debug.keystore
           fi
 
           if [ -s "debug.keystore" ] && keytool -list \
             -keystore "debug.keystore" \
             -storepass android \
             -alias androiddebugkey >/dev/null 2>&1; then
+
             echo "Debug keystore verified."
           else
-            rm -f "debug.keystore"
+            rm -f debug.keystore
+
             keytool -genkeypair -noprompt \
               -keystore "debug.keystore" \
               -storepass android \
@@ -168,11 +163,11 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US" >/dev/null
-            chmod 600 "debug.keystore"
-            echo "Generated temporary debug.keystore for CI build."
+
+            chmod 600 debug.keystore
+            echo "Temporary Debug keystore generated."
           fi
 
-      # 10. Verify all Release signing secrets, keystore, password, and alias together
       - name: Verify Release signing configuration
         shell: bash
         env:
@@ -183,22 +178,22 @@ jobs:
           set -euo pipefail
 
           if [ -z "${KEYSTORE_PATH:-}" ] || [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "ERROR: Decoded release keystore is missing or empty." >&2
+            echo "ERROR: Release keystore is missing." >&2
             exit 1
           fi
 
           if [ -z "${STORE_PASSWORD:-}" ]; then
-            echo "ERROR: RELEASE_STORE_PASSWORD secret is missing or empty." >&2
+            echo "ERROR: RELEASE_STORE_PASSWORD is missing." >&2
             exit 1
           fi
 
           if [ -z "${KEY_PASSWORD:-}" ]; then
-            echo "ERROR: RELEASE_KEY_PASSWORD secret is missing or empty." >&2
+            echo "ERROR: RELEASE_KEY_PASSWORD is missing." >&2
             exit 1
           fi
 
           if [ -z "${KEY_ALIAS:-}" ]; then
-            echo "ERROR: RELEASE_KEY_ALIAS secret is missing or empty." >&2
+            echo "ERROR: RELEASE_KEY_ALIAS is missing." >&2
             exit 1
           fi
 
@@ -206,7 +201,8 @@ jobs:
             -keystore "$KEYSTORE_PATH" \
             -storepass:env STORE_PASSWORD \
             -alias "$KEY_ALIAS" >/dev/null 2>&1; then
-            echo "ERROR: Release keystore verification failed. Check RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, and RELEASE_KEY_ALIAS." >&2
+
+            echo "ERROR: Release keystore or alias verification failed." >&2
             exit 1
           fi
 
@@ -223,13 +219,13 @@ jobs:
             -deststoretype PKCS12 \
             -deststorepass "TempVerifyOnly#1" \
             -destkeypass "TempVerifyOnly#1" >/dev/null 2>&1; then
-            echo "ERROR: RELEASE_KEY_PASSWORD failed to unlock the configured alias in the release keystore." >&2
+
+            echo "ERROR: Release key password verification failed." >&2
             exit 1
           fi
 
-          echo "Release keystore, store password, alias, and key password verified."
+          echo "Release signing configuration verified."
 
-      # 11. Bind KEY_ALIAS dynamically in the ephemeral CI workspace without altering repo config
       - name: Configure Release signing alias in runner workspace
         shell: bash
         run: |
@@ -251,15 +247,13 @@ jobs:
                   content.replace(old, new, 1),
                   encoding="utf-8",
               )
-              print("Configured dynamic KEY_ALIAS in CI runner workspace.")
+              print("Configured dynamic signing alias.")
           else:
               raise SystemExit(
-                  "ERROR: Expected signing alias line was not found exactly once in app/build.gradle.kts."
+                  "ERROR: Expected signing alias line was not found exactly once."
               )
           PY
 
-      # 12. Check build environment
-      - name: Check build environment
       - name: Check build environment
         shell: bash
         run: |
@@ -278,7 +272,6 @@ jobs:
 
           echo "Build environment checks passed."
 
-      # 13. Run unit tests, Android Lint, and build Debug & Signed Release APKs
       - name: Run tests, lint, and build Debug and Release APKs
         shell: bash
         env:
@@ -294,7 +287,6 @@ jobs:
             assembleDebug \
             assembleRelease
 
-      # 14. Verify generated APK files, package ID, version info, and SHA-256 checksums
       - name: Verify APK metadata and compute SHA-256 checksums
         shell: bash
         run: |
@@ -304,20 +296,22 @@ jobs:
           RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
 
           if [ ! -f "$DEBUG_APK" ]; then
-            echo "ERROR: Debug APK was not generated at $DEBUG_APK." >&2
+            echo "ERROR: Debug APK was not generated." >&2
             find app/build/outputs -type f 2>/dev/null || true
             exit 1
           fi
 
           if [ ! -f "$RELEASE_APK" ]; then
-            echo "ERROR: Release APK was not generated at $RELEASE_APK." >&2
+            echo "ERROR: Release APK was not generated." >&2
             find app/build/outputs -type f 2>/dev/null || true
             exit 1
           fi
 
           AAPT2="$ANDROID_HOME/build-tools/36.1.0/aapt2"
+
           if [ ! -x "$AAPT2" ]; then
-            AAPT2=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -n 1 || true)
+            AAPT2=$(find "$ANDROID_HOME/build-tools" \
+              -type f -name aapt2 | sort -V | tail -n 1 || true)
           fi
 
           if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
@@ -328,19 +322,26 @@ jobs:
           BADGING=$("$AAPT2" dump badging "$RELEASE_APK" | head -n 5)
           echo "$BADGING"
 
-          PKG_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*name='\([^']*\)'.*/\1/p" | head -n 1)
-          VER_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
-          VER_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+          PKG_NAME=$(printf '%s\n' "$BADGING" \
+            | sed -n "s/.*name='\([^']*\)'.*/\1/p" | head -n 1)
 
-          echo "Release packageName=$PKG_NAME versionCode=$VER_CODE versionName=$VER_NAME"
+          VER_CODE=$(printf '%s\n' "$BADGING" \
+            | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)
+
+          VER_NAME=$(printf '%s\n' "$BADGING" \
+            | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)
+
+          echo "Package: $PKG_NAME"
+          echo "Version code: $VER_CODE"
+          echo "Version name: $VER_NAME"
 
           if [ "$PKG_NAME" != "com.aistudio.pdmessages.pdxsmq" ]; then
-            echo "ERROR: Unexpected Release package ID: $PKG_NAME" >&2
+            echo "ERROR: Unexpected package ID: $PKG_NAME" >&2
             exit 1
           fi
 
           if [ -z "$VER_CODE" ] || [ "$VER_CODE" -lt 2 ]; then
-            echo "ERROR: Release versionCode ($VER_CODE) must be >= 2." >&2
+            echo "ERROR: Release versionCode must be at least 2." >&2
             exit 1
           fi
 
@@ -351,11 +352,12 @@ jobs:
 
           sha256sum "$DEBUG_APK" > "${DEBUG_APK}.sha256"
           sha256sum "$RELEASE_APK" > "${RELEASE_APK}.sha256"
+
           cat "${DEBUG_APK}.sha256"
           cat "${RELEASE_APK}.sha256"
+
           ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
-      # 15. Verify Release APK signature and enforce expected certificate SHA-256 fingerprint
       - name: Verify Release APK signature and enforce expected fingerprint
         shell: bash
         run: |
@@ -363,10 +365,12 @@ jobs:
 
           RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
           EXPECTED_SHA256="46d860559ab62abb762432351d7eab6605a4fcffb6ffeb4fee153f35d6b7629c"
+
           APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
 
           if [ ! -x "$APKSIGNER" ]; then
-            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1 || true)
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+              -type f -name apksigner | sort -V | tail -n 1 || true)
           fi
 
           if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
@@ -380,24 +384,27 @@ jobs:
           RAW_DIGEST=$(printf '%s\n' "$VERIFY_OUTPUT" \
             | sed -n 's/.*SHA-256 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
             | head -n 1 || true)
-          ACTUAL_SHA256=$(printf '%s' "$RAW_DIGEST" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          NORMALIZED_EXPECTED=$(printf '%s' "$EXPECTED_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+
+          ACTUAL_SHA256=$(printf '%s' "$RAW_DIGEST" \
+            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+
+          NORMALIZED_EXPECTED=$(printf '%s' "$EXPECTED_SHA256" \
+            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
 
           if [ -z "$ACTUAL_SHA256" ]; then
-            echo "ERROR: Could not extract certificate SHA-256 fingerprint from apksigner output." >&2
+            echo "ERROR: Could not read certificate SHA-256 fingerprint." >&2
             exit 1
           fi
 
-          echo "Normalized Release certificate SHA-256: $ACTUAL_SHA256"
+          echo "Actual certificate SHA-256: $ACTUAL_SHA256"
 
           if [ "$ACTUAL_SHA256" != "$NORMALIZED_EXPECTED" ]; then
-            echo "ERROR: Release APK signing certificate SHA-256 ($ACTUAL_SHA256) does not match expected fingerprint ($NORMALIZED_EXPECTED)." >&2
+            echo "ERROR: APK certificate does not match the original certificate." >&2
             exit 1
           fi
 
-          echo "Release APK signature verified and matched expected PD MESSAGES certificate."
+          echo "Release APK signature verified."
 
-      # 16. Upload Debug APK artifact
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -408,7 +415,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 17. Upload signed Release APK artifact
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
@@ -419,9 +425,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 18. Remove temporary decoded release keystore
       - name: Clean up temporary release keystore
         if: always()
         shell: bash
         run: |
-          rm -f "${KEYSTORE_PATH:-}" "$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks" "$RUNNER_TEMP/verify-keycheck.p12"
+          rm -f "${KEYSTORE_PATH:-}" \
+            "$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks" \
+            "$RUNNER_TEMP/verify-keycheck.p12"
