@@ -1,0 +1,97 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "thread_preferences")
+data class ThreadPreferenceEntity(
+  @PrimaryKey val addressKey: String,
+  val threadId: Long,
+  val isPinned: Boolean = false,
+  val isMuted: Boolean = false,
+  val isArchived: Boolean = false,
+  val customNotificationSoundUri: String? = null,
+  val wallpaperId: String? = null,
+  val customWallpaperPath: String? = null,
+  val wallpaperDimAlpha: Float? = null,
+  val wallpaperFitMode: String? = null,
+)
+
+@Entity(tableName = "message_reply_meta")
+data class MessageReplyMetaEntity(
+  @PrimaryKey val messageKey: String,
+  val threadId: Long,
+  val replyToMessageId: Long,
+  val replyToSender: String,
+  val replyToSnippet: String,
+  val isPdProtocolReply: Boolean,
+  val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "local_message_status")
+data class LocalMessageStatusEntity(
+  @PrimaryKey val trackingKey: String,
+  val smsProviderId: Long = -1L,
+  val threadId: Long = -1L,
+  val address: String,
+  val displayBody: String,
+  val wireBody: String,
+  val timestamp: Long,
+  val isOutgoing: Boolean = true,
+  val status: String, // PENDING, SENDING, SENT, DELIVERED, FAILED, DELIVERY_UNAVAILABLE
+  val subscriptionId: Int = -1,
+  val errorDetail: String? = null,
+  val deliveryTimestamp: Long? = null,
+  val attachmentUri: String? = null,
+  val attachmentMimeType: String? = null,
+  val isMms: Boolean = false,
+  val totalParts: Int = 1,
+  val sentPartsMask: Long = 0L,
+  val deliveredPartsMask: Long = 0L,
+  val isEmulatorSimulated: Boolean = false,
+  val simSlotIndex: Int = -1,
+  val simDisplayLabel: String = "",
+)
+
+@Entity(tableName = "blocked_numbers")
+data class BlockedNumberEntity(
+  @PrimaryKey val normalizedKey: String,
+  val displayNumber: String,
+  val label: String = "",
+  val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "filtered_messages")
+data class FilteredMessageEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val senderAddress: String,
+  val normalizedKey: String,
+  val body: String,
+  val timestamp: Long,
+  val reason: String,
+)
+
+@Entity(tableName = "scheduled_sms")
+data class ScheduledSmsEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val recipientNumber: String,
+  val recipientName: String,
+  val body: String,
+  val scheduledAtMillis: Long,
+  val subscriptionId: Int = -1,
+  val status: String = "SCHEDULED", // SCHEDULED, SENT, FAILED, CANCELLED
+  val errorMessage: String? = null,
+  val createdAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "contact_avatars")
+data class ContactAvatarEntity(
+  @PrimaryKey val identityKey: String,
+  val normalizedPhoneKey: String,
+  val contactLookupKey: String = "",
+  val contactId: Long = -1L,
+  val avatarType: String, // GALLERY, BUILTIN, AUTO_INITIAL
+  val builtinAvatarId: String? = null,
+  val customImagePath: String? = null,
+  val updatedAt: Long = System.currentTimeMillis(),
+)

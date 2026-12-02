@@ -1,0 +1,888 @@
+package com.example
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.example.data.local.GroupSendResult
+import com.example.data.local.WallpaperRepository
+import com.example.domain.AvatarTarget
+import com.example.domain.Categorizer
+import com.example.domain.ContactAvatarResolver
+import com.example.telephony.DefaultSmsHelper
+import com.example.telephony.MmsHelper
+import com.example.telephony.NotificationHelper
+import com.example.ui.components.ContactAvatarCustomizerSheet
+import com.example.ui.navigation.PdRoute
+import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.AppLockScreen
+import com.example.ui.screens.AppLockSetupScreen
+import com.example.ui.screens.BackupRestoreScreen
+import com.example.ui.screens.BlockedNumbersScreen
+import com.example.ui.screens.ChatsScreen
+import com.example.ui.screens.ContactsScreen
+import com.example.ui.screens.ConversationScreen
+import com.example.ui.screens.CreateGroupScreen
+import com.example.ui.screens.CustomizationScreen
+import com.example.ui.screens.GroupConversationScreen
+import com.example.ui.screens.GroupInfoScreen
+import com.example.ui.screens.HelpSupportScreen
+import com.example.ui.screens.MainContainerScreen
+import com.example.ui.screens.MultipleTextScreen
+import com.example.ui.screens.NewMessageScreen
+import com.example.ui.screens.NotificationSettingsScreen
+import com.example.ui.screens.ScheduledSmsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SmsSettingsScreen
+import com.example.ui.screens.SplashScreen
+import com.example.ui.screens.ThemesScreen
+import com.example.ui.theme.PdMessagesTheme
+import com.example.ui.theme.PdThemeCatalog
+import com.example.ui.viewmodel.MainViewModel
+
+class MainActivity : FragmentActivity() {
+
+  private var pendingDeepLinkAddress by mutableStateOf<Pair<String, Long>?>(null)
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+    extractDeepLink(intent)
+
+    setContent {
+      val vm: MainViewModel = viewModel()
+      PdMessagesRoot(
+        vm = vm,
+        pendingDeepLink = pendingDeepLinkAddress,
+        onConsumeDeepLink = { pendingDeepLinkAddress = null },
+      )
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractDeepLink(intent)
+  }
+
+  private fun extractDeepLink(intent: Intent?) {
+    if (intent == null) return
+    val extraAddr = intent.getStringExtra(NotificationHelper.EXTRA_ADDRESS)
+    val extraThread = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, -1L)
+    if (!extraAddr.isNullOrBlank()) {
+      pendingDeepLinkAddress = extraAddr to extraThread
+      return
+    }
+    val data: Uri? = intent.data
+    val scheme = data?.scheme?.lowercase()
+    if (scheme in setOf("sms", "smsto", "mms", "mmsto")) {
+      val recipient = data?.schemeSpecificPart?.substringBefore("?")?.trim().orEmpty()
+      if (recipient.isNotBlank()) {
+        pendingDeepLinkAddress = recipient to -1L
+      }
+    }
+  }
+}
+
+@Composable
+private fun PdMessagesRoot(
+  vm: MainViewModel,
+  pendingDeepLink: Pair<String, Long>?,
+  onConsumeDeepLink: () -> Unit,
+) {
+  val preferences by vm.preferences.collectAsStateWithLifecycle()
+  val conversations by vm.conversations.collectAsStateWithLifecycle()
+  val contacts by vm.contacts.collectAsStateWithLifecycle()
+  val customAvatarsByIdentity by vm.customAvatarsByIdentity.collectAsStateWithLifecycle()
+  val customAvatarsByPhone by vm.customAvatarsByPhone.collectAsStateWithLifecycle()
+  val activeSims by vm.activeSims.collectAsStateWithLifecycle()
+  val simEnvironmentState by vm.simEnvironmentState.collectAsStateWithLifecycle()
+  val blockedNumbers by vm.blockedNumbers.collectAsStateWithLifecycle()
+  val filteredMessages by vm.filteredMessages.collectAsStateWithLifecycle()
+  val scheduledMessages by vm.scheduledMessages.collectAsStateWithLifecycle()
+  val isDefaultSmsApp by vm.isDefaultSmsApp.collectAsStateWithLifecycle()
+  val hasSmsPermissions by vm.hasSmsPermissions.collectAsStateWithLifecycle()
+  val hasContactsPermission by vm.hasContactsPermission.collectAsStateWithLifecycle()
+  val hasNotificationPermission by vm.hasNotificationPermission.collectAsStateWithLifecycle()
+  val isAppUnlocked by vm.isAppUnlocked.collectAsStateWithLifecycle()
+  val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
+  val inboxSearchQuery by vm.inboxSearchQuery.collectAsStateWithLifecycle()
+  val uiNotice by vm.uiNotice.collectAsStateWithLifecycle()
+  val selectedSimOverride by vm.selectedSimOverride.collectAsStateWithLifecycle()
+  val individualWallpaperCount by vm.individualWallpaperCount.collectAsStateWithLifecycle()
+  val existingGroups by vm.groups.collectAsStateWithLifecycle()
+  val multipleTextOperations by vm.multipleTextOperations.collectAsStateWithLifecycle()
+  val preselectedGroupCandidates by vm.preselectedGroupCandidates.collectAsStateWithLifecycle()
+  val preselectedMultipleTextCandidates by vm.preselectedMultipleTextCandidates.collectAsStateWithLifecycle()
+
+  val ownPhoneNumbers =
+    remember(activeSims) {
+      activeSims.mapNotNull { it.phoneNumber.takeIf { num -> num.isNotBlank() } }.toSet()
+    }
+
+  var activeAvatarTarget by remember { mutableStateOf<AvatarTarget?>(null) }
+
+  val activeTheme = remember(preferences.themeId) { PdThemeCatalog.findById(preferences.themeId) }
+  val navController = rememberNavController()
+  val snackbarHostState = remember { SnackbarHostState() }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val context = androidx.compose.ui.platform.LocalContext.current
+
+  // Refresh permissions, SIMs, and SMS state whenever Activity resumes
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        vm.refreshEnvironmentState()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  LaunchedEffect(uiNotice) {
+    val msg = uiNotice ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(msg)
+    vm.clearNotice()
+  }
+
+  // Deep link handler once unlocked and past splash
+  LaunchedEffect(pendingDeepLink, isAppUnlocked, preferences.appLockEnabled) {
+    val target = pendingDeepLink ?: return@LaunchedEffect
+    val locked = preferences.appLockEnabled && !isAppUnlocked
+    if (!locked) {
+      val currentDest = navController.currentDestination?.route.orEmpty()
+      if (!currentDest.contains("Splash")) {
+        navController.navigate(PdRoute.Conversation(address = target.first, threadId = target.second))
+        onConsumeDeepLink()
+      }
+    }
+  }
+
+  val smsPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      vm.refreshEnvironmentState()
+    }
+
+  val contactsPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      vm.refreshEnvironmentState()
+      if (!granted) {
+        vm.showNotice("Contacts permission denied. You can still enter phone numbers manually.")
+      }
+    }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+      vm.refreshEnvironmentState()
+    }
+
+  val defaultSmsLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+      vm.refreshEnvironmentState()
+    }
+
+  fun requestSmsPermissions() {
+    val perms =
+      buildList {
+        add(Manifest.permission.READ_SMS)
+        add(Manifest.permission.SEND_SMS)
+        add(Manifest.permission.RECEIVE_SMS)
+        add(Manifest.permission.READ_PHONE_STATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          add(Manifest.permission.READ_PHONE_NUMBERS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+      }
+    smsPermissionLauncher.launch(perms.toTypedArray())
+  }
+
+  fun requestDefaultSmsRole() {
+    runCatching {
+      defaultSmsLauncher.launch(DefaultSmsHelper.createDefaultSmsIntent(context))
+    }.onFailure {
+      vm.showNotice("Could not launch Default SMS App selector on this device.")
+    }
+  }
+
+  PdMessagesTheme(
+    pdTheme = activeTheme,
+    fontStyle = preferences.fontStyle,
+    fontWeightOption = preferences.fontWeight,
+    fontSizeSp = preferences.fontSizeSp,
+  ) {
+    Scaffold(
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      containerColor = activeTheme.background,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    ) { innerPadding ->
+      Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        NavHost(
+          navController = navController,
+          startDestination = PdRoute.Splash,
+        ) {
+          composable<PdRoute.Splash> {
+            SplashScreen(
+              onSplashFinished = {
+                val dest: PdRoute =
+                  if (preferences.appLockEnabled && !isAppUnlocked && preferences.appLockPinHash.isNotBlank()) {
+                    PdRoute.AppLockGate
+                  } else {
+                    PdRoute.MainTabs(0)
+                  }
+                navController.navigate(dest) {
+                  popUpTo(PdRoute.Splash) { inclusive = true }
+                }
+              }
+            )
+          }
+
+          composable<PdRoute.AppLockGate> {
+            AppLockScreen(
+              useBiometrics = preferences.appLockUseBiometrics,
+              onVerifyPin = { pin -> vm.verifyPinAndUnlock(pin) },
+              onBiometricUnlocked = {
+                vm.unlockApp()
+                navController.navigate(PdRoute.MainTabs(0)) {
+                  popUpTo(PdRoute.AppLockGate) { inclusive = true }
+                }
+              },
+            )
+          }
+
+          composable<PdRoute.MainTabs> { entry ->
+            val args = entry.toRoute<PdRoute.MainTabs>()
+            MainContainerScreen(
+              initialTab = args.initialTab,
+              chatsContent = { onSwitchTab ->
+                ChatsScreen(
+                  conversations = conversations,
+                  selectedCategory = selectedCategory,
+                  searchQuery = inboxSearchQuery,
+                  hasSmsPermissions = hasSmsPermissions,
+                  isDefaultSmsApp = isDefaultSmsApp,
+                  customAvatarsByIdentity = customAvatarsByIdentity,
+                  customAvatarsByPhone = customAvatarsByPhone,
+                  onSelectCategory = vm::setCategory,
+                  onSearchQueryChange = vm::setInboxSearchQuery,
+                  onRequestSmsPermissions = ::requestSmsPermissions,
+                  onRequestDefaultSms = ::requestDefaultSmsRole,
+                  onOpenConversation = { convo ->
+                    if (!convo.groupId.isNullOrBlank()) {
+                      vm.markGroupRead(convo.groupId)
+                      navController.navigate(PdRoute.GroupConversation(groupId = convo.groupId))
+                    } else {
+                      vm.markConversationRead(convo.address, convo.threadId, read = true)
+                      navController.navigate(
+                        PdRoute.Conversation(address = convo.address, threadId = convo.threadId)
+                      )
+                    }
+                  },
+                  onCustomizeAvatar = { target -> activeAvatarTarget = target },
+                  onNewMessage = { navController.navigate(PdRoute.NewMessage) },
+                  onTogglePin = { convo ->
+                    if (!convo.groupId.isNullOrBlank()) vm.toggleGroupPin(convo.groupId)
+                    else vm.togglePin(convo.address, convo.threadId)
+                  },
+                  onToggleMute = { convo ->
+                    if (!convo.groupId.isNullOrBlank()) vm.toggleGroupMute(convo.groupId)
+                    else vm.toggleMute(convo.address, convo.threadId)
+                  },
+                  onMarkReadUnread = { convo, read ->
+                    if (!convo.groupId.isNullOrBlank()) {
+                      if (read) vm.markGroupRead(convo.groupId)
+                    } else {
+                      vm.markConversationRead(convo.address, convo.threadId, read = read)
+                    }
+                  },
+                  onBlockNumber = { vm.blockNumber(it.address, it.displayName) },
+                  onDeleteConversation = { convo ->
+                    if (!convo.groupId.isNullOrBlank()) vm.deleteGroup(convo.groupId)
+                    else vm.deleteConversation(convo.address, convo.threadId)
+                  },
+                  onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
+                  onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
+                  onOpenSettings = { onSwitchTab(3) },
+                  onCreateGroup = {
+                    vm.clearPreselectedGroupCandidates()
+                    navController.navigate(PdRoute.CreateGroup)
+                  },
+                  onOpenMultipleText = {
+                    vm.clearPreselectedMultipleTextCandidates()
+                    navController.navigate(PdRoute.MultipleText)
+                  },
+                  onOpenGroupInfo = { groupId ->
+                    navController.navigate(PdRoute.GroupInfo(groupId = groupId))
+                  },
+                )
+              },
+              contactsContent = {
+                ContactsScreen(
+                  contacts = contacts,
+                  hasContactsPermission = hasContactsPermission,
+                  customAvatarsByIdentity = customAvatarsByIdentity,
+                  customAvatarsByPhone = customAvatarsByPhone,
+                  existingGroups = existingGroups,
+                  onRequestContactsPermission = {
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                  },
+                  onSelectContact = { contact ->
+                    navController.navigate(
+                      PdRoute.Conversation(address = contact.phoneNumber, threadId = -1L)
+                    )
+                  },
+                  onCustomizeAvatar = { target -> activeAvatarTarget = target },
+                  onManualNumber = { navController.navigate(PdRoute.NewMessage) },
+                  onCreateGroupFromContacts = { candidates ->
+                    vm.setPreselectedGroupCandidates(candidates)
+                    navController.navigate(PdRoute.CreateGroup)
+                  },
+                  onAddToExistingGroup = { groupId, candidates ->
+                    vm.addMembersToGroup(groupId, candidates) {
+                      navController.navigate(PdRoute.GroupConversation(groupId = groupId))
+                    }
+                  },
+                  onMultipleTextFromContacts = { candidates ->
+                    vm.setPreselectedMultipleTextCandidates(candidates)
+                    navController.navigate(PdRoute.MultipleText)
+                  },
+                  onShowNotice = vm::showNotice,
+                )
+              },
+              themesContent = { onApplied ->
+                ThemesScreen(
+                  activeThemeId = preferences.themeId,
+                  showBackButton = false,
+                  onBack = {},
+                  onSelectTheme = vm::selectTheme,
+                  onOpenCustomization = { navController.navigate(PdRoute.Customization) },
+                  onApplyCompleted = onApplied,
+                )
+              },
+              settingsContent = {
+                SettingsScreen(
+                  isDefaultSmsApp = isDefaultSmsApp,
+                  activeSims = activeSims,
+                  appLockEnabled = preferences.appLockEnabled,
+                  activeThemeName = activeTheme.name,
+                  onOpenAppLockSetup = { navController.navigate(PdRoute.AppLockSetup) },
+                  onOpenThemes = { navController.navigate(PdRoute.Themes) },
+                  onOpenCustomization = { navController.navigate(PdRoute.Customization) },
+                  onOpenNotifications = { navController.navigate(PdRoute.NotificationSettings) },
+                  onOpenSmsSettings = { navController.navigate(PdRoute.SmsSettings) },
+                  onOpenBackupRestore = { navController.navigate(PdRoute.BackupRestore) },
+                  onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
+                  onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
+                  onOpenAbout = { navController.navigate(PdRoute.About) },
+                  onOpenHelp = { navController.navigate(PdRoute.HelpSupport) },
+                )
+              },
+            )
+          }
+
+          composable<PdRoute.NewMessage> {
+            NewMessageScreen(
+              contacts = contacts,
+              activeSims = activeSims,
+              defaultSubId = preferences.defaultSubscriptionId,
+              hasContactsPermission = hasContactsPermission,
+              customAvatarsByIdentity = customAvatarsByIdentity,
+              customAvatarsByPhone = customAvatarsByPhone,
+              onBack = { navController.popBackStack() },
+              onRequestContactsPermission = {
+                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+              },
+              onStartConversation = { address, chosenSubId ->
+                if (chosenSubId > 0) vm.setSelectedSimOverride(chosenSubId)
+                navController.navigate(PdRoute.Conversation(address = address, threadId = -1L)) {
+                  popUpTo(PdRoute.NewMessage) { inclusive = true }
+                }
+              },
+              onCreateGroup = {
+                vm.clearPreselectedGroupCandidates()
+                navController.navigate(PdRoute.CreateGroup)
+              },
+              onOpenMultipleText = {
+                vm.clearPreselectedMultipleTextCandidates()
+                navController.navigate(PdRoute.MultipleText)
+              },
+            )
+          }
+
+          composable<PdRoute.CreateGroup> {
+            CreateGroupScreen(
+              contacts = contacts,
+              activeSims = activeSims,
+              defaultSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              preselectedCandidates = preselectedGroupCandidates,
+              ownPhoneNumbers = ownPhoneNumbers,
+              onInspectMmsCapability = vm::inspectCarrierMmsCapability,
+              onBack = {
+                vm.clearPreselectedGroupCandidates()
+                navController.popBackStack()
+              },
+              onCreateGroup = { name, members, mode, avatarUri ->
+                vm.createGroup(
+                  name = name,
+                  members = members,
+                  deliveryMode = mode,
+                  avatarSourceUri = avatarUri,
+                ) { groupId ->
+                  vm.clearPreselectedGroupCandidates()
+                  navController.navigate(PdRoute.GroupConversation(groupId = groupId)) {
+                    popUpTo(PdRoute.CreateGroup) { inclusive = true }
+                  }
+                }
+              },
+              onShowNotice = vm::showNotice,
+            )
+          }
+
+          composable<PdRoute.GroupConversation> { entry ->
+            val args = entry.toRoute<PdRoute.GroupConversation>()
+            val group by
+              remember(args.groupId) { vm.observeGroup(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = null)
+            val members by
+              remember(args.groupId) { vm.observeGroupMembers(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val groupMessages by
+              remember(args.groupId) { vm.observeGroupMessages(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val recipientStatuses by
+              remember(args.groupId) { vm.observeGroupMessageRecipients(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val resolvedWallpaper =
+              remember(preferences, group) { vm.resolveGroupWallpaper(group) }
+
+            LaunchedEffect(args.groupId) { vm.markGroupRead(args.groupId) }
+
+            GroupConversationScreen(
+              group = group,
+              members = members,
+              messages = groupMessages,
+              recipientStatuses = recipientStatuses,
+              preferences = preferences,
+              resolvedWallpaper = resolvedWallpaper,
+              activeSims = activeSims,
+              selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              onInspectMmsCapability = vm::inspectCarrierMmsCapability,
+              onBack = { navController.popBackStack() },
+              onOpenGroupInfo = { navController.navigate(PdRoute.GroupInfo(groupId = args.groupId)) },
+              onSelectSim = vm::setSelectedSimOverride,
+              onSwitchDeliveryMode = { mode -> vm.updateGroupDeliveryMode(args.groupId, mode) },
+              onSendGroupSms = { body, onDone ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission to send group SMS.")
+                  onDone()
+                } else {
+                  vm.sendGroupSms(args.groupId, body) {
+                    onDone()
+                  }
+                }
+              },
+              onLaunchGroupMms = { body, attachmentUri, mimeType, recipientNumbers ->
+                vm.recordGroupMmsHandoff(args.groupId, body, attachmentUri, mimeType) { res ->
+                  when (res) {
+                    is GroupSendResult.Started -> {
+                      val intent =
+                        MmsHelper.buildGroupMmsHandoffIntent(
+                          recipients = recipientNumbers,
+                          body = body,
+                          attachmentUri = attachmentUri,
+                          attachmentMimeType = mimeType,
+                        )
+                      runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Send Group MMS"))
+                      }.onFailure {
+                        vm.showNotice("No MMS handler available on this device.")
+                      }
+                    }
+                    is GroupSendResult.CarrierMmsBlocked -> vm.showNotice(res.reason)
+                    is GroupSendResult.Error -> vm.showNotice(res.reason)
+                  }
+                }
+              },
+              onRetryFailed = { msgId ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission to retry.")
+                } else {
+                  vm.retryFailedGroupMessage(msgId)
+                }
+              },
+              onCancelQueued = vm::cancelGroupMessage,
+              onSetGroupBuiltInWallpaper = { wpId, dim, fit ->
+                vm.setGroupBuiltInWallpaper(args.groupId, wpId, dim, fit)
+              },
+              onSaveGroupCroppedWallpaper = { uri, scale, ox, oy, dim, fit ->
+                vm.saveGroupCroppedWallpaper(args.groupId, uri, scale, ox, oy, dim, fit)
+              },
+              onUpdateGroupWallpaperDimAndFit = { dim, fit ->
+                vm.updateGroupWallpaperDimAndFit(args.groupId, dim, fit)
+              },
+              onResetGroupWallpaper = { vm.resetGroupWallpaper(args.groupId) },
+              onDeleteGroup = { vm.deleteGroup(args.groupId) },
+              onShowNotice = vm::showNotice,
+            )
+          }
+
+          composable<PdRoute.GroupInfo> { entry ->
+            val args = entry.toRoute<PdRoute.GroupInfo>()
+            val group by
+              remember(args.groupId) { vm.observeGroup(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = null)
+            val members by
+              remember(args.groupId) { vm.observeGroupMembers(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+
+            GroupInfoScreen(
+              group = group,
+              members = members,
+              contacts = contacts,
+              activeSims = activeSims,
+              selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              onInspectMmsCapability = vm::inspectCarrierMmsCapability,
+              onBack = { navController.popBackStack() },
+              onRenameGroup = { newName -> vm.renameGroup(args.groupId, newName) },
+              onUpdateAvatar = { uri -> vm.updateGroupAvatar(args.groupId, uri) },
+              onClearAvatar = { vm.clearGroupAvatar(args.groupId) },
+              onSwitchDeliveryMode = { mode -> vm.updateGroupDeliveryMode(args.groupId, mode) },
+              onAddMembers = { candidates -> vm.addMembersToGroup(args.groupId, candidates) },
+              onRemoveMember = { key -> vm.removeMemberFromGroup(args.groupId, key) },
+              onDeleteGroup = {
+                vm.deleteGroup(args.groupId)
+                navController.popBackStack(PdRoute.MainTabs(0), inclusive = false)
+              },
+            )
+          }
+
+          composable<PdRoute.MultipleText> {
+            MultipleTextScreen(
+              contacts = contacts,
+              activeSims = activeSims,
+              selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              preselectedCandidates = preselectedMultipleTextCandidates,
+              ownPhoneNumbers = ownPhoneNumbers,
+              operations = multipleTextOperations,
+              observeOperationRecipients = vm::observeMultipleTextRecipients,
+              onBack = {
+                vm.clearPreselectedMultipleTextCandidates()
+                navController.popBackStack()
+              },
+              onSelectSim = vm::setSelectedSimOverride,
+              onStartSend = { candidates, body, onResult ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission to send Multiple Text.")
+                  onResult(com.example.data.local.MultipleTextStartResult.Rejected("SMS permission required."))
+                } else {
+                  vm.startMultipleTextSend(candidates, body, onResult)
+                }
+              },
+              onCancelOperation = vm::cancelMultipleText,
+              onRetryFailed = { opId ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission to retry.")
+                } else {
+                  vm.retryFailedMultipleText(opId)
+                }
+              },
+              onDeleteOperation = vm::deleteMultipleTextOperation,
+              onShowNotice = vm::showNotice,
+            )
+          }
+
+          composable<PdRoute.Conversation> { entry ->
+            val args = entry.toRoute<PdRoute.Conversation>()
+            val messages by
+              remember(args.address) { vm.observeMessages(args.address) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val matchedContact =
+              remember(args.address, contacts) { vm.findContactForAddress(args.address) }
+            val contactName = matchedContact?.name
+            val contactPhoto = matchedContact?.photoUri
+            val isSaved = matchedContact != null
+            val contactId = matchedContact?.contactId ?: -1L
+            val contactLookupKey = matchedContact?.lookupKey.orEmpty()
+            val identityKey =
+              remember(contactId, contactLookupKey, args.address) {
+                ContactAvatarResolver.buildIdentityKey(contactId, contactLookupKey, args.address)
+              }
+            val customAvatarRecord =
+              remember(customAvatarsByIdentity, customAvatarsByPhone, identityKey, args.address) {
+                ContactAvatarResolver.findMatchingRecord(
+                  records = customAvatarsByIdentity,
+                  recordsByPhone = customAvatarsByPhone,
+                  identityKey = identityKey,
+                  address = args.address,
+                )
+              }
+
+            val threadPref by
+              remember(args.address) { vm.observeThreadPreference(args.address) }
+                .collectAsStateWithLifecycle(initialValue = null)
+            val resolvedWallpaper =
+              remember(preferences, threadPref) {
+                WallpaperRepository.resolveEffectiveWallpaper(preferences, threadPref)
+              }
+
+            LaunchedEffect(args.address) {
+              vm.markConversationRead(args.address, args.threadId, read = true)
+            }
+
+            ConversationScreen(
+              address = args.address,
+              contactName = contactName,
+              contactPhotoUri = contactPhoto,
+              isSavedContact = isSaved,
+              contactId = contactId,
+              contactLookupKey = contactLookupKey,
+              customAvatarRecord = customAvatarRecord,
+              messages = messages,
+              preferences = preferences,
+              resolvedWallpaper = resolvedWallpaper,
+              activeSims = activeSims,
+              simEnvironmentState = simEnvironmentState,
+              selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              isDefaultSmsApp = isDefaultSmsApp,
+              onBack = { navController.popBackStack() },
+              onSendMessage = { body, replyTarget, onSent ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission to send messages.")
+                } else {
+                  vm.sendMessage(args.address, body, replyTarget, onSent)
+                }
+              },
+              onSelectSim = vm::setSelectedSimOverride,
+              onDeleteMessage = vm::deleteMessage,
+              onBlockContact = {
+                vm.blockNumber(args.address, contactName ?: args.address)
+                navController.popBackStack()
+              },
+              onOpenScheduleForContact = { navController.navigate(PdRoute.ScheduledSms) },
+              onCustomizeAvatar = { target -> activeAvatarTarget = target },
+              onSetChatBuiltInWallpaper = { wpId, dim, fit ->
+                vm.setConversationBuiltInWallpaper(args.address, args.threadId, wpId, dim, fit)
+              },
+              onSaveChatCroppedWallpaper = { uri, scale, ox, oy, dim, fit ->
+                vm.saveConversationCroppedWallpaper(
+                  address = args.address,
+                  threadId = args.threadId,
+                  sourceUri = uri,
+                  scale = scale,
+                  offsetXFraction = ox,
+                  offsetYFraction = oy,
+                  dimAlpha = dim,
+                  fitMode = fit,
+                )
+              },
+              onUpdateChatWallpaperDimAndFit = { dim, fit ->
+                vm.updateConversationWallpaperDimAndFit(args.address, dim, fit)
+              },
+              onResetChatWallpaper = { vm.resetConversationWallpaper(args.address) },
+              onShowNotice = vm::showNotice,
+            )
+          }
+
+          composable<PdRoute.Themes> {
+            ThemesScreen(
+              activeThemeId = preferences.themeId,
+              showBackButton = true,
+              onBack = { navController.popBackStack() },
+              onSelectTheme = vm::selectTheme,
+              onOpenCustomization = { navController.navigate(PdRoute.Customization) },
+              onApplyCompleted = { navController.popBackStack() },
+            )
+          }
+
+          composable<PdRoute.Customization> {
+            CustomizationScreen(
+              preferences = preferences,
+              individualWallpaperCount = individualWallpaperCount,
+              onBack = { navController.popBackStack() },
+              onFontSizeChange = vm::updateFontSize,
+              onFontStyleChange = vm::updateFontStyle,
+              onFontWeightChange = vm::updateFontWeight,
+              onApplyTypography = vm::updateTypography,
+              onResetTypography = vm::resetTypographyToSystemDefault,
+              onBubbleStyleChange = vm::updateBubbleStyle,
+              onBubbleRadiusChange = vm::updateBubbleRadius,
+              onBubbleSpacingChange = vm::updateBubbleSpacing,
+              onSelectBuiltInWallpaper = vm::selectBuiltInWallpaper,
+              onSaveCroppedWallpaper = { uri, scale, ox, oy, dim, fit ->
+                vm.saveCroppedWallpaper(uri, scale, ox, oy, dim, fit)
+              },
+              onWallpaperDimChange = vm::updateWallpaperDim,
+              onWallpaperFitModeChange = vm::updateWallpaperFitMode,
+              onResetAllConversationWallpapers = vm::resetAllConversationWallpapers,
+              onDeliveryReportsToggle = vm::updateDeliveryReportsEnabled,
+              onOpenNotifications = { navController.navigate(PdRoute.NotificationSettings) },
+            )
+          }
+
+          composable<PdRoute.SmsSettings> {
+            SmsSettingsScreen(
+              preferences = preferences,
+              isDefaultSmsApp = isDefaultSmsApp,
+              activeSims = activeSims,
+              simEnvironmentState = simEnvironmentState,
+              onBack = { navController.popBackStack() },
+              onRequestDefaultSms = ::requestDefaultSmsRole,
+              onSelectDefaultSim = vm::updateDefaultSim,
+              onToggleDeliveryReports = vm::updateDeliveryReportsEnabled,
+              onSelectDeliveryDisplayStyle = vm::updateDeliveryDisplayStyle,
+              onToggleDeliverySoundAlert = vm::updateDeliverySoundAlert,
+              onToggleDeliveryTimestamp = vm::updateShowDeliveryTimestamp,
+              onToggleSwipeToReply = vm::updateSwipeToReply,
+              onToggleConfirmReply = vm::updateConfirmReplyBeforeSending,
+              onTogglePdReplyMetadata = vm::updateUsePdReplyMetadata,
+              onTogglePlainTextQuote = vm::updateIncludePlainTextReplyQuote,
+              onToggleAutoRetrieveMms = vm::updateAutoRetrieveMms,
+              onSelectCharCounterMode = vm::updateCharCounterMode,
+              onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
+            )
+          }
+
+          composable<PdRoute.NotificationSettings> {
+            NotificationSettingsScreen(
+              preferences = preferences,
+              hasNotificationPermission = hasNotificationPermission,
+              onBack = { navController.popBackStack() },
+              onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              onToggleNotifications = vm::updateNotificationsEnabled,
+              onTogglePreview = vm::updateNotificationPreview,
+              onToggleVibrate = vm::updateNotificationVibrate,
+              onToggleSentSound = vm::updateSentMessageSound,
+              onToggleInChatIncomingSound = vm::updateInChatIncomingSound,
+              onSelectMessageToneStyle = vm::updateMessageToneStyle,
+            )
+          }
+
+          composable<PdRoute.BlockedNumbers> {
+            BlockedNumbersScreen(
+              blockedNumbers = blockedNumbers,
+              filteredMessages = filteredMessages,
+              onBack = { navController.popBackStack() },
+              onBlockNumber = vm::blockNumber,
+              onUnblockNumber = vm::unblockNumber,
+              onDeleteFilteredMessage = vm::deleteFilteredMessage,
+              onClearFiltered = vm::clearFilteredMessages,
+            )
+          }
+
+          composable<PdRoute.ScheduledSms> {
+            ScheduledSmsScreen(
+              scheduledList = scheduledMessages,
+              contacts = contacts,
+              activeSims = activeSims,
+              onBack = { navController.popBackStack() },
+              onScheduleSms = vm::scheduleSms,
+              onCancelScheduled = vm::cancelScheduledSms,
+              onDeleteScheduled = vm::deleteScheduledSmsRecord,
+            )
+          }
+
+          composable<PdRoute.BackupRestore> {
+            BackupRestoreScreen(
+              isDefaultSmsApp = isDefaultSmsApp,
+              onBack = { navController.popBackStack() },
+              onExportBackup = vm::exportBackup,
+              onPreviewBackup = vm::previewEncryptedBackup,
+              onApplyRestore = vm::applyRestoredBackup,
+            )
+          }
+
+          composable<PdRoute.AppLockSetup> {
+            AppLockSetupScreen(
+              preferences = preferences,
+              onBack = { navController.popBackStack() },
+              onEnableWithPin = vm::enableAppLockWithPin,
+              onDisableAppLock = vm::disableAppLock,
+              onToggleBiometrics = vm::updateAppLockBiometrics,
+              onVerifyCurrentPin = vm::verifyPinAndUnlock,
+            )
+          }
+
+          composable<PdRoute.About> {
+            AboutScreen(onBack = { navController.popBackStack() })
+          }
+
+          composable<PdRoute.HelpSupport> {
+            HelpSupportScreen(onBack = { navController.popBackStack() })
+          }
+        }
+      }
+    }
+
+    activeAvatarTarget?.let { target ->
+      val identityKey =
+        remember(target.contactId, target.contactLookupKey, target.address) {
+          ContactAvatarResolver.buildIdentityKey(
+            target.contactId,
+            target.contactLookupKey,
+            target.address,
+          )
+        }
+      val currentRecord =
+        remember(customAvatarsByIdentity, customAvatarsByPhone, identityKey, target.address) {
+          ContactAvatarResolver.findMatchingRecord(
+            records = customAvatarsByIdentity,
+            recordsByPhone = customAvatarsByPhone,
+            identityKey = identityKey,
+            address = target.address,
+          )
+        }
+
+      ContactAvatarCustomizerSheet(
+        target = target,
+        currentRecord = currentRecord,
+        onDismiss = { activeAvatarTarget = null },
+        onSelectBuiltIn = { builtinId -> vm.selectBuiltInAvatar(target, builtinId) },
+        onSaveCroppedGallery = { uri, scale, ox, oy ->
+          vm.saveCroppedContactAvatar(target, uri, scale, ox, oy)
+        },
+        onRestoreAutomaticInitial = { vm.restoreAutomaticInitialAvatar(target) },
+        onRemoveCustomAvatar = { vm.removeCustomAvatar(target) },
+      )
+    }
+  }
+}

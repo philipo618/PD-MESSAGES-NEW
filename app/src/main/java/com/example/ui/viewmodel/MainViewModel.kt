@@ -1,0 +1,1373 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
+import android.provider.Telephony
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.PdMessagesApp
+import com.example.data.local.BlockedNumberEntity
+import com.example.data.local.FilteredMessageEntity
+import com.example.data.local.GroupActionResult
+import com.example.data.local.GroupConversationEntity
+import com.example.data.local.GroupMemberEntity
+import com.example.data.local.GroupMessageEntity
+import com.example.data.local.GroupMessageRecipientEntity
+import com.example.data.local.GroupSendResult
+import com.example.data.local.MultipleTextOperationEntity
+import com.example.data.local.MultipleTextRecipientEntity
+import com.example.data.local.MultipleTextStartResult
+import com.example.data.local.ScheduledSmsEntity
+import com.example.data.local.ThreadPreferenceEntity
+import com.example.data.local.UserPreferences
+import com.example.domain.AvatarTarget
+import com.example.domain.BubbleStyleOption
+import com.example.domain.Categorizer
+import com.example.domain.CharacterCounterMode
+import com.example.domain.ChatMessage
+import com.example.domain.ContactAvatarResolver
+import com.example.domain.ContactInfo
+import com.example.domain.ConversationCategory
+import com.example.domain.ConversationSummary
+import com.example.domain.CustomAvatarRecord
+import com.example.domain.DeliveryDisplayStyle
+import com.example.domain.GroupDeliveryMode
+import com.example.domain.ReplyTarget
+import com.example.domain.SimCardInfo
+import com.example.security.AppLockManager
+import com.example.security.BackupPayload
+import com.example.security.EncryptedBackupManager
+import com.example.security.EncryptedBackupManager.toUserPreferences
+import com.example.telephony.CarrierMmsCapability
+import com.example.telephony.DefaultSmsHelper
+import com.example.telephony.NotificationHelper
+import com.example.telephony.ScheduledSmsWorker
+import com.example.telephony.SimEnvironmentState
+import com.example.telephony.SmsSendResult
+import com.example.ui.theme.FontStyleOption
+import com.example.ui.theme.FontWeightOption
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val app = application as PdMessagesApp
+  private val db = app.database
+  private val prefsRepo = app.preferencesRepository
+  private val contactsRepo = app.contactsRepository
+  private val simManager = app.simManager
+  private val smsRepo = app.smsRepository
+  private val smsEngine = app.smsEngine
+  private val avatarRepo = app.contactAvatarRepository
+  private val wallpaperRepo = app.wallpaperRepository
+  private val groupAndBulkRepo = app.groupAndBulkRepository
+
+  val preferences: StateFlow<UserPreferences> =
+    prefsRepo.preferencesFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.Eagerly,
+      initialValue = UserPreferences(),
+    )
+
+  val conversations: StateFlow<List<ConversationSummary>> =
+    smsRepo.conversationsFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val contacts: StateFlow<List<ContactInfo>> = contactsRepo.contacts
+
+  val customAvatarList: StateFlow<List<CustomAvatarRecord>> =
+    avatarRepo.customAvatarsFlow.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.Eagerly,
+      initialValue = emptyList(),
+    )
+
+  val customAvatarsByIdentity: StateFlow<Map<String, CustomAvatarRecord>> =
+    customAvatarList
+      .map { list -> list.associateBy { it.identityKey } }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyMap(),
+      )
+
+  val customAvatarsByPhone: StateFlow<Map<String, CustomAvatarRecord>> =
+    customAvatarList
+      .map { list ->
+        list.filter { it.normalizedPhoneKey.isNotBlank() }
+          .associateBy { it.normalizedPhoneKey }
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = emptyMap(),
+      )
+
+  val activeSims: StateFlow<List<SimCardInfo>> = simManager.activeSims
+
+  val simEnvironmentState: StateFlow<SimEnvironmentState> = simManager.environmentState
+
+  val blockedNumbers: StateFlow<List<BlockedNumberEntity>> =
+    db.blockedNumberDao().observeAll().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val filteredMessages: StateFlow<List<FilteredMessageEntity>> =
+    db.filteredMessageDao().observeAll().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val scheduledMessages: StateFlow<List<ScheduledSmsEntity>> =
+    db.scheduledSmsDao().observeAll().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val threadPreferences: StateFlow<List<ThreadPreferenceEntity>> =
+    db.threadPreferenceDao().observeAll().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.Eagerly,
+      initialValue = emptyList(),
+    )
+
+  val individualWallpaperCount: StateFlow<Int> =
+    threadPreferences
+      .map { prefs ->
+        prefs.count { !it.wallpaperId.isNullOrBlank() || !it.customWallpaperPath.isNullOrBlank() }
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = 0,
+      )
+
+  private val _isDefaultSmsApp = MutableStateFlow(DefaultSmsHelper.isDefaultSmsApp(app))
+  val isDefaultSmsApp: StateFlow<Boolean> = _isDefaultSmsApp.asStateFlow()
+
+  private val _hasSmsPermissions =
+    MutableStateFlow(smsEngine.hasReadSmsPermission() && smsEngine.hasSendSmsPermission())
+  val hasSmsPermissions: StateFlow<Boolean> = _hasSmsPermissions.asStateFlow()
+
+  private val _hasContactsPermission = MutableStateFlow(contactsRepo.hasContactsPermission())
+  val hasContactsPermission: StateFlow<Boolean> = _hasContactsPermission.asStateFlow()
+
+  private val _hasNotificationPermission =
+    MutableStateFlow(NotificationHelper.hasNotificationPermission(app))
+  val hasNotificationPermission: StateFlow<Boolean> = _hasNotificationPermission.asStateFlow()
+
+  private val _isAppUnlocked = MutableStateFlow(false)
+  val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
+
+  private val _selectedCategory = MutableStateFlow(ConversationCategory.ALL)
+  val selectedCategory: StateFlow<ConversationCategory> = _selectedCategory.asStateFlow()
+
+  private val _inboxSearchQuery = MutableStateFlow("")
+  val inboxSearchQuery: StateFlow<String> = _inboxSearchQuery.asStateFlow()
+
+  private val _uiNotice = MutableStateFlow<String?>(null)
+  val uiNotice: StateFlow<String?> = _uiNotice.asStateFlow()
+
+  private val _selectedSimOverride = MutableStateFlow<Int?>(null)
+  val selectedSimOverride: StateFlow<Int?> = _selectedSimOverride.asStateFlow()
+
+  val groups: StateFlow<List<GroupConversationEntity>> =
+    groupAndBulkRepo.observeGroups().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val multipleTextOperations: StateFlow<List<MultipleTextOperationEntity>> =
+    groupAndBulkRepo.observeMultipleTextOperations().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  private val _preselectedGroupCandidates =
+    MutableStateFlow<List<Categorizer.RecipientCandidate>>(emptyList())
+  val preselectedGroupCandidates: StateFlow<List<Categorizer.RecipientCandidate>> =
+    _preselectedGroupCandidates.asStateFlow()
+
+  private val _preselectedMultipleTextCandidates =
+    MutableStateFlow<List<Categorizer.RecipientCandidate>>(emptyList())
+  val preselectedMultipleTextCandidates: StateFlow<List<Categorizer.RecipientCandidate>> =
+    _preselectedMultipleTextCandidates.asStateFlow()
+
+  init {
+    refreshEnvironmentState()
+  }
+
+  fun refreshEnvironmentState() {
+    _isDefaultSmsApp.value = DefaultSmsHelper.isDefaultSmsApp(app)
+    _hasSmsPermissions.value = smsEngine.hasReadSmsPermission() && smsEngine.hasSendSmsPermission()
+    _hasContactsPermission.value = contactsRepo.hasContactsPermission()
+    _hasNotificationPermission.value = NotificationHelper.hasNotificationPermission(app)
+    simManager.startListening()
+    if (smsEngine.hasReadSmsPermission()) {
+      smsRepo.startObserving()
+    }
+    if (contactsRepo.hasContactsPermission()) {
+      contactsRepo.startObserving()
+      viewModelScope.launch { contactsRepo.refreshContacts() }
+    }
+  }
+
+  fun clearNotice() {
+    _uiNotice.value = null
+  }
+
+  fun showNotice(message: String) {
+    _uiNotice.value = message
+  }
+
+  fun setCategory(category: ConversationCategory) {
+    _selectedCategory.value = category
+  }
+
+  fun setInboxSearchQuery(query: String) {
+    _inboxSearchQuery.value = query
+  }
+
+  fun setSelectedSimOverride(subId: Int) {
+    _selectedSimOverride.value = subId
+  }
+
+  fun unlockApp() {
+    _isAppUnlocked.value = true
+  }
+
+  fun verifyPinAndUnlock(pin: String): Boolean {
+    val prefs = preferences.value
+    val ok = AppLockManager.verifyPin(pin, prefs.appLockPinHash, prefs.appLockPinSalt)
+    if (ok) _isAppUnlocked.value = true
+    return ok
+  }
+
+  fun observeMessages(address: String): Flow<List<ChatMessage>> =
+    smsRepo.observeMessagesForAddress(address)
+
+  fun observeThreadPreference(address: String): Flow<ThreadPreferenceEntity?> =
+    wallpaperRepo.observeThreadPreference(address)
+
+  fun findContactForAddress(address: String): ContactInfo? =
+    contactsRepo.findContactForAddress(address)
+
+  fun findContactName(address: String): String? =
+    contactsRepo.findContactForAddress(address)?.name
+
+  fun findContactPhoto(address: String): String? =
+    contactsRepo.findContactForAddress(address)?.photoUri
+
+  fun findCustomAvatarFor(
+    address: String,
+    contactId: Long = -1L,
+    contactLookupKey: String = "",
+  ): CustomAvatarRecord? {
+    val identityKey = ContactAvatarResolver.buildIdentityKey(contactId, contactLookupKey, address)
+    return ContactAvatarResolver.findMatchingRecord(
+      records = customAvatarsByIdentity.value,
+      recordsByPhone = customAvatarsByPhone.value,
+      identityKey = identityKey,
+      address = address,
+    )
+  }
+
+  fun selectBuiltInAvatar(target: AvatarTarget, builtinAvatarId: String) {
+    viewModelScope.launch {
+      avatarRepo.saveBuiltInAvatar(target, builtinAvatarId)
+      _uiNotice.value = "Updated avatar for ${target.displayName}."
+    }
+  }
+
+  fun saveCroppedContactAvatar(
+    target: AvatarTarget,
+    sourceUri: Uri,
+    scale: Float,
+    offsetXFraction: Float,
+    offsetYFraction: Float,
+  ) {
+    viewModelScope.launch {
+      val ok =
+        avatarRepo.saveCroppedGalleryAvatar(
+          target = target,
+          sourceUri = sourceUri,
+          scale = scale,
+          offsetXFraction = offsetXFraction,
+          offsetYFraction = offsetYFraction,
+        )
+      _uiNotice.value =
+        if (ok) "Saved custom photo avatar for ${target.displayName}."
+        else "Could not load or crop the selected photo. Please try another image."
+    }
+  }
+
+  fun restoreAutomaticInitialAvatar(target: AvatarTarget) {
+    viewModelScope.launch {
+      avatarRepo.restoreAutomaticInitial(target)
+      _uiNotice.value = "Restored automatic avatar for ${target.displayName}."
+    }
+  }
+
+  fun removeCustomAvatar(target: AvatarTarget) {
+    viewModelScope.launch {
+      avatarRepo.removeCustomAvatar(target)
+      _uiNotice.value = "Removed custom avatar for ${target.displayName}."
+    }
+  }
+
+  fun markConversationRead(address: String, threadId: Long, read: Boolean = true) {
+    viewModelScope.launch {
+      smsRepo.markConversationRead(address, threadId, read)
+      if (read) NotificationHelper.cancelConversationNotification(app, address)
+    }
+  }
+
+  fun sendMessage(
+    recipient: String,
+    body: String,
+    replyTarget: ReplyTarget? = null,
+    onSent: () -> Unit = {},
+  ) {
+    viewModelScope.launch {
+      val prefs = preferences.value
+      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+      when (
+        val result =
+          smsEngine.sendSms(
+            recipient = recipient,
+            rawBody = body,
+            preferredSubId = subId,
+            requestDeliveryReport = prefs.deliveryReportsEnabled,
+            replyTarget = replyTarget,
+            usePdReplyMetadata = false,
+            includePlainTextFallback = true,
+          )
+      ) {
+        is SmsSendResult.Dispatched -> {
+          smsRepo.refreshFromProvider()
+          onSent()
+        }
+        is SmsSendResult.Rejected -> {
+          _uiNotice.value = result.reason
+        }
+      }
+    }
+  }
+
+  fun deleteConversation(address: String, threadId: Long) {
+    viewModelScope.launch {
+      val deletedFromProvider = smsRepo.deleteConversation(address, threadId)
+      if (!deletedFromProvider && !DefaultSmsHelper.isDefaultSmsApp(app)) {
+        _uiNotice.value =
+          "Removed local data. Set PD MESSAGES as Default SMS App to delete system SMS threads."
+      } else {
+        _uiNotice.value = "Conversation deleted."
+      }
+    }
+  }
+
+  fun deleteMessage(message: ChatMessage) {
+    viewModelScope.launch {
+      val deletedFromProvider = smsRepo.deleteMessage(message)
+      if (!deletedFromProvider && !DefaultSmsHelper.isDefaultSmsApp(app) && message.id > 0) {
+        _uiNotice.value =
+          "Set PD MESSAGES as Default SMS App to delete messages stored in Android's SMS database."
+      }
+    }
+  }
+
+  fun togglePin(address: String, threadId: Long) {
+    viewModelScope.launch { smsRepo.togglePin(address, threadId) }
+  }
+
+  fun toggleMute(address: String, threadId: Long) {
+    viewModelScope.launch { smsRepo.toggleMute(address, threadId) }
+  }
+
+  fun blockNumber(number: String, label: String = "") {
+    viewModelScope.launch {
+      smsRepo.blockNumber(number, label)
+      _uiNotice.value = "Added $number to local Blocked Numbers filter."
+    }
+  }
+
+  fun unblockNumber(normalizedKey: String) {
+    viewModelScope.launch {
+      smsRepo.unblockNumber(normalizedKey)
+      _uiNotice.value = "Removed from Blocked Numbers."
+    }
+  }
+
+  fun clearFilteredMessages() {
+    viewModelScope.launch { db.filteredMessageDao().clearAll() }
+  }
+
+  fun deleteFilteredMessage(id: Long) {
+    viewModelScope.launch { db.filteredMessageDao().deleteById(id) }
+  }
+
+  // Theme & Customization Updates
+  fun selectTheme(themeId: String) {
+    viewModelScope.launch { prefsRepo.updateTheme(themeId) }
+  }
+
+  fun updateFontSize(sizeSp: Float) {
+    viewModelScope.launch { prefsRepo.updateFontSize(sizeSp) }
+  }
+
+  fun updateFontStyle(style: FontStyleOption) {
+    viewModelScope.launch { prefsRepo.updateFontStyle(style) }
+  }
+
+  fun updateFontWeight(weight: FontWeightOption) {
+    viewModelScope.launch { prefsRepo.updateFontWeight(weight) }
+  }
+
+  fun updateTypography(
+    style: FontStyleOption,
+    weight: FontWeightOption,
+    sizeSp: Float,
+  ) {
+    viewModelScope.launch {
+      prefsRepo.updateTypography(style = style, weight = weight, sizeSp = sizeSp)
+      _uiNotice.value = "Applied ${style.displayName} (${weight.displayName})."
+    }
+  }
+
+  fun resetTypographyToSystemDefault() {
+    viewModelScope.launch {
+      prefsRepo.updateTypography(
+        style = FontStyleOption.SYSTEM_DEFAULT,
+        weight = FontWeightOption.REGULAR,
+        sizeSp = 15f,
+      )
+      _uiNotice.value = "Reset typography to System Default."
+    }
+  }
+
+  fun updateBubbleStyle(style: BubbleStyleOption) {
+    viewModelScope.launch { prefsRepo.updateBubbleStyle(style) }
+  }
+
+  fun updateBubbleRadius(radiusDp: Float) {
+    viewModelScope.launch { prefsRepo.updateBubbleCornerRadius(radiusDp) }
+  }
+
+  fun updateBubbleSpacing(spacingDp: Float) {
+    viewModelScope.launch { prefsRepo.updateBubbleSpacing(spacingDp) }
+  }
+
+  fun selectBuiltInWallpaper(
+    wallpaperId: String,
+    fitMode: String = preferences.value.wallpaperFitMode,
+  ) {
+    viewModelScope.launch {
+      wallpaperRepo.setGlobalBuiltInWallpaper(wallpaperId = wallpaperId, fitMode = fitMode)
+    }
+  }
+
+  fun updateWallpaperDim(alpha: Float) {
+    viewModelScope.launch { prefsRepo.updateWallpaperDim(alpha) }
+  }
+
+  fun updateWallpaperFitMode(fitMode: String) {
+    viewModelScope.launch { wallpaperRepo.updateGlobalWallpaperFitMode(fitMode) }
+  }
+
+  fun saveCroppedWallpaper(
+    sourceUri: Uri,
+    scale: Float,
+    offsetXFraction: Float,
+    offsetYFraction: Float,
+    dimAlpha: Float? = null,
+    fitMode: String = "CROP",
+  ) {
+    viewModelScope.launch {
+      val path =
+        wallpaperRepo.saveGlobalCroppedWallpaper(
+          sourceUri = sourceUri,
+          scale = scale,
+          offsetXFraction = offsetXFraction,
+          offsetYFraction = offsetYFraction,
+          dimAlpha = dimAlpha,
+          fitMode = fitMode,
+        )
+      _uiNotice.value =
+        if (path != null) "Global default wallpaper applied."
+        else "Could not process selected wallpaper image."
+    }
+  }
+
+  fun setConversationBuiltInWallpaper(
+    address: String,
+    threadId: Long,
+    wallpaperId: String,
+    dimAlpha: Float = 0.25f,
+    fitMode: String = "CROP",
+  ) {
+    viewModelScope.launch {
+      wallpaperRepo.setConversationBuiltInWallpaper(
+        address = address,
+        threadId = threadId,
+        wallpaperId = wallpaperId,
+        dimAlpha = dimAlpha,
+        fitMode = fitMode,
+      )
+      _uiNotice.value = "Updated wallpaper for this conversation."
+    }
+  }
+
+  fun saveConversationCroppedWallpaper(
+    address: String,
+    threadId: Long,
+    sourceUri: Uri,
+    scale: Float,
+    offsetXFraction: Float,
+    offsetYFraction: Float,
+    dimAlpha: Float = 0.25f,
+    fitMode: String = "CROP",
+  ) {
+    viewModelScope.launch {
+      val path =
+        wallpaperRepo.saveConversationCroppedWallpaper(
+          address = address,
+          threadId = threadId,
+          sourceUri = sourceUri,
+          scale = scale,
+          offsetXFraction = offsetXFraction,
+          offsetYFraction = offsetYFraction,
+          dimAlpha = dimAlpha,
+          fitMode = fitMode,
+        )
+      _uiNotice.value =
+        if (path != null) "Applied custom wallpaper for this conversation."
+        else "Could not process selected wallpaper image."
+    }
+  }
+
+  fun updateConversationWallpaperDimAndFit(
+    address: String,
+    dimAlpha: Float,
+    fitMode: String,
+  ) {
+    viewModelScope.launch {
+      wallpaperRepo.updateConversationWallpaperDimAndFit(address, dimAlpha, fitMode)
+    }
+  }
+
+  fun resetConversationWallpaper(address: String) {
+    viewModelScope.launch {
+      wallpaperRepo.resetConversationWallpaperToGlobal(address)
+      _uiNotice.value = "Conversation wallpaper reset to Global Default."
+    }
+  }
+
+  fun resetAllConversationWallpapers() {
+    viewModelScope.launch {
+      wallpaperRepo.resetAllConversationWallpapersToGlobal()
+      _uiNotice.value = "All conversations now use the Global Default wallpaper."
+    }
+  }
+
+  // Group Conversations & Multiple Text (Broadcast SMS)
+  fun setPreselectedGroupCandidates(candidates: List<Categorizer.RecipientCandidate>) {
+    _preselectedGroupCandidates.value = candidates
+  }
+
+  fun clearPreselectedGroupCandidates() {
+    _preselectedGroupCandidates.value = emptyList()
+  }
+
+  fun setPreselectedMultipleTextCandidates(candidates: List<Categorizer.RecipientCandidate>) {
+    _preselectedMultipleTextCandidates.value = candidates
+  }
+
+  fun clearPreselectedMultipleTextCandidates() {
+    _preselectedMultipleTextCandidates.value = emptyList()
+  }
+
+  fun observeGroup(groupId: String): Flow<GroupConversationEntity?> =
+    groupAndBulkRepo.observeGroup(groupId)
+
+  fun observeGroupMembers(groupId: String): Flow<List<GroupMemberEntity>> =
+    groupAndBulkRepo.observeGroupMembers(groupId)
+
+  fun observeGroupMessages(groupId: String): Flow<List<GroupMessageEntity>> =
+    groupAndBulkRepo.observeGroupMessages(groupId)
+
+  fun observeGroupMessageRecipients(groupId: String): Flow<List<GroupMessageRecipientEntity>> =
+    groupAndBulkRepo.observeGroupMessageRecipients(groupId)
+
+  fun observeMultipleTextOperation(operationId: String): Flow<MultipleTextOperationEntity?> =
+    groupAndBulkRepo.observeMultipleTextOperation(operationId)
+
+  fun observeMultipleTextRecipients(operationId: String): Flow<List<MultipleTextRecipientEntity>> =
+    groupAndBulkRepo.observeMultipleTextRecipients(operationId)
+
+  fun inspectCarrierMmsCapability(subId: Int): CarrierMmsCapability =
+    groupAndBulkRepo.inspectCarrierMmsCapability(subId)
+
+  fun resolveGroupWallpaper(group: GroupConversationEntity?): com.example.domain.ResolvedWallpaper =
+    groupAndBulkRepo.resolveGroupWallpaper(preferences.value, group)
+
+  fun createGroup(
+    name: String,
+    members: List<Categorizer.RecipientCandidate>,
+    deliveryMode: GroupDeliveryMode,
+    avatarSourceUri: Uri? = null,
+    avatarScale: Float = 1f,
+    avatarOffsetX: Float = 0f,
+    avatarOffsetY: Float = 0f,
+    onSuccess: (groupId: String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val subId = _selectedSimOverride.value ?: preferences.value.defaultSubscriptionId
+      when (
+        val res =
+          groupAndBulkRepo.createGroup(
+            name = name,
+            members = members,
+            deliveryMode = deliveryMode,
+            preferredSubId = subId,
+            avatarSourceUri = avatarSourceUri,
+            avatarScale = avatarScale,
+            avatarOffsetX = avatarOffsetX,
+            avatarOffsetY = avatarOffsetY,
+          )
+      ) {
+        is GroupActionResult.Success -> {
+          _uiNotice.value = res.message
+          onSuccess(res.groupId)
+        }
+        is GroupActionResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun renameGroup(groupId: String, newName: String) {
+    viewModelScope.launch {
+      when (val res = groupAndBulkRepo.renameGroup(groupId, newName)) {
+        is GroupActionResult.Success -> _uiNotice.value = res.message
+        is GroupActionResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun updateGroupDeliveryMode(groupId: String, mode: GroupDeliveryMode) {
+    viewModelScope.launch {
+      val subId = _selectedSimOverride.value ?: preferences.value.defaultSubscriptionId
+      when (val res = groupAndBulkRepo.updateGroupDeliveryMode(groupId, mode, subId)) {
+        is GroupActionResult.Success -> _uiNotice.value = res.message
+        is GroupActionResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun addMembersToGroup(
+    groupId: String,
+    candidates: List<Categorizer.RecipientCandidate>,
+    onDone: () -> Unit = {},
+  ) {
+    viewModelScope.launch {
+      when (val res = groupAndBulkRepo.addMembersToGroup(groupId, candidates)) {
+        is GroupActionResult.Success -> {
+          _uiNotice.value = res.message
+          onDone()
+        }
+        is GroupActionResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun removeMemberFromGroup(groupId: String, normalizedPhoneKey: String) {
+    viewModelScope.launch {
+      when (val res = groupAndBulkRepo.removeMemberFromGroup(groupId, normalizedPhoneKey)) {
+        is GroupActionResult.Success -> _uiNotice.value = res.message
+        is GroupActionResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun updateGroupAvatar(
+    groupId: String,
+    sourceUri: Uri,
+    scale: Float = 1f,
+    offsetXFraction: Float = 0f,
+    offsetYFraction: Float = 0f,
+  ) {
+    viewModelScope.launch {
+      val ok = groupAndBulkRepo.updateGroupAvatar(groupId, sourceUri, scale, offsetXFraction, offsetYFraction)
+      _uiNotice.value =
+        if (ok) "Updated group photo." else "Could not load selected group image."
+    }
+  }
+
+  fun clearGroupAvatar(groupId: String) {
+    viewModelScope.launch {
+      groupAndBulkRepo.clearGroupAvatar(groupId)
+      _uiNotice.value = "Reset group avatar to icon."
+    }
+  }
+
+  fun setGroupBuiltInWallpaper(
+    groupId: String,
+    wallpaperId: String,
+    dimAlpha: Float = 0.25f,
+    fitMode: String = "CROP",
+  ) {
+    viewModelScope.launch {
+      groupAndBulkRepo.setGroupBuiltInWallpaper(groupId, wallpaperId, dimAlpha, fitMode)
+      _uiNotice.value = "Updated wallpaper for this group."
+    }
+  }
+
+  fun saveGroupCroppedWallpaper(
+    groupId: String,
+    sourceUri: Uri,
+    scale: Float,
+    offsetXFraction: Float,
+    offsetYFraction: Float,
+    dimAlpha: Float = 0.25f,
+    fitMode: String = "CROP",
+  ) {
+    viewModelScope.launch {
+      val path =
+        groupAndBulkRepo.saveGroupCroppedWallpaper(
+          groupId = groupId,
+          sourceUri = sourceUri,
+          scale = scale,
+          offsetXFraction = offsetXFraction,
+          offsetYFraction = offsetYFraction,
+          dimAlpha = dimAlpha,
+          fitMode = fitMode,
+        )
+      _uiNotice.value =
+        if (path != null) "Applied custom wallpaper for this group."
+        else "Could not process selected wallpaper image."
+    }
+  }
+
+  fun updateGroupWallpaperDimAndFit(groupId: String, dimAlpha: Float, fitMode: String) {
+    viewModelScope.launch {
+      groupAndBulkRepo.updateGroupWallpaperDimAndFit(groupId, dimAlpha, fitMode)
+    }
+  }
+
+  fun resetGroupWallpaper(groupId: String) {
+    viewModelScope.launch {
+      groupAndBulkRepo.resetGroupWallpaper(groupId)
+      _uiNotice.value = "Group wallpaper reset to Global Default."
+    }
+  }
+
+  fun toggleGroupPin(groupId: String) {
+    viewModelScope.launch { groupAndBulkRepo.toggleGroupPin(groupId) }
+  }
+
+  fun toggleGroupMute(groupId: String) {
+    viewModelScope.launch { groupAndBulkRepo.toggleGroupMute(groupId) }
+  }
+
+  fun markGroupRead(groupId: String) {
+    viewModelScope.launch { groupAndBulkRepo.markGroupRead(groupId) }
+  }
+
+  fun deleteGroup(groupId: String) {
+    viewModelScope.launch {
+      groupAndBulkRepo.deleteGroup(groupId)
+      _uiNotice.value = "Group deleted."
+    }
+  }
+
+  fun sendGroupSms(
+    groupId: String,
+    body: String,
+    onResult: (GroupSendResult) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val prefs = preferences.value
+      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+      val result =
+        groupAndBulkRepo.sendGroupSmsMessage(
+          groupId = groupId,
+          body = body,
+          preferredSubId = subId,
+          requestDeliveryReport = prefs.deliveryReportsEnabled,
+          onBatchProgressOrComplete = { smsRepo.refreshFromProvider() },
+        )
+      if (result is GroupSendResult.Error) {
+        _uiNotice.value = result.reason
+      }
+      onResult(result)
+    }
+  }
+
+  fun recordGroupMmsHandoff(
+    groupId: String,
+    body: String,
+    attachmentUri: Uri?,
+    attachmentMimeType: String?,
+    onResult: (GroupSendResult) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val subId = _selectedSimOverride.value ?: preferences.value.defaultSubscriptionId
+      val result =
+        groupAndBulkRepo.recordGroupMmsHandoff(
+          groupId = groupId,
+          body = body,
+          attachmentUri = attachmentUri,
+          attachmentMimeType = attachmentMimeType,
+          preferredSubId = subId,
+        )
+      if (result is GroupSendResult.Error) {
+        _uiNotice.value = result.reason
+      }
+      onResult(result)
+    }
+  }
+
+  fun retryFailedGroupMessage(messageId: String) {
+    viewModelScope.launch {
+      val prefs = preferences.value
+      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+      when (
+        val res =
+          groupAndBulkRepo.retryFailedGroupRecipients(
+            messageId = messageId,
+            preferredSubId = subId,
+            requestDeliveryReport = prefs.deliveryReportsEnabled,
+            onCompleted = { smsRepo.refreshFromProvider() },
+          )
+      ) {
+        is GroupSendResult.Started -> _uiNotice.value = "Retrying ${res.totalRecipients} failed recipient(s)…"
+        is GroupSendResult.Error -> _uiNotice.value = res.reason
+        is GroupSendResult.CarrierMmsBlocked -> _uiNotice.value = res.reason
+      }
+    }
+  }
+
+  fun cancelGroupMessage(messageId: String) {
+    viewModelScope.launch {
+      val count = groupAndBulkRepo.cancelGroupMessageQueue(messageId)
+      _uiNotice.value =
+        if (count > 0) "Cancelled $count queued group SMS recipient(s)."
+        else "Group send queue stopped."
+    }
+  }
+
+  fun startMultipleTextSend(
+    candidates: List<Categorizer.RecipientCandidate>,
+    body: String,
+    onResult: (MultipleTextStartResult) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val prefs = preferences.value
+      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+      val result =
+        groupAndBulkRepo.startMultipleTextSend(
+          candidates = candidates,
+          body = body,
+          preferredSubId = subId,
+          requestDeliveryReport = prefs.deliveryReportsEnabled,
+          onComplete = { smsRepo.refreshFromProvider() },
+        )
+      if (result is MultipleTextStartResult.Rejected) {
+        _uiNotice.value = result.reason
+      }
+      onResult(result)
+    }
+  }
+
+  fun cancelMultipleText(operationId: String) {
+    viewModelScope.launch {
+      val count = groupAndBulkRepo.cancelMultipleText(operationId)
+      _uiNotice.value =
+        if (count > 0) "Cancelled $count queued recipient(s)."
+        else "Broadcast queue cancelled."
+    }
+  }
+
+  fun retryFailedMultipleText(operationId: String) {
+    viewModelScope.launch {
+      when (
+        val res =
+          groupAndBulkRepo.retryFailedMultipleText(
+            operationId = operationId,
+            onComplete = { smsRepo.refreshFromProvider() },
+          )
+      ) {
+        is MultipleTextStartResult.Started ->
+          _uiNotice.value = "Retrying ${res.acceptedCount} failed recipient(s)…"
+        is MultipleTextStartResult.Rejected -> _uiNotice.value = res.reason
+      }
+    }
+  }
+
+  fun deleteMultipleTextOperation(operationId: String) {
+    viewModelScope.launch { groupAndBulkRepo.deleteMultipleTextOperation(operationId) }
+  }
+
+  // SMS & Reply & Notification Settings
+  fun updateSwipeToReply(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateSwipeToReply(enabled) }
+  }
+
+  fun updateConfirmReplyBeforeSending(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateConfirmReplyBeforeSending(enabled) }
+  }
+
+  fun updateUsePdReplyMetadata(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateUsePdReplyMetadata(enabled) }
+  }
+
+  fun updateIncludePlainTextReplyQuote(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateIncludePlainTextReplyQuote(enabled) }
+  }
+
+  fun updateDeliveryReportsEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateDeliveryReportsEnabled(enabled) }
+  }
+
+  fun updateDeliveryDisplayStyle(style: DeliveryDisplayStyle) {
+    viewModelScope.launch { prefsRepo.updateDeliveryDisplayStyle(style) }
+  }
+
+  fun updateDeliverySoundAlert(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateDeliverySoundAlert(enabled) }
+  }
+
+  fun updateShowDeliveryTimestamp(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateShowDeliveryTimestamp(enabled) }
+  }
+
+  fun updateNotificationsEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateNotificationsEnabled(enabled) }
+  }
+
+  fun updateNotificationPreview(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateNotificationPreview(enabled) }
+  }
+
+  fun updateNotificationVibrate(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateNotificationVibrate(enabled) }
+  }
+ 
+  fun updateSentMessageSound(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateSentMessageSound(enabled) }
+  }
+
+  fun updateInChatIncomingSound(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateInChatIncomingSound(enabled) }
+  }
+ 
+  fun updateMessageToneStyle(style: String) {
+    viewModelScope.launch { prefsRepo.updateMessageToneStyle(style) }
+  }
+
+  fun updateDefaultSim(subId: Int) {
+    viewModelScope.launch { prefsRepo.updateDefaultSubscriptionId(subId) }
+  }
+
+  fun updateAutoRetrieveMms(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateAutoRetrieveMms(enabled) }
+  }
+
+  fun updateCharCounterMode(mode: CharacterCounterMode) {
+    viewModelScope.launch { prefsRepo.updateCharacterCounterMode(mode) }
+  }
+
+  // App Lock
+  fun enableAppLockWithPin(pin: String) {
+    if (pin.length < 4) {
+      _uiNotice.value = "PIN must be 4 digits."
+      return
+    }
+    viewModelScope.launch {
+      val hashed = AppLockManager.hashPin(pin)
+      prefsRepo.setAppLockPin(hashed.hashBase64, hashed.saltBase64, enabled = true)
+      _isAppUnlocked.value = true
+      _uiNotice.value = "App Lock enabled with salted PBKDF2-SHA256 PIN protection."
+    }
+  }
+
+  fun disableAppLock() {
+    viewModelScope.launch {
+      prefsRepo.updateAppLockEnabled(false)
+      _uiNotice.value = "App Lock disabled."
+    }
+  }
+
+  fun updateAppLockBiometrics(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateAppLockBiometrics(enabled) }
+  }
+
+  // Scheduled SMS
+  fun scheduleSms(
+    recipientNumber: String,
+    recipientName: String,
+    body: String,
+    scheduledAtMillis: Long,
+    subscriptionId: Int,
+  ) {
+    if (!Categorizer.isValidRecipient(recipientNumber)) {
+      _uiNotice.value = "Enter a valid recipient number."
+      return
+    }
+    if (body.isBlank()) {
+      _uiNotice.value = "Enter a message to schedule."
+      return
+    }
+    if (scheduledAtMillis <= System.currentTimeMillis() + 10_000L) {
+      _uiNotice.value = "Choose a future date and time (at least 1 minute ahead)."
+      return
+    }
+    viewModelScope.launch {
+      val id =
+        db.scheduledSmsDao()
+          .insert(
+            ScheduledSmsEntity(
+              recipientNumber = recipientNumber.trim(),
+              recipientName = recipientName.ifBlank { recipientNumber.trim() },
+              body = body.trim(),
+              scheduledAtMillis = scheduledAtMillis,
+              subscriptionId = subscriptionId,
+              status = "SCHEDULED",
+            )
+          )
+      ScheduledSmsWorker.enqueue(app, id, scheduledAtMillis)
+      _uiNotice.value = "SMS scheduled."
+    }
+  }
+
+  fun cancelScheduledSms(id: Long) {
+    viewModelScope.launch {
+      ScheduledSmsWorker.cancel(app, id)
+      db.scheduledSmsDao().updateStatus(id, "CANCELLED", "Cancelled by user")
+      _uiNotice.value = "Scheduled SMS cancelled."
+    }
+  }
+
+  fun deleteScheduledSmsRecord(id: Long) {
+    viewModelScope.launch {
+      ScheduledSmsWorker.cancel(app, id)
+      db.scheduledSmsDao().deleteById(id)
+    }
+  }
+
+  // Location helper for Attachment Tray
+  @Suppress("MissingPermission")
+  fun fetchCurrentLocationText(onResult: (String?) -> Unit) {
+    val hasFine =
+      ContextCompat.checkSelfPermission(app, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    val hasCoarse =
+      ContextCompat.checkSelfPermission(app, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    if (!hasFine && !hasCoarse) {
+      onResult(null)
+      return
+    }
+    try {
+      val lm = app.getSystemService(LocationManager::class.java)
+      val providers = lm?.getProviders(true).orEmpty()
+      var best: Location? = null
+      for (p in providers) {
+        val loc = lm?.getLastKnownLocation(p) ?: continue
+        if (best == null || loc.accuracy < best.accuracy) best = loc
+      }
+      if (best != null) {
+        val lat = String.format(java.util.Locale.US, "%.5f", best.latitude)
+        val lng = String.format(java.util.Locale.US, "%.5f", best.longitude)
+        onResult("My current location: https://maps.google.com/?q=$lat,$lng")
+      } else {
+        onResult(null)
+        _uiNotice.value = "No recent GPS fix available yet. Try again outdoors or with location active."
+      }
+    } catch (_: Throwable) {
+      onResult(null)
+    }
+  }
+
+  // Encrypted Backup & Restore
+  fun exportBackup(destUri: Uri, passphrase: String, includeSmsArchive: Boolean) {
+    viewModelScope.launch {
+      val prefs = preferences.value
+      val blocked = db.blockedNumberDao().observeAll().first()
+      val threadPrefs = db.threadPreferenceDao().observeAll().first()
+      val scheduled = db.scheduledSmsDao().observeAll().first()
+      val replyMeta = db.messageReplyMetaDao().observeAll().first()
+      val smsSnapshot = if (includeSmsArchive) smsRepo.exportDeviceSmsSnapshot() else emptyList()
+      val groupConvs = db.groupConversationDao().getAllOnce()
+      val groupMembers = db.groupMemberDao().getAllOnce()
+      val groupMsgs = db.groupMessageDao().getAllOnce()
+      val groupMsgRecips = db.groupMessageRecipientDao().getAllOnce()
+      val multiOps = db.multipleTextOperationDao().getAllOnce()
+      val multiRecips = db.multipleTextRecipientDao().getAllOnce()
+
+      val result =
+        EncryptedBackupManager.exportEncryptedBackup(
+          context = app,
+          destUri = destUri,
+          passphrase = passphrase,
+          preferences = prefs,
+          blockedNumbers = blocked,
+          threadPrefs = threadPrefs,
+          scheduledSms = scheduled,
+          replyMeta = replyMeta,
+          smsSnapshot = smsSnapshot,
+          groupConversations = groupConvs,
+          groupMembers = groupMembers,
+          groupMessages = groupMsgs,
+          groupMessageRecipients = groupMsgRecips,
+          multipleTextOperations = multiOps,
+          multipleTextRecipients = multiRecips,
+        )
+      result
+        .onSuccess { bytes ->
+          val kb = (bytes / 1024.0).coerceAtLeast(0.1)
+          _uiNotice.value =
+            String.format(
+              java.util.Locale.US,
+              "Encrypted backup saved (%.1f KB).",
+              kb,
+            )
+        }
+        .onFailure { e -> _uiNotice.value = e.message ?: "Backup export failed." }
+    }
+  }
+
+  fun previewEncryptedBackup(
+    srcUri: Uri,
+    passphrase: String,
+    onLoaded: (BackupPayload) -> Unit,
+  ) {
+    viewModelScope.launch {
+      EncryptedBackupManager.importEncryptedBackup(app, srcUri, passphrase)
+        .onSuccess { onLoaded(it) }
+        .onFailure { e -> _uiNotice.value = e.message ?: "Could not decrypt backup." }
+    }
+  }
+
+  fun applyRestoredBackup(payload: BackupPayload, restoreSmsIntoSystemDb: Boolean) {
+    viewModelScope.launch {
+      val current = preferences.value
+      prefsRepo.applyRestoredSettings(payload.preferences.toUserPreferences(current))
+
+      payload.blockedNumbers.forEach { b ->
+        db.blockedNumberDao()
+          .insert(
+            BlockedNumberEntity(
+              normalizedKey = b.normalizedKey,
+              displayNumber = b.displayNumber,
+              label = b.label,
+              addedAt = b.addedAt,
+            )
+          )
+      }
+      payload.threadPreferences.forEach { t ->
+        db.threadPreferenceDao()
+          .upsert(
+            ThreadPreferenceEntity(
+              addressKey = t.addressKey,
+              threadId = t.threadId,
+              isPinned = t.isPinned,
+              isMuted = t.isMuted,
+              isArchived = t.isArchived,
+              wallpaperId = t.wallpaperId,
+              wallpaperDimAlpha = t.wallpaperDimAlpha,
+              wallpaperFitMode = t.wallpaperFitMode,
+            )
+          )
+      }
+      payload.replyMetadata.forEach { r ->
+        db.messageReplyMetaDao()
+          .upsert(
+            com.example.data.local.MessageReplyMetaEntity(
+              messageKey = r.messageKey,
+              threadId = r.threadId,
+              replyToMessageId = r.replyToMessageId,
+              replyToSender = r.replyToSender,
+              replyToSnippet = r.replyToSnippet,
+              isPdProtocolReply = r.isPdProtocolReply,
+            )
+          )
+      }
+      payload.groupConversations.forEach { g ->
+        db.groupConversationDao()
+          .upsert(
+            GroupConversationEntity(
+              groupId = g.groupId,
+              name = g.name,
+              avatarPath = null,
+              deliveryMode = g.deliveryMode,
+              preferredSubId = g.preferredSubId,
+              isPinned = g.isPinned,
+              isMuted = g.isMuted,
+              wallpaperId = g.wallpaperId,
+              customWallpaperPath = null,
+              wallpaperDimAlpha = g.wallpaperDimAlpha,
+              wallpaperFitMode = g.wallpaperFitMode,
+              carrierThreadId = g.carrierThreadId,
+              lastMessagePreview = g.lastMessagePreview,
+              lastMessageTimestamp = g.lastMessageTimestamp,
+              unreadCount = g.unreadCount,
+              createdAt = g.createdAt,
+              updatedAt = g.updatedAt,
+            )
+          )
+      }
+      if (payload.groupMembers.isNotEmpty()) {
+        db.groupMemberDao().upsertAll(
+          payload.groupMembers.map { m ->
+            GroupMemberEntity(
+              groupId = m.groupId,
+              normalizedPhoneKey = m.normalizedPhoneKey,
+              phoneNumber = m.phoneNumber,
+              displayNameSnapshot = m.displayNameSnapshot,
+              contactId = m.contactId,
+              contactLookupKey = m.contactLookupKey,
+              addedAt = m.addedAt,
+            )
+          }
+        )
+      }
+      payload.groupMessages.forEach { gm ->
+        db.groupMessageDao()
+          .upsert(
+            GroupMessageEntity(
+              messageId = gm.messageId,
+              groupId = gm.groupId,
+              body = gm.body,
+              deliveryMode = gm.deliveryMode,
+              isOutgoing = gm.isOutgoing,
+              senderAddress = gm.senderAddress,
+              senderName = gm.senderName,
+              timestamp = gm.timestamp,
+              subscriptionId = gm.subscriptionId,
+              simDisplayLabel = gm.simDisplayLabel,
+              totalRecipients = gm.totalRecipients,
+              overallStatus = gm.overallStatus,
+              note = gm.note,
+            )
+          )
+      }
+      if (payload.groupMessageRecipients.isNotEmpty()) {
+        db.groupMessageRecipientDao().upsertAll(
+          payload.groupMessageRecipients.map { r ->
+            GroupMessageRecipientEntity(
+              messageId = r.messageId,
+              groupId = r.groupId,
+              normalizedPhoneKey = r.normalizedPhoneKey,
+              recipientNumber = r.recipientNumber,
+              recipientName = r.recipientName,
+              trackingKey = r.trackingKey,
+              status = r.status,
+              errorDetail = r.errorDetail,
+              deliveryTimestamp = r.deliveryTimestamp,
+              retryCount = r.retryCount,
+            )
+          }
+        )
+      }
+      payload.multipleTextOperations.forEach { op ->
+        db.multipleTextOperationDao()
+          .upsert(
+            MultipleTextOperationEntity(
+              operationId = op.operationId,
+              body = op.body,
+              subscriptionId = op.subscriptionId,
+              simDisplayLabel = op.simDisplayLabel,
+              requestDeliveryReport = op.requestDeliveryReport,
+              createdAt = op.createdAt,
+              totalRecipients = op.totalRecipients,
+              isCancelled = op.isCancelled,
+              isCompleted = op.isCompleted,
+            )
+          )
+      }
+      if (payload.multipleTextRecipients.isNotEmpty()) {
+        db.multipleTextRecipientDao().upsertAll(
+          payload.multipleTextRecipients.map { r ->
+            MultipleTextRecipientEntity(
+              operationId = r.operationId,
+              normalizedPhoneKey = r.normalizedPhoneKey,
+              recipientNumber = r.recipientNumber,
+              recipientName = r.recipientName,
+              trackingKey = r.trackingKey,
+              status = r.status,
+              errorDetail = r.errorDetail,
+              deliveryTimestamp = r.deliveryTimestamp,
+              retryCount = r.retryCount,
+            )
+          }
+        )
+      }
+      var restoredSmsCount = 0
+      if (restoreSmsIntoSystemDb && payload.smsSnapshot.isNotEmpty() && DefaultSmsHelper.isDefaultSmsApp(app)) {
+        withContext(Dispatchers.IO) {
+          payload.smsSnapshot.forEach { rec ->
+            try {
+              val values =
+                ContentValues().apply {
+                  put(Telephony.Sms.ADDRESS, rec.address)
+                  put(Telephony.Sms.BODY, rec.body)
+                  put(Telephony.Sms.DATE, rec.timestamp)
+                  put(Telephony.Sms.TYPE, rec.type)
+                  put(Telephony.Sms.READ, if (rec.read) 1 else 0)
+                }
+              app.contentResolver.insert(Telephony.Sms.CONTENT_URI, values)
+              restoredSmsCount++
+            } catch (_: Throwable) {}
+          }
+        }
+        smsRepo.refreshFromProvider()
+      }
+
+      val groupNote =
+        if (payload.groupConversations.isNotEmpty()) ", ${payload.groupConversations.size} groups"
+        else ""
+      _uiNotice.value =
+        if (restoreSmsIntoSystemDb && !DefaultSmsHelper.isDefaultSmsApp(app)) {
+          "App preferences, rules$groupNote restored. Set PD MESSAGES as Default SMS App to restore SMS messages into Android's SMS database."
+        } else if (restoredSmsCount > 0) {
+          "Restored preferences$groupNote and $restoredSmsCount SMS records."
+        } else {
+          "App preferences, theme, rules$groupNote restored."
+        }
+    }
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    simManager.stopListening()
+    smsRepo.stopObserving()
+    contactsRepo.stopObserving()
+  }
+}

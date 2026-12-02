@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Illustrated 10: Alpine Dawn -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="60"
+                android:endY="90"
+                android:startX="60"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#312E81" android:offset="0" />
+                <item android:color="#DB2777" android:offset="0.6" />
+                <item android:color="#FDBA74" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Sun -->
+    <path
+        android:fillColor="#FDE047"
+        android:pathData="M60,34 A15,15 0 1,1 59.99,34 Z" />
+    <!-- Back mountain -->
+    <path
+        android:fillColor="#4338CA"
+        android:pathData="M0,96 L36,48 L68,82 L94,54 L120,86 L120,120 L0,120 Z" />
+    <!-- Front mountain -->
+    <path
+        android:fillColor="#1E1B4B"
+        android:pathData="M18,120 L62,62 L106,120 Z" />
+    <!-- Snow cap -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M62,62 L72,76 L64,74 L58,78 L52,75 Z" />
+</vector>

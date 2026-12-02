@@ -1,0 +1,6 @@
+{
+  "name": "PD MESSAGES",
+  "description": "Native Android SMS & Messaging application featuring real SIM-based SMS, Dual SIM support, WhatsApp-style swipe-to-reply, 14 themes, chat customization, app lock, scheduled SMS, and encrypted local backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

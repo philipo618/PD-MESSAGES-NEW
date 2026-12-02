@@ -1,0 +1,43 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Illustrated 11: Ocean Sail -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="60"
+                android:endY="90"
+                android:startX="60"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#0284C7" android:offset="0" />
+                <item android:color="#38BDF8" android:offset="0.65" />
+                <item android:color="#BAE6FD" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Sun glow -->
+    <path
+        android:fillColor="#FEF08A"
+        android:pathData="M88,20 A10,10 0 1,1 87.99,20 Z" />
+    <!-- Sea waves -->
+    <path
+        android:fillColor="#0369A1"
+        android:pathData="M0,80 Q30,72 60,80 T120,80 L120,120 L0,120 Z" />
+    <path
+        android:fillColor="#0C4A6E"
+        android:pathData="M0,94 Q30,86 60,94 T120,94 L120,120 L0,120 Z" />
+    <!-- Sailboat -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,28 L56,74 L30,74 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M60,36 L84,74 L60,74 Z" />
+    <path
+        android:fillColor="#F97316"
+        android:pathData="M28,78 L90,78 L80,88 L36,88 Z" />
+</vector>

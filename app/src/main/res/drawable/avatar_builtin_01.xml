@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Professional 1: Cobalt Crest -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#1E3A8A" android:offset="0" />
+                <item android:color="#2563EB" android:offset="0.55" />
+                <item android:color="#0EA5E9" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#1FFFFFFF"
+        android:pathData="M95,12 A36,36 0 1,0 95,84 A36,36 0 1,0 95,12 Z" />
+    <!-- Executive geometric person silhouette -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M60,30 A15,15 0 1,1 59.99,30 Z" />
+    <path
+        android:fillColor="#EBF5FF"
+        android:pathData="M30,96 C30,75 43,66 60,66 C77,66 90,75 90,96 Z" />
+    <path
+        android:fillColor="#1D4ED8"
+        android:pathData="M56,66 L64,66 L66,86 L60,94 L54,86 Z" />
+</vector>

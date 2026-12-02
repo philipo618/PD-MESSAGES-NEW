@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Professional 2: Emerald Studio Prism -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="115"
+                android:endY="115"
+                android:startX="10"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#064E3B" android:offset="0" />
+                <item android:color="#059669" android:offset="0.55" />
+                <item android:color="#34D399" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#22FFFFFF"
+        android:pathData="M60,18 L98,60 L60,102 L22,60 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M60,34 L84,60 L60,86 L36,60 Z" />
+    <path
+        android:fillColor="#059669"
+        android:pathData="M60,46 L72,60 L60,74 L48,60 Z" />
+</vector>

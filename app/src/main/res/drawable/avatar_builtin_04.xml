@@ -1,0 +1,49 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Friendly 4: Sunny Bot -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#EA580C" android:offset="0" />
+                <item android:color="#F59E0B" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Antenna -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M58,24h4v12h-4z" />
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M60,18 A5,5 0 1,1 59.99,18 Z" />
+    <!-- Bot head -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,38 L86,38 C92,38 96,42 96,48 L96,82 C96,88 92,92 86,92 L34,92 C28,92 24,88 24,82 L24,48 C24,42 28,38 34,38 Z" />
+    <!-- Visor -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M36,48 L84,48 C87,48 89,50 89,53 L89,69 C89,72 87,74 84,74 L36,74 C33,74 31,72 31,69 L31,53 C31,50 33,48 36,48 Z" />
+    <!-- Friendly eyes & smile -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M46,56 A4.5,4.5 0 1,1 45.99,56 Z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M74,56 A4.5,4.5 0 1,1 73.99,56 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48,82 Q60,88 72,82"
+        android:strokeColor="#EA580C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+</vector>

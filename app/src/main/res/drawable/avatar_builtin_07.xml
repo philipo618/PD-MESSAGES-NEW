@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Abstract 7: Aurora Wave -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#4C1D95" android:offset="0" />
+                <item android:color="#7C3AED" android:offset="0.5" />
+                <item android:color="#06B6D4" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#4422D3EE"
+        android:pathData="M0,56 C30,30 70,86 120,44 L120,120 L0,120 Z" />
+    <path
+        android:fillColor="#66FFFFFF"
+        android:pathData="M0,80 C36,56 76,102 120,70 L120,120 L0,120 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,26 A8,8 0 1,1 33.99,26 Z" />
+</vector>

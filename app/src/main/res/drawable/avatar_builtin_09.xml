@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Abstract 9: Solar Orbit -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#991B1B" android:offset="0" />
+                <item android:color="#EA580C" android:offset="0.55" />
+                <item android:color="#FBBF24" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60,20 A40,40 0 1,1 59.99,20 Z"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60,34 A26,26 0 1,1 59.99,34 Z"
+        android:strokeColor="#99FFFFFF"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M60,46 A14,14 0 1,1 59.99,46 Z" />
+    <path
+        android:fillColor="#FEF08A"
+        android:pathData="M88,26 A6,6 0 1,1 87.99,26 Z" />
+</vector>

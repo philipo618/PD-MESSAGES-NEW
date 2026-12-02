@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Friendly 5: Mint Owl -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#0F766E" android:offset="0" />
+                <item android:color="#14B8A6" android:offset="0.6" />
+                <item android:color="#5EEAD4" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Owl body + ear tufts -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,30 L46,42 C54,39 66,39 74,42 L86,30 L88,52 C92,62 90,82 78,94 L42,94 C30,82 28,62 32,52 Z" />
+    <!-- Belly -->
+    <path
+        android:fillColor="#CCFBF1"
+        android:pathData="M44,74 C44,64 76,64 76,74 L74,94 L46,94 Z" />
+    <!-- Big eyes -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M47,50 A7.5,7.5 0 1,1 46.99,50 Z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M73,50 A7.5,7.5 0 1,1 72.99,50 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M49,53 A2.5,2.5 0 1,1 48.99,53 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M75,53 A2.5,2.5 0 1,1 74.99,53 Z" />
+    <!-- Beak -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M55,61 L65,61 L60,70 Z" />
+</vector>

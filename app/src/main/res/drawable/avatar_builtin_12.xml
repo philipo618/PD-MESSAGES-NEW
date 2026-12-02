@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Illustrated 12: Starry Crescent -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#020617" android:offset="0" />
+                <item android:color="#1E1B4B" android:offset="0.55" />
+                <item android:color="#312E81" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Crescent moon -->
+    <path
+        android:fillColor="#FDE047"
+        android:pathData="M68,32 C50,32 36,46 36,64 C36,82 50,96 68,96 C57,91 52,79 52,64 C52,49 57,37 68,32 Z" />
+    <!-- Twinkling stars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M82,36 L84,42 L90,44 L84,46 L82,52 L80,46 L74,44 L80,42 Z" />
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M30,26 A3,3 0 1,1 29.99,26 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M90,72 A3.5,3.5 0 1,1 89.99,72 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,80 A2.5,2.5 0 1,1 23.99,80 Z" />
+</vector>

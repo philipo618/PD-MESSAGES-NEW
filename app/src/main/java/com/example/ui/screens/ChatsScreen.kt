@@ -1,0 +1,887 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.MarkChatRead
+import androidx.compose.material.icons.filled.MarkChatUnread
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.AccountCircle
+import com.example.R
+import com.example.domain.AvatarTarget
+import com.example.domain.ContactAvatarResolver
+import com.example.domain.ConversationCategory
+import com.example.domain.ConversationSummary
+import com.example.domain.CustomAvatarRecord
+import com.example.domain.MessageStatus
+import com.example.ui.components.ContactAvatar
+import com.example.ui.components.GroupAvatar
+import com.example.ui.components.PdDateFormatter
+import com.example.ui.theme.LocalPdFontWeight
+import com.example.ui.theme.LocalPdTheme
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatsScreen(
+  conversations: List<ConversationSummary>,
+  selectedCategory: ConversationCategory,
+  searchQuery: String,
+  hasSmsPermissions: Boolean,
+  isDefaultSmsApp: Boolean,
+  customAvatarsByIdentity: Map<String, CustomAvatarRecord> = emptyMap(),
+  customAvatarsByPhone: Map<String, CustomAvatarRecord> = emptyMap(),
+  onSelectCategory: (ConversationCategory) -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+  onRequestSmsPermissions: () -> Unit,
+  onRequestDefaultSms: () -> Unit,
+  onOpenConversation: (ConversationSummary) -> Unit,
+  onCustomizeAvatar: (AvatarTarget) -> Unit = {},
+  onNewMessage: () -> Unit,
+  onTogglePin: (ConversationSummary) -> Unit,
+  onToggleMute: (ConversationSummary) -> Unit,
+  onMarkReadUnread: (ConversationSummary, Boolean) -> Unit,
+  onBlockNumber: (ConversationSummary) -> Unit,
+  onDeleteConversation: (ConversationSummary) -> Unit,
+  onDeleteConversations: (List<ConversationSummary>) -> Unit = { selected -> selected.forEach(onDeleteConversation) },
+  onOpenScheduledSms: () -> Unit,
+  onOpenBlockedNumbers: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onCreateGroup: () -> Unit = {},
+  onOpenMultipleText: () -> Unit = {},
+  onOpenGroupInfo: (String) -> Unit = {},
+) {
+  val theme = LocalPdTheme.current
+  val activeFontWeight = LocalPdFontWeight.current.fontWeight
+  var isSearchActive by remember { mutableStateOf(false) }
+  var showQuickMenu by remember { mutableStateOf(false) }
+  var pendingDeleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+  val selectedConversations = remember { mutableStateListOf<ConversationSummary>() }
+  var confirmBulkDelete by remember { mutableStateOf(false) }
+
+  val totalUnreadThreads = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+
+  val filteredConversations =
+    remember(conversations, selectedCategory, searchQuery) {
+      val byCategory =
+        when (selectedCategory) {
+          ConversationCategory.ALL -> conversations
+          ConversationCategory.UNREAD -> conversations.filter { it.unreadCount > 0 }
+          ConversationCategory.CONTACTS ->
+            conversations.filter { it.category == ConversationCategory.CONTACTS }
+          ConversationCategory.GROUPS ->
+            conversations.filter { it.category == ConversationCategory.GROUPS || it.isGroup }
+          ConversationCategory.TRANSACTIONS ->
+            conversations.filter { it.category == ConversationCategory.TRANSACTIONS }
+        }
+      if (searchQuery.isBlank()) byCategory
+      else {
+        val q = searchQuery.trim().lowercase()
+        byCategory.filter {
+          it.displayName.lowercase().contains(q) ||
+            it.address.lowercase().contains(q) ||
+            it.lastMessageBody.lowercase().contains(q) ||
+            it.memberSearchIndex.lowercase().contains(q)
+        }
+      }
+    }
+
+  Box(modifier = Modifier.fillMaxSize().background(theme.background)) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      // Header + Pill Tabs matching Reference Screen 1
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .background(Brush.horizontalGradient(listOf(theme.headerStart, theme.headerEnd)))
+            .windowInsetsPadding(WindowInsets.statusBars)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box {
+            IconButton(
+              onClick = { showQuickMenu = true },
+              modifier = Modifier.testTag("inbox_menu_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Menu,
+                contentDescription = "Menu",
+                tint = theme.onHeader,
+              )
+            }
+            DropdownMenu(
+              expanded = showQuickMenu,
+              onDismissRequest = { showQuickMenu = false },
+            ) {
+              DropdownMenuItem(
+                text = { Text("Create Group") },
+                leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onCreateGroup()
+                },
+                modifier = Modifier.testTag("menu_create_group"),
+              )
+              DropdownMenuItem(
+                text = { Text("Multiple Text") },
+                leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onOpenMultipleText()
+                },
+                modifier = Modifier.testTag("menu_multiple_text"),
+              )
+              DropdownMenuItem(
+                text = { Text("Scheduled SMS") },
+                leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onOpenScheduledSms()
+                },
+              )
+              DropdownMenuItem(
+                text = { Text("Blocked Numbers") },
+                leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onOpenBlockedNumbers()
+                },
+              )
+              DropdownMenuItem(
+                text = { Text("Settings") },
+                leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                onClick = {
+                  showQuickMenu = false
+                  onOpenSettings()
+                },
+              )
+            }
+          }
+
+          if (isSearchActive) {
+            OutlinedTextField(
+              value = searchQuery,
+              onValueChange = onSearchQueryChange,
+              placeholder = {
+                Text(
+                  text = stringResource(R.string.search_conversations_hint),
+                  color = theme.onHeader.copy(alpha = 0.7f),
+                  fontSize = 14.sp,
+                )
+              },
+              singleLine = true,
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedTextColor = theme.onHeader,
+                  unfocusedTextColor = theme.onHeader,
+                  focusedBorderColor = theme.onHeader.copy(alpha = 0.6f),
+                  unfocusedBorderColor = theme.onHeader.copy(alpha = 0.35f),
+                  cursorColor = theme.onHeader,
+                ),
+              modifier = Modifier.weight(1f).padding(vertical = 4.dp).testTag("inbox_search_input"),
+            )
+            IconButton(
+              onClick = {
+                isSearchActive = false
+                onSearchQueryChange("")
+              },
+              modifier = Modifier.testTag("inbox_search_close"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close search",
+                tint = theme.onHeader,
+              )
+            }
+          } else {
+            Text(
+              text = stringResource(R.string.app_name),
+              color = theme.onHeader,
+              style =
+                MaterialTheme.typography.titleLarge.copy(
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 20.sp,
+                  letterSpacing = 0.5.sp,
+                ),
+              modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            IconButton(
+              onClick = { isSearchActive = true },
+              modifier = Modifier.testTag("inbox_search_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Search conversations",
+                tint = theme.onHeader,
+              )
+            }
+          }
+        }
+
+        // Category pill tabs matching Reference Screen 1 ("All", "Unread (3)", "Contacts", "Groups", + "Alerts & OTP")
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 2.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ConversationCategory.entries.forEach { cat ->
+            val selected = selectedCategory == cat
+            val label =
+              if (cat == ConversationCategory.UNREAD && totalUnreadThreads > 0) {
+                "Unread ($totalUnreadThreads)"
+              } else {
+                cat.label
+              }
+            Box(
+              modifier =
+                Modifier.clip(RoundedCornerShape(50))
+                  .background(
+                    if (selected) theme.onHeader else Color.Transparent
+                  )
+                  .clickable { onSelectCategory(cat) }
+                  .padding(horizontal = 14.dp, vertical = 6.dp)
+                  .testTag("category_tab_${cat.id}"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = label,
+                color = if (selected) theme.primary else theme.onHeader.copy(alpha = 0.88f),
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              )
+            }
+          }
+        }
+      }
+
+      // Contextual Permission / Default SMS Banners
+      AnimatedVisibility(visible = !hasSmsPermissions) {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = theme.primary.copy(alpha = 0.1f)),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+          Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+              text = "Grant SMS Permission to Load Your Messages",
+              fontWeight = FontWeight.Bold,
+              color = theme.textPrimary,
+              style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text =
+                "PD MESSAGES needs SMS access to read your device's real SMS inbox and send messages through your SIM card.",
+              color = theme.textSecondary,
+              style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+              onClick = onRequestSmsPermissions,
+              colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+              modifier = Modifier.testTag("grant_sms_permission_button"),
+            ) {
+              Text("Allow SMS Access", color = Color.White)
+            }
+          }
+        }
+      }
+
+      AnimatedVisibility(visible = hasSmsPermissions && !isDefaultSmsApp) {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = theme.surface),
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 8.dp)
+              .border(1.dp, theme.cardBorder, RoundedCornerShape(14.dp)),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Default.Sms,
+              contentDescription = null,
+              tint = theme.primary,
+              modifier = Modifier.size(28.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.default_sms_banner_title),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text = stringResource(R.string.default_sms_banner_desc),
+                fontSize = 11.sp,
+                color = theme.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(
+              onClick = onRequestDefaultSms,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("set_default_sms_button"),
+            ) {
+              Text("Set Default", fontSize = 12.sp, color = theme.primary)
+            }
+          }
+        }
+      }
+
+      // Conversation List or Empty State
+      if (filteredConversations.isEmpty()) {
+        Box(
+          modifier = Modifier.weight(1f).fillMaxWidth().padding(32.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+              modifier =
+                Modifier.size(72.dp)
+                  .clip(CircleShape)
+                  .background(theme.primary.copy(alpha = 0.1f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Sms,
+                contentDescription = null,
+                tint = theme.primary,
+                modifier = Modifier.size(34.dp),
+              )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+              text =
+                if (searchQuery.isNotBlank()) "No matching messages"
+                else stringResource(R.string.empty_inbox_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = theme.textPrimary,
+              fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text =
+                if (searchQuery.isNotBlank()) "Try searching a different contact name, phone number, or keyword."
+                else stringResource(R.string.empty_inbox_subtitle),
+              style = MaterialTheme.typography.bodySmall,
+              color = theme.textSecondary,
+              textAlign = TextAlign.Center,
+            )
+            if (searchQuery.isBlank()) {
+              Spacer(modifier = Modifier.height(16.dp))
+              Button(
+                onClick = onNewMessage,
+                colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+                modifier = Modifier.testTag("empty_start_sms_button"),
+              ) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = Color.White)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Start New SMS", color = Color.White)
+              }
+            }
+          }
+        }
+      } else {
+        if (selectedConversations.isNotEmpty()) {
+          Surface(
+            color = theme.surface,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(14.dp),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                "${selectedConversations.size} selected",
+                color = theme.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+              )
+              TextButton(onClick = { confirmBulkDelete = true }) {
+                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFDC2626))
+                Spacer(Modifier.width(4.dp))
+                Text("Delete", color = Color(0xFFDC2626))
+              }
+              TextButton(onClick = { selectedConversations.clear() }) { Text("Cancel") }
+            }
+          }
+        }
+        LazyColumn(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          contentPadding = PaddingValues(bottom = 88.dp),
+        ) {
+          items(
+            items = filteredConversations,
+            key = { it.groupId ?: "${it.threadId}_${it.address}" },
+          ) { convo ->
+            var showItemMenu by remember { mutableStateOf(false) }
+            val isNamedGroup = !convo.groupId.isNullOrBlank()
+            val identityKey =
+              remember(convo.contactId, convo.contactLookupKey, convo.address) {
+                ContactAvatarResolver.buildIdentityKey(
+                  contactId = convo.contactId,
+                  lookupKey = convo.contactLookupKey,
+                  address = convo.address,
+                )
+              }
+            val customRecord =
+              remember(customAvatarsByIdentity, customAvatarsByPhone, identityKey, convo.address) {
+                ContactAvatarResolver.findMatchingRecord(
+                  records = customAvatarsByIdentity,
+                  recordsByPhone = customAvatarsByPhone,
+                  identityKey = identityKey,
+                  address = convo.address,
+                )
+              }
+            val avatarTarget =
+              remember(convo, identityKey) {
+                AvatarTarget(
+                  address = convo.address,
+                  displayName = convo.displayName,
+                  isSavedContact = convo.isSavedContact,
+                  contactId = convo.contactId,
+                  contactLookupKey = convo.contactLookupKey,
+                  devicePhotoUri = convo.contactPhotoUri,
+                )
+              }
+            Box {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .combinedClickable(
+                      onClick = {
+                        if (selectedConversations.isNotEmpty()) {
+                          if (selectedConversations.contains(convo)) selectedConversations.remove(convo)
+                          else selectedConversations.add(convo)
+                        } else onOpenConversation(convo)
+                      },
+                      onLongClick = {
+                        if (selectedConversations.contains(convo)) selectedConversations.remove(convo)
+                        else selectedConversations.add(convo)
+                      },
+                    )
+                    .background(
+                      if (selectedConversations.contains(convo)) theme.primary.copy(alpha = 0.10f)
+                      else Color.Transparent
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag(
+                      if (isNamedGroup) "conversation_group_${convo.groupId}"
+                      else "conversation_item_${convo.threadId}"
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                if (isNamedGroup) {
+                  GroupAvatar(
+                    groupName = convo.displayName,
+                    avatarPath = convo.groupAvatarPath,
+                    size = 50.dp,
+                    onClick = { onOpenGroupInfo(convo.groupId) },
+                    modifier = Modifier.testTag("conversation_group_avatar_${convo.groupId}"),
+                  )
+                } else {
+                  ContactAvatar(
+                    displayName = convo.displayName,
+                    photoUri = convo.contactPhotoUri,
+                    size = 50.dp,
+                    address = convo.address,
+                    isSavedContact = convo.isSavedContact,
+                    contactId = convo.contactId,
+                    contactLookupKey = convo.contactLookupKey,
+                    customAvatarRecord = customRecord,
+                    onAvatarClick = { onCustomizeAvatar(avatarTarget) },
+                    onAvatarLongClick = { onCustomizeAvatar(avatarTarget) },
+                    modifier = Modifier.testTag("conversation_avatar_${convo.threadId}"),
+                  )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = convo.displayName,
+                      color = theme.textPrimary,
+                      fontWeight = if (convo.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold,
+                      fontSize = 15.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isNamedGroup && convo.groupMemberCount > 0) {
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Box(
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(8.dp))
+                            .background(theme.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                      ) {
+                        Text(
+                          text =
+                            "${convo.groupMemberCount} • ${if (convo.groupDeliveryMode?.id == "GROUP_MMS") "MMS" else "SMS"}",
+                          color = theme.primary,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          maxLines = 1,
+                        )
+                      }
+                    }
+                    if (convo.isPinned) {
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = "Pinned",
+                        tint = theme.primary,
+                        modifier = Modifier.size(14.dp),
+                      )
+                    }
+                    if (convo.isMuted) {
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = "Muted",
+                        tint = theme.textSecondary,
+                        modifier = Modifier.size(14.dp),
+                      )
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(3.dp))
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (convo.lastMessageIsOutgoing) {
+                      when (convo.lastMessageStatus) {
+                        MessageStatus.DELIVERED -> {
+                          Icon(
+                            imageVector = Icons.Default.DoneAll,
+                            contentDescription = "Delivered",
+                            tint = Color(0xFF2563EB),
+                            modifier = Modifier.size(14.dp),
+                          )
+                          Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        MessageStatus.SENT -> {
+                          Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Sent",
+                            tint = theme.textSecondary,
+                            modifier = Modifier.size(13.dp),
+                          )
+                          Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        MessageStatus.UNCONFIRMED -> {
+                          Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = "Delivery unconfirmed",
+                            tint = Color(0xFFD97706),
+                            modifier = Modifier.size(13.dp),
+                          )
+                          Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        MessageStatus.FAILED -> {
+                          Icon(
+                            imageVector = Icons.Default.ErrorOutline,
+                            contentDescription = "Failed",
+                            tint = Color(0xFFDC2626),
+                            modifier = Modifier.size(14.dp),
+                          )
+                          Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        MessageStatus.QUEUED,
+                        MessageStatus.SENDING,
+                        MessageStatus.PENDING -> {
+                          Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = "Pending",
+                            tint = theme.textSecondary,
+                            modifier = Modifier.size(13.dp),
+                          )
+                          Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        MessageStatus.RECEIVED -> {}
+                      }
+                    }
+                    Text(
+                      text = convo.lastMessageBody,
+                      color =
+                        if (convo.unreadCount > 0) theme.textPrimary
+                        else theme.textSecondary,
+                      fontWeight = if (convo.unreadCount > 0) FontWeight.SemiBold else activeFontWeight,
+                      fontSize = 13.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                  Text(
+                    text = PdDateFormatter.formatConversationTime(convo.lastMessageTimestamp),
+                    color = if (convo.unreadCount > 0) theme.primary else theme.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (convo.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  if (convo.unreadCount > 0) {
+                    Box(
+                      modifier =
+                        Modifier.size(22.dp).clip(CircleShape).background(theme.primary),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Text(
+                        text = if (convo.unreadCount > 99) "99+" else convo.unreadCount.toString(),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
+                  } else {
+                    Spacer(modifier = Modifier.height(22.dp))
+                  }
+                }
+              }
+
+              DropdownMenu(
+                expanded = showItemMenu,
+                onDismissRequest = { showItemMenu = false },
+              ) {
+                DropdownMenuItem(
+                  text = { Text(if (convo.isPinned) "Unpin conversation" else "Pin conversation") },
+                  leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                  onClick = {
+                    showItemMenu = false
+                    onTogglePin(convo)
+                  },
+                )
+                DropdownMenuItem(
+                  text = { Text(if (convo.isMuted) "Unmute notifications" else "Mute notifications") },
+                  leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null) },
+                  onClick = {
+                    showItemMenu = false
+                    onToggleMute(convo)
+                  },
+                )
+                if (isNamedGroup) {
+                  DropdownMenuItem(
+                    text = { Text("Group info & members") },
+                    leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
+                    onClick = {
+                      showItemMenu = false
+                      onOpenGroupInfo(convo.groupId)
+                    },
+                  )
+                } else {
+                  if (isDefaultSmsApp) {
+                    val markRead = convo.unreadCount > 0
+                    DropdownMenuItem(
+                      text = { Text(if (markRead) "Mark as read" else "Mark as unread") },
+                      leadingIcon = {
+                        Icon(
+                          if (markRead) Icons.Default.MarkChatRead else Icons.Default.MarkChatUnread,
+                          contentDescription = null,
+                        )
+                      },
+                      onClick = {
+                        showItemMenu = false
+                        onMarkReadUnread(convo, markRead)
+                      },
+                    )
+                  }
+                  DropdownMenuItem(
+                    text = { Text("Change contact avatar") },
+                    leadingIcon = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
+                    onClick = {
+                      showItemMenu = false
+                      onCustomizeAvatar(avatarTarget)
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Block ${convo.displayName}") },
+                    leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                    onClick = {
+                      showItemMenu = false
+                      onBlockNumber(convo)
+                    },
+                  )
+                }
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      if (isNamedGroup) "Delete group" else "Delete conversation",
+                      color = Color(0xFFDC2626),
+                    )
+                  },
+                  leadingIcon = {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFDC2626))
+                  },
+                  onClick = {
+                    showItemMenu = false
+                    pendingDeleteTarget = convo
+                  },
+                )
+              }
+            }
+            HorizontalDivider(
+              modifier = Modifier.padding(start = 78.dp, end = 16.dp),
+              color = theme.cardBorder.copy(alpha = 0.65f),
+            )
+          }
+        }
+      }
+    }
+
+    // Floating Action Button matching Reference Screen 1
+    FloatingActionButton(
+      onClick = onNewMessage,
+      containerColor = theme.primary,
+      contentColor = Color.White,
+      shape = CircleShape,
+      modifier =
+        Modifier.align(Alignment.BottomEnd)
+          .padding(end = 18.dp, bottom = 18.dp)
+          .testTag("compose_fab"),
+    ) {
+      Icon(
+        imageVector = Icons.Default.Edit,
+        contentDescription = "New message",
+      )
+    }
+  }
+
+  if (confirmBulkDelete) {
+    AlertDialog(
+      onDismissRequest = { confirmBulkDelete = false },
+      title = { Text("Delete selected conversations?") },
+      text = { Text("This will delete ${selectedConversations.size} selected conversations and their messages from the SMS database when PD MESSAGES is the default SMS app.") },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val snapshot = selectedConversations.toList()
+            selectedConversations.clear()
+            confirmBulkDelete = false
+            onDeleteConversations(snapshot)
+          }
+        ) { Text("Delete", color = Color(0xFFDC2626)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  pendingDeleteTarget?.let { target ->
+    AlertDialog(
+      onDismissRequest = { pendingDeleteTarget = null },
+      title = { Text("Delete conversation?") },
+      text = {
+        Text(
+          "Delete messages with ${target.displayName} (${target.address})? " +
+            if (!isDefaultSmsApp) {
+              "Note: Android only allows deleting system SMS records when PD MESSAGES is your Default SMS App."
+            } else {
+              "This permanently removes the SMS thread from your device."
+            }
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteConversation(target)
+            pendingDeleteTarget = null
+          },
+          modifier = Modifier.testTag("confirm_delete_conversation_button"),
+        ) {
+          Text("Delete", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDeleteTarget = null }) { Text("Cancel") }
+      },
+    )
+  }
+}

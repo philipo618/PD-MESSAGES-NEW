@@ -1,0 +1,60 @@
+package com.example.telephony
+
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import android.telephony.TelephonyManager
+import com.example.data.local.PdDatabase
+import com.example.data.local.PreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Handles quick-respond-via-message requests (e.g., declining an incoming call with an SMS).
+ */
+class HeadlessSmsSendService : Service() {
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action != TelephonyManager.ACTION_RESPOND_VIA_MESSAGE) {
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
+
+    val recipient = intent.data?.schemeSpecificPart?.substringBefore("?")?.trim().orEmpty()
+    val body = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+
+    if (recipient.isNotBlank() && body.isNotBlank()) {
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        try {
+          val db = PdDatabase.getInstance(applicationContext)
+          val simManager = SimManager(applicationContext)
+          val prefs = PreferencesRepository(applicationContext).preferencesFlow.first()
+          val engine =
+            SmsEngine(
+              context = applicationContext,
+              simManager = simManager,
+              localStatusDao = db.localMessageStatusDao(),
+              replyMetaDao = db.messageReplyMetaDao(),
+            )
+          engine.sendSms(
+            recipient = recipient,
+            rawBody = body,
+            preferredSubId = prefs.defaultSubscriptionId,
+            requestDeliveryReport = prefs.deliveryReportsEnabled,
+          )
+        } finally {
+          stopSelf(startId)
+        }
+      }
+    } else {
+      stopSelf(startId)
+    }
+
+    return START_NOT_STICKY
+  }
+}

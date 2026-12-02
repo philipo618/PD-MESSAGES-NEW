@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Friendly 6: Coral Blossom -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#BE185D" android:offset="0" />
+                <item android:color="#EC4899" android:offset="0.55" />
+                <item android:color="#FB7185" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 4 symmetrical petals -->
+    <path
+        android:fillColor="#FFF1F2"
+        android:pathData="M60,22 C72,22 72,48 60,54 C48,48 48,22 60,22 Z" />
+    <path
+        android:fillColor="#FFF1F2"
+        android:pathData="M60,98 C72,98 72,72 60,66 C48,72 48,98 60,98 Z" />
+    <path
+        android:fillColor="#FFE4E6"
+        android:pathData="M22,60 C22,48 48,48 54,60 C48,72 22,72 22,60 Z" />
+    <path
+        android:fillColor="#FFE4E6"
+        android:pathData="M98,60 C98,48 72,48 66,60 C72,72 98,72 98,60 Z" />
+    <!-- Center pollen -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M60,48 A12,12 0 1,1 59.99,48 Z" />
+</vector>

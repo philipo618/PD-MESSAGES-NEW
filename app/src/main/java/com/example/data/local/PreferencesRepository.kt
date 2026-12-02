@@ -1,0 +1,323 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.BubbleStyleOption
+import com.example.domain.CharacterCounterMode
+import com.example.domain.DeliveryDisplayStyle
+import com.example.ui.theme.FontStyleOption
+import com.example.ui.theme.FontWeightOption
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+
+private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(name = "pd_messages_prefs")
+
+data class UserPreferences(
+  val themeId: String = "blue",
+  val fontSizeSp: Float = 15f,
+  val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
+  val fontWeight: FontWeightOption = FontWeightOption.REGULAR,
+  val bubbleStyle: BubbleStyleOption = BubbleStyleOption.ROUNDED,
+  val bubbleCornerRadiusDp: Float = 18f,
+  val bubbleSpacingDp: Float = 8f,
+  val wallpaperId: String = "default",
+  val customWallpaperPath: String = "",
+  val wallpaperDimAlpha: Float = 0.15f,
+  val wallpaperFitMode: String = "CROP",
+  val swipeToReplyEnabled: Boolean = true,
+  val confirmReplyBeforeSending: Boolean = false,
+  val usePdReplyMetadata: Boolean = false,
+  val includePlainTextReplyQuote: Boolean = true,
+  val deliveryReportsEnabled: Boolean = true,
+  val deliveryDisplayStyle: DeliveryDisplayStyle = DeliveryDisplayStyle.BOTH,
+  val deliverySoundAlert: Boolean = false,
+  val showDeliveryTimestamp: Boolean = true,
+  val notificationsEnabled: Boolean = true,
+  val notificationShowPreview: Boolean = true,
+  val notificationVibrate: Boolean = true,
+  val sentMessageSoundEnabled: Boolean = true,
+  val inChatIncomingSoundEnabled: Boolean = true,
+  val messageToneStyle: String = "classic",
+  val defaultSubscriptionId: Int = -1,
+  val autoRetrieveMms: Boolean = true,
+  val characterCounterMode: CharacterCounterMode = CharacterCounterMode.AUTO,
+  val appLockEnabled: Boolean = false,
+  val appLockUseBiometrics: Boolean = true,
+  val appLockPinHash: String = "",
+  val appLockPinSalt: String = "",
+)
+
+class PreferencesRepository(private val context: Context) {
+
+  private object Keys {
+    val THEME_ID = stringPreferencesKey("theme_id")
+    val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
+    val FONT_STYLE = stringPreferencesKey("font_style")
+    val FONT_WEIGHT = stringPreferencesKey("font_weight")
+    val BUBBLE_STYLE = stringPreferencesKey("bubble_style")
+    val BUBBLE_RADIUS_DP = floatPreferencesKey("bubble_radius_dp")
+    val BUBBLE_SPACING_DP = floatPreferencesKey("bubble_spacing_dp")
+    val WALLPAPER_ID = stringPreferencesKey("wallpaper_id")
+    val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
+    val WALLPAPER_DIM_ALPHA = floatPreferencesKey("wallpaper_dim_alpha")
+    val WALLPAPER_FIT_MODE = stringPreferencesKey("wallpaper_fit_mode")
+    val SWIPE_TO_REPLY = booleanPreferencesKey("swipe_to_reply")
+    val CONFIRM_REPLY = booleanPreferencesKey("confirm_reply")
+    val PD_REPLY_META = booleanPreferencesKey("pd_reply_meta")
+    val PLAIN_TEXT_REPLY = booleanPreferencesKey("plain_text_reply")
+    val DELIVERY_REPORTS = booleanPreferencesKey("delivery_reports")
+    val DELIVERY_DISPLAY_STYLE = stringPreferencesKey("delivery_display_style")
+    val DELIVERY_SOUND_ALERT = booleanPreferencesKey("delivery_sound_alert")
+    val SHOW_DELIVERY_TIMESTAMP = booleanPreferencesKey("show_delivery_timestamp")
+    val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    val NOTIFICATION_PREVIEW = booleanPreferencesKey("notification_preview")
+    val NOTIFICATION_VIBRATE = booleanPreferencesKey("notification_vibrate")
+    val SENT_MESSAGE_SOUND = booleanPreferencesKey("sent_message_sound")
+    val IN_CHAT_INCOMING_SOUND = booleanPreferencesKey("in_chat_incoming_sound")
+    val MESSAGE_TONE_STYLE = stringPreferencesKey("message_tone_style")
+    val DEFAULT_SUB_ID = intPreferencesKey("default_sub_id")
+    val AUTO_RETRIEVE_MMS = booleanPreferencesKey("auto_retrieve_mms")
+    val CHAR_COUNTER_MODE = stringPreferencesKey("char_counter_mode")
+    val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+    val APP_LOCK_BIOMETRICS = booleanPreferencesKey("app_lock_biometrics")
+    val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+    val APP_LOCK_PIN_SALT = stringPreferencesKey("app_lock_pin_salt")
+  }
+
+  val preferencesFlow: Flow<UserPreferences> =
+    context.pdDataStore.data
+      .catch { e ->
+        if (e is IOException) emit(emptyPreferences()) else throw e
+      }
+      .map { p ->
+        UserPreferences(
+          themeId = p[Keys.THEME_ID] ?: "blue",
+          fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
+          fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
+          fontWeight = FontWeightOption.fromId(p[Keys.FONT_WEIGHT] ?: FontWeightOption.REGULAR.id),
+          bubbleStyle = BubbleStyleOption.fromId(p[Keys.BUBBLE_STYLE] ?: "rounded"),
+          bubbleCornerRadiusDp = (p[Keys.BUBBLE_RADIUS_DP] ?: 18f).coerceIn(8f, 26f),
+          bubbleSpacingDp = (p[Keys.BUBBLE_SPACING_DP] ?: 8f).coerceIn(4f, 16f),
+          wallpaperId = p[Keys.WALLPAPER_ID] ?: "default",
+          customWallpaperPath = p[Keys.CUSTOM_WALLPAPER_PATH] ?: "",
+          wallpaperDimAlpha = (p[Keys.WALLPAPER_DIM_ALPHA] ?: 0.15f).coerceIn(0f, 0.7f),
+          wallpaperFitMode = p[Keys.WALLPAPER_FIT_MODE] ?: "CROP",
+          swipeToReplyEnabled = p[Keys.SWIPE_TO_REPLY] ?: true,
+          confirmReplyBeforeSending = p[Keys.CONFIRM_REPLY] ?: false,
+          usePdReplyMetadata = false, // Retired: outgoing replies never expose internal [[PD:R:...]] headers
+          includePlainTextReplyQuote = p[Keys.PLAIN_TEXT_REPLY] ?: true,
+          deliveryReportsEnabled = p[Keys.DELIVERY_REPORTS] ?: true,
+          deliveryDisplayStyle =
+            DeliveryDisplayStyle.fromId(p[Keys.DELIVERY_DISPLAY_STYLE] ?: "both"),
+          deliverySoundAlert = p[Keys.DELIVERY_SOUND_ALERT] ?: false,
+          showDeliveryTimestamp = p[Keys.SHOW_DELIVERY_TIMESTAMP] ?: true,
+          notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
+          notificationShowPreview = p[Keys.NOTIFICATION_PREVIEW] ?: true,
+          notificationVibrate = p[Keys.NOTIFICATION_VIBRATE] ?: true,
+          sentMessageSoundEnabled = p[Keys.SENT_MESSAGE_SOUND] ?: true,
+          inChatIncomingSoundEnabled = p[Keys.IN_CHAT_INCOMING_SOUND] ?: true,
+          messageToneStyle = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic",
+          defaultSubscriptionId = p[Keys.DEFAULT_SUB_ID] ?: -1,
+          autoRetrieveMms = p[Keys.AUTO_RETRIEVE_MMS] ?: true,
+          characterCounterMode =
+            CharacterCounterMode.fromId(p[Keys.CHAR_COUNTER_MODE] ?: "auto"),
+          appLockEnabled = p[Keys.APP_LOCK_ENABLED] ?: false,
+          appLockUseBiometrics = p[Keys.APP_LOCK_BIOMETRICS] ?: true,
+          appLockPinHash = p[Keys.APP_LOCK_PIN_HASH] ?: "",
+          appLockPinSalt = p[Keys.APP_LOCK_PIN_SALT] ?: "",
+        )
+      }
+
+  suspend fun updateTheme(themeId: String) {
+    context.pdDataStore.edit { it[Keys.THEME_ID] = themeId }
+  }
+
+  suspend fun updateFontSize(sizeSp: Float) {
+    context.pdDataStore.edit { it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(12f, 22f) }
+  }
+
+  suspend fun updateFontStyle(style: FontStyleOption) {
+    context.pdDataStore.edit { it[Keys.FONT_STYLE] = style.id }
+  }
+
+  suspend fun updateFontWeight(weight: FontWeightOption) {
+    context.pdDataStore.edit { it[Keys.FONT_WEIGHT] = weight.id }
+  }
+
+  suspend fun updateTypography(
+    style: FontStyleOption,
+    weight: FontWeightOption,
+    sizeSp: Float,
+  ) {
+    context.pdDataStore.edit {
+      it[Keys.FONT_STYLE] = style.id
+      it[Keys.FONT_WEIGHT] = weight.id
+      it[Keys.FONT_SIZE_SP] = sizeSp.coerceIn(12f, 22f)
+    }
+  }
+
+  suspend fun updateBubbleStyle(style: BubbleStyleOption) {
+    context.pdDataStore.edit { it[Keys.BUBBLE_STYLE] = style.id }
+  }
+
+  suspend fun updateBubbleCornerRadius(radiusDp: Float) {
+    context.pdDataStore.edit { it[Keys.BUBBLE_RADIUS_DP] = radiusDp.coerceIn(8f, 26f) }
+  }
+
+  suspend fun updateBubbleSpacing(spacingDp: Float) {
+    context.pdDataStore.edit { it[Keys.BUBBLE_SPACING_DP] = spacingDp.coerceIn(4f, 16f) }
+  }
+
+  suspend fun updateWallpaper(
+    wallpaperId: String,
+    customPath: String? = null,
+    fitMode: String? = null,
+  ) {
+    context.pdDataStore.edit {
+      it[Keys.WALLPAPER_ID] = wallpaperId
+      if (customPath != null) {
+        it[Keys.CUSTOM_WALLPAPER_PATH] = customPath
+      } else if (wallpaperId != "custom") {
+        it[Keys.CUSTOM_WALLPAPER_PATH] = ""
+      }
+      if (fitMode != null) {
+        it[Keys.WALLPAPER_FIT_MODE] = fitMode
+      }
+    }
+  }
+
+  suspend fun updateWallpaperDim(alpha: Float) {
+    context.pdDataStore.edit { it[Keys.WALLPAPER_DIM_ALPHA] = alpha.coerceIn(0f, 0.7f) }
+  }
+
+  suspend fun updateWallpaperFitMode(fitMode: String) {
+    val normalized = if (fitMode == "FIT") "FIT" else "CROP"
+    context.pdDataStore.edit { it[Keys.WALLPAPER_FIT_MODE] = normalized }
+  }
+
+  suspend fun updateSwipeToReply(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.SWIPE_TO_REPLY] = enabled }
+  }
+
+  suspend fun updateConfirmReplyBeforeSending(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.CONFIRM_REPLY] = enabled }
+  }
+
+  suspend fun updateUsePdReplyMetadata(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.PD_REPLY_META] = false }
+  }
+
+  suspend fun updateIncludePlainTextReplyQuote(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.PLAIN_TEXT_REPLY] = enabled }
+  }
+
+  suspend fun updateDeliveryReportsEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.DELIVERY_REPORTS] = enabled }
+  }
+
+  suspend fun updateDeliveryDisplayStyle(style: DeliveryDisplayStyle) {
+    context.pdDataStore.edit { it[Keys.DELIVERY_DISPLAY_STYLE] = style.id }
+  }
+
+  suspend fun updateDeliverySoundAlert(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.DELIVERY_SOUND_ALERT] = enabled }
+  }
+
+  suspend fun updateShowDeliveryTimestamp(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.SHOW_DELIVERY_TIMESTAMP] = enabled }
+  }
+
+  suspend fun updateNotificationsEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+  }
+
+  suspend fun updateNotificationPreview(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.NOTIFICATION_PREVIEW] = enabled }
+  }
+
+  suspend fun updateNotificationVibrate(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.NOTIFICATION_VIBRATE] = enabled }
+  }
+
+  suspend fun updateSentMessageSound(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.SENT_MESSAGE_SOUND] = enabled }
+  }
+
+  suspend fun updateInChatIncomingSound(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.IN_CHAT_INCOMING_SOUND] = enabled }
+  }
+ 
+  suspend fun updateMessageToneStyle(style: String) {
+    val safeStyle = style.takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
+    context.pdDataStore.edit { it[Keys.MESSAGE_TONE_STYLE] = safeStyle }
+  }
+
+  suspend fun updateDefaultSubscriptionId(subId: Int) {
+    context.pdDataStore.edit { it[Keys.DEFAULT_SUB_ID] = subId }
+  }
+
+  suspend fun updateAutoRetrieveMms(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.AUTO_RETRIEVE_MMS] = enabled }
+  }
+
+  suspend fun updateCharacterCounterMode(mode: CharacterCounterMode) {
+    context.pdDataStore.edit { it[Keys.CHAR_COUNTER_MODE] = mode.id }
+  }
+
+  suspend fun setAppLockPin(pinHash: String, pinSalt: String, enabled: Boolean) {
+    context.pdDataStore.edit {
+      it[Keys.APP_LOCK_PIN_HASH] = pinHash
+      it[Keys.APP_LOCK_PIN_SALT] = pinSalt
+      it[Keys.APP_LOCK_ENABLED] = enabled
+    }
+  }
+
+  suspend fun updateAppLockEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+  }
+
+  suspend fun updateAppLockBiometrics(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.APP_LOCK_BIOMETRICS] = enabled }
+  }
+
+  suspend fun applyRestoredSettings(restored: UserPreferences) {
+    context.pdDataStore.edit {
+      it[Keys.THEME_ID] = restored.themeId
+      it[Keys.FONT_SIZE_SP] = restored.fontSizeSp
+      it[Keys.FONT_STYLE] = restored.fontStyle.id
+      it[Keys.FONT_WEIGHT] = restored.fontWeight.id
+      it[Keys.BUBBLE_STYLE] = restored.bubbleStyle.id
+      it[Keys.BUBBLE_RADIUS_DP] = restored.bubbleCornerRadiusDp
+      it[Keys.BUBBLE_SPACING_DP] = restored.bubbleSpacingDp
+      it[Keys.WALLPAPER_ID] = restored.wallpaperId
+      it[Keys.WALLPAPER_DIM_ALPHA] = restored.wallpaperDimAlpha
+      it[Keys.WALLPAPER_FIT_MODE] = restored.wallpaperFitMode
+      it[Keys.SWIPE_TO_REPLY] = restored.swipeToReplyEnabled
+      it[Keys.CONFIRM_REPLY] = restored.confirmReplyBeforeSending
+      it[Keys.PD_REPLY_META] = false
+      it[Keys.PLAIN_TEXT_REPLY] = restored.includePlainTextReplyQuote
+      it[Keys.DELIVERY_REPORTS] = restored.deliveryReportsEnabled
+      it[Keys.DELIVERY_DISPLAY_STYLE] = restored.deliveryDisplayStyle.id
+      it[Keys.DELIVERY_SOUND_ALERT] = restored.deliverySoundAlert
+      it[Keys.SHOW_DELIVERY_TIMESTAMP] = restored.showDeliveryTimestamp
+      it[Keys.NOTIFICATIONS_ENABLED] = restored.notificationsEnabled
+      it[Keys.NOTIFICATION_PREVIEW] = restored.notificationShowPreview
+      it[Keys.NOTIFICATION_VIBRATE] = restored.notificationVibrate
+      it[Keys.SENT_MESSAGE_SOUND] = restored.sentMessageSoundEnabled
+      it[Keys.IN_CHAT_INCOMING_SOUND] = restored.inChatIncomingSoundEnabled
+      it[Keys.MESSAGE_TONE_STYLE] = restored.messageToneStyle
+      it[Keys.AUTO_RETRIEVE_MMS] = restored.autoRetrieveMms
+      it[Keys.CHAR_COUNTER_MODE] = restored.characterCounterMode.id
+    }
+  }
+}

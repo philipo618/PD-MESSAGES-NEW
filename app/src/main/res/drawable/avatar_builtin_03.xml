@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Professional 3: Slate Compass -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#0F172A" android:offset="0" />
+                <item android:color="#334155" android:offset="0.6" />
+                <item android:color="#475569" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M60,24 A36,36 0 1,1 59.99,24 Z"
+        android:strokeColor="#64748B"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M60,28 L68,52 L92,60 L68,68 L60,92 L52,68 L28,60 L52,52 Z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M60,52 A8,8 0 1,1 59.99,52 Z" />
+</vector>

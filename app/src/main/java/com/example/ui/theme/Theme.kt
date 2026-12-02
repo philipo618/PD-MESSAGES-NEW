@@ -1,0 +1,103 @@
+package com.example.ui.theme
+
+import android.app.Activity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.BlueDefault }
+val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
+
+object PdSpacing {
+  val xs = 4.dp
+  val sm = 8.dp
+  val md = 12.dp
+  val lg = 16.dp
+  val xl = 20.dp
+  val xxl = 24.dp
+}
+
+val PdShapes =
+  Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+  )
+
+@Composable
+fun PdMessagesTheme(
+  pdTheme: PdThemeSpec = PdThemeCatalog.BlueDefault,
+  fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
+  fontWeightOption: FontWeightOption = FontWeightOption.REGULAR,
+  fontSizeSp: Float = 15f,
+  content: @Composable () -> Unit,
+) {
+  val colorScheme =
+    if (pdTheme.isDark) {
+      darkColorScheme(
+        primary = pdTheme.primary,
+        onPrimary = Color.White,
+        secondary = pdTheme.secondary,
+        onSecondary = Color.White,
+        tertiary = pdTheme.accent,
+        background = pdTheme.background,
+        onBackground = pdTheme.textPrimary,
+        surface = pdTheme.surface,
+        onSurface = pdTheme.textPrimary,
+        surfaceVariant = pdTheme.incomingBubble,
+        onSurfaceVariant = pdTheme.textSecondary,
+        outline = pdTheme.cardBorder,
+        error = PdDangerRed,
+      )
+    } else {
+      lightColorScheme(
+        primary = pdTheme.primary,
+        onPrimary = Color.White,
+        secondary = pdTheme.secondary,
+        onSecondary = Color.White,
+        tertiary = pdTheme.accent,
+        background = pdTheme.background,
+        onBackground = pdTheme.textPrimary,
+        surface = pdTheme.surface,
+        onSurface = pdTheme.textPrimary,
+        surfaceVariant = pdTheme.incomingBubble,
+        onSurfaceVariant = pdTheme.textSecondary,
+        outline = pdTheme.cardBorder,
+        error = PdDangerRed,
+      )
+    }
+
+  val view = LocalView.current
+  if (!view.isInEditMode) {
+    SideEffect {
+      val window = (view.context as? Activity)?.window ?: return@SideEffect
+      val controller = WindowCompat.getInsetsController(window, view)
+      // Light status bar icons when header is dark/colored; dark icons on Light White / iPhone headers
+      val useDarkStatusIcons = pdTheme.id == "light_white" || pdTheme.id == "iphone"
+      controller.isAppearanceLightStatusBars = useDarkStatusIcons
+      controller.isAppearanceLightNavigationBars = !pdTheme.isDark
+    }
+  }
+
+  CompositionLocalProvider(
+    LocalPdTheme provides pdTheme,
+    LocalPdFontWeight provides fontWeightOption,
+  ) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      typography = buildPdTypography(fontStyle.fontFamily, fontWeightOption, fontSizeSp),
+      shapes = PdShapes,
+      content = content,
+    )
+  }
+}
