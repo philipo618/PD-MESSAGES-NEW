@@ -1,3 +1,4 @@
+
 name: PD MESSAGES Android Build
 
 on:
@@ -29,12 +30,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Install Java 17
-      - name: Set up Java 17
+      # 2. Install Java 21 (required by Robolectric SDK 36)
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       # 3. Locate Android SDK tools
       - name: Locate Android SDK
@@ -258,6 +259,7 @@ jobs:
           PY
 
       # 12. Check build environment
+      - name: Check build environment
       - name: Check build environment
         shell: bash
         run: |
