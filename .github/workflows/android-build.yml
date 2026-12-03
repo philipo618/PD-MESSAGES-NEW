@@ -2,6 +2,12 @@ name: PD MESSAGES Android Build
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish signed release APK and .sha256 as GitHub Release v<versionName>"
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -23,6 +29,11 @@ jobs:
     name: Build, Test, Verify & Package PD MESSAGES
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      version_name: ${{ steps.apk_meta.outputs.version_name }}
+      version_code: ${{ steps.apk_meta.outputs.version_code }}
+      release_tag: ${{ steps.apk_meta.outputs.release_tag }}
+      release_sha256: ${{ steps.apk_meta.outputs.release_sha256 }}
 
     steps:
       # 1. Checkout repository directly at root
@@ -294,6 +305,7 @@ jobs:
 
       # 14. Verify generated APK files, package ID, version info, and SHA-256 checksums
       - name: Verify APK metadata and compute SHA-256 checksums
+        id: apk_meta
         shell: bash
         run: |
           set -euo pipefail
@@ -360,11 +372,24 @@ jobs:
             exit 1
           fi
 
+          RELEASE_ASSET_APK="app/build/outputs/apk/release/PD-MESSAGES-v${VER_NAME}.apk"
+          cp "$RELEASE_APK" "$RELEASE_ASSET_APK"
+
           sha256sum "$DEBUG_APK" > "${DEBUG_APK}.sha256"
           sha256sum "$RELEASE_APK" > "${RELEASE_APK}.sha256"
+          sha256sum "$RELEASE_ASSET_APK" > "${RELEASE_ASSET_APK}.sha256"
+          RELEASE_SHA256=$(cut -d' ' -f1 "${RELEASE_ASSET_APK}.sha256")
+
+          {
+            echo "version_name=${VER_NAME}"
+            echo "version_code=${VER_CODE}"
+            echo "release_tag=v${VER_NAME}"
+            echo "release_sha256=${RELEASE_SHA256}"
+          } >> "$GITHUB_OUTPUT"
+
           cat "${DEBUG_APK}.sha256"
-          cat "${RELEASE_APK}.sha256"
-          ls -lh "$DEBUG_APK" "$RELEASE_APK"
+          cat "${RELEASE_ASSET_APK}.sha256"
+          ls -lh "$DEBUG_APK" "$RELEASE_APK" "$RELEASE_ASSET_APK"
           echo "APK metadata verification passed."
 
       # 15. Verify Release APK signature and enforce expected PD MESSAGES v1.0.0 certificate
@@ -442,6 +467,8 @@ jobs:
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/app-release.apk.sha256
+            app/build/outputs/apk/release/PD-MESSAGES-v*.apk
+            app/build/outputs/apk/release/PD-MESSAGES-v*.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -453,3 +480,52 @@ jobs:
           rm -f "${KEYSTORE_PATH:-}" \
             "$RUNNER_TEMP/PD-MESSAGES-RELEASE.jks" \
             "$RUNNER_TEMP/verify-keycheck.p12"
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: PD-MESSAGES-Release-APK
+          path: release-artifacts
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.release_tag }}
+          VER_NAME: ${{ needs.build.outputs.version_name }}
+          VER_CODE: ${{ needs.build.outputs.version_code }}
+          APK_SHA256: ${{ needs.build.outputs.release_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_FILE=$(find release-artifacts -type f -name "PD-MESSAGES-v${VER_NAME}.apk" | head -n 1 || true)
+          SHA_FILE=$(find release-artifacts -type f -name "PD-MESSAGES-v${VER_NAME}.apk.sha256" | head -n 1 || true)
+          test -n "$APK_FILE" && test -f "$APK_FILE"
+          test -n "$SHA_FILE" && test -f "$SHA_FILE"
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          printf '%s\n' \
+            "- Repaired notification quick reply, lock-screen visibility, and Samsung Edge Lighting guidance" \
+            "- Direct notification and Phone/Contacts navigation into the target conversation" \
+            "- Complete incoming/outgoing sound, custom tone, restore default, and outgoing haptic controls" \
+            "- Persistent Smart Auto Update discovery, background update notifications, and mandatory SHA-256 verification" \
+            "- Consolidated fixes for bulk recipient list scrolling, inbox bulk actions, OTP copy links, and SMS draft safety" \
+            "" \
+            "versionCode: ${VER_CODE}" \
+            "sha256: ${APK_SHA256}" > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" "$SHA_FILE" --clobber
+          else
+            gh release create "$TAG" "$APK_FILE" "$SHA_FILE" \
+              --title "PD MESSAGES v${VER_NAME}" \
+              --notes-file "$NOTES_FILE" \
+              --target "${GITHUB_SHA}"
+          fi

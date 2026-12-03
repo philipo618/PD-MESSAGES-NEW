@@ -1,6 +1,7 @@
 package com.example.update
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -28,6 +29,7 @@ class UpdateCheckWorker(
         val req =
           PeriodicWorkRequestBuilder<UpdateCheckWorker>(24, TimeUnit.HOURS)
             .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context.applicationContext)
           .enqueueUniquePeriodicWork(
@@ -41,7 +43,7 @@ class UpdateCheckWorker(
 
   override suspend fun doWork(): Result {
     val app = applicationContext as? PdMessagesApp ?: return Result.success()
-    app.updateManager.checkForUpdates(manual = false)
-    return Result.success()
+    val completed = app.updateManager.checkForUpdatesSuspend(manual = false)
+    return if (completed) Result.success() else Result.retry()
   }
 }

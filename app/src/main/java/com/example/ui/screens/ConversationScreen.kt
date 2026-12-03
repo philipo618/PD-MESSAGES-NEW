@@ -166,6 +166,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ConversationScreen(
   address: String,
+  initialDraft: String = "",
   contactName: String?,
   contactPhotoUri: String?,
   isSavedContact: Boolean = contactName != null,
@@ -190,7 +191,7 @@ fun ConversationScreen(
   hasContactsPermission: Boolean = false,
   onRequestContactsPermission: () -> Unit = {},
   onBack: () -> Unit,
-  onSendMessage: (body: String, replyTarget: ReplyTarget?, onSent: () -> Unit) -> Unit,
+  onSendMessage: (body: String, replyTarget: ReplyTarget?, onSent: (accepted: Boolean) -> Unit) -> Unit,
   onSelectSim: (Int) -> Unit,
   onDeleteMessage: (ChatMessage) -> Unit,
   onDeleteMessages: (List<ChatMessage>) -> Unit = { selected -> selected.forEach(onDeleteMessage) },
@@ -209,7 +210,7 @@ fun ConversationScreen(
   val listState = rememberLazyListState()
   val haptics = LocalHapticFeedback.current
 
-  var draftText by remember { mutableStateOf("") }
+  var draftText by remember(address, initialDraft) { mutableStateOf(initialDraft) }
   var isSendingDispatch by remember { mutableStateOf(false) }
   var activeReplyTarget by remember { mutableStateOf<ReplyTarget?>(null) }
   var showConfirmReplyDialog by remember { mutableStateOf(false) }
@@ -349,24 +350,28 @@ fun ConversationScreen(
   fun executeDispatch(textToSend: String, reply: ReplyTarget?, clearDraft: Boolean = true) {
     if (isSendingDispatch || textToSend.isBlank()) return
     isSendingDispatch = true
-    MessageTonePlayer.triggerSendHaptic(context) {
-      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-    MessageTonePlayer.playSentIfEnabled(
-      context = context,
-      enabled = preferences.sentMessageSoundEnabled,
-      toneId = preferences.sentToneId,
-      customUri = preferences.sentToneCustomUri,
-    )
-    if (clearDraft) {
-      draftText = ""
-      activeReplyTarget = null
-      showConfirmReplyDialog = false
-    }
-    onSendMessage(textToSend, reply) {
+    onSendMessage(textToSend, reply) { accepted ->
       isSendingDispatch = false
+      if (accepted) {
+        MessageTonePlayer.triggerSendHaptic(
+          context = context,
+          enabled = preferences.outgoingHapticEnabled,
+        ) {
+          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        MessageTonePlayer.playSentIfEnabled(
+          context = context,
+          enabled = preferences.sentMessageSoundEnabled,
+          toneId = preferences.sentToneId,
+          customUri = preferences.sentToneCustomUri,
+        )
+        if (clearDraft) {
+          draftText = ""
+          activeReplyTarget = null
+          showConfirmReplyDialog = false
+        }
+      }
     }
-    isSendingDispatch = false
   }
 
   fun performSend() {
@@ -1389,7 +1394,7 @@ fun ConversationScreen(
           TextButton(
             onClick = {
               messageForDetails = null
-              onSendMessage(msg.body, null) {}
+              onSendMessage(msg.body, null) { _ -> }
             }
           ) {
             Text("Retry Send")

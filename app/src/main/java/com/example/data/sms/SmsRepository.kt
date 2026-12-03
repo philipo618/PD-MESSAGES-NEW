@@ -468,7 +468,7 @@ class SmsRepository(
         raw.type == Telephony.Sms.MESSAGE_TYPE_QUEUED -> MessageStatus.QUEUED
         raw.type == Telephony.Sms.MESSAGE_TYPE_OUTBOX -> MessageStatus.SENDING
         raw.status == Telephony.Sms.STATUS_PENDING -> MessageStatus.PENDING
-        raw.status >= Telephony.Sms.STATUS_FAILED -> MessageStatus.UNCONFIRMED
+        raw.status >= Telephony.Sms.STATUS_FAILED -> MessageStatus.FAILED
         else -> MessageStatus.SENT
       }
 
@@ -646,6 +646,17 @@ class SmsRepository(
       )
     }
 
+  suspend fun setPin(address: String, threadId: Long, pinned: Boolean) =
+    withContext(Dispatchers.IO) {
+      val key = Categorizer.matchKey(address)
+      val existing = threadPrefDao.getByKey(key)
+      threadPrefDao.upsert(
+        (existing ?: ThreadPreferenceEntity(addressKey = key, threadId = threadId)).copy(
+          isPinned = pinned
+        )
+      )
+    }
+
   suspend fun toggleMute(address: String, threadId: Long) =
     withContext(Dispatchers.IO) {
       val key = Categorizer.matchKey(address)
@@ -653,6 +664,17 @@ class SmsRepository(
       threadPrefDao.upsert(
         (existing ?: ThreadPreferenceEntity(addressKey = key, threadId = threadId)).copy(
           isMuted = !(existing?.isMuted ?: false)
+        )
+      )
+    }
+
+  suspend fun setMute(address: String, threadId: Long, muted: Boolean) =
+    withContext(Dispatchers.IO) {
+      val key = Categorizer.matchKey(address)
+      val existing = threadPrefDao.getByKey(key)
+      threadPrefDao.upsert(
+        (existing ?: ThreadPreferenceEntity(addressKey = key, threadId = threadId)).copy(
+          isMuted = muted
         )
       )
     }

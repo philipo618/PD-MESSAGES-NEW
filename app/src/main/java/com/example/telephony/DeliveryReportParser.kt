@@ -20,6 +20,7 @@ sealed class ParsedDeliveryReport {
   data class CarrierFailedOrUnavailable(
     val tpStatus: Int,
     val detail: String,
+    val isPermanentFailure: Boolean = false,
   ) : ParsedDeliveryReport()
 
   data class InvalidOrMissingPdu(
@@ -120,12 +121,14 @@ object DeliveryReportParser {
           ParsedDeliveryReport.CarrierFailedOrUnavailable(
             tpStatus = tpStatus,
             detail = "Carrier 3GPP2 reported undeliverable message (errorClass=$errorClass, status=$tpHex).",
+            isPermanentFailure = true,
           )
         }
         else -> {
           ParsedDeliveryReport.CarrierFailedOrUnavailable(
             tpStatus = tpStatus,
             detail = "Carrier 3GPP2 could not confirm delivery (errorClass=$errorClass, status=$tpHex).",
+            isPermanentFailure = false,
           )
         }
       }
@@ -151,6 +154,7 @@ object DeliveryReportParser {
         ParsedDeliveryReport.CarrierFailedOrUnavailable(
           tpStatus = tpStatus,
           detail = "Carrier reported undeliverable message (TP-ST=$tpHex).",
+          isPermanentFailure = true,
         )
       }
       else -> {
@@ -158,6 +162,7 @@ object DeliveryReportParser {
         ParsedDeliveryReport.CarrierFailedOrUnavailable(
           tpStatus = tpStatus,
           detail = "Carrier SMSC could not confirm delivery to handset (TP-ST=$tpHex).",
+          isPermanentFailure = false,
         )
       }
     }

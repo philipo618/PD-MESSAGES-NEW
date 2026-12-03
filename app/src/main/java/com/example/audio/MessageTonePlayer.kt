@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -67,6 +68,20 @@ object MessageTonePlayer {
   private val lastSentToneMs = AtomicLong(0L)
   private val lastReceivedToneMs = AtomicLong(0L)
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val playbackLock = Any()
+  private var activeRingtone: Ringtone? = null
+  private var activeToneGenerator: ToneGenerator? = null
+  private val handlerToken = Any()
+
+  fun stopPlayback() {
+    synchronized(playbackLock) {
+      mainHandler.removeCallbacksAndMessages(handlerToken)
+      runCatching { activeRingtone?.stop() }
+      activeRingtone = null
+      runCatching { activeToneGenerator?.release() }
+      activeToneGenerator = null
+    }
+  }
 
   fun playSentIfEnabled(
     context: Context,
@@ -112,7 +127,12 @@ object MessageTonePlayer {
     playReceivedToneInternal(context, ReceivedToneOption.fromId(toneId), customUri)
   }
 
-  fun triggerSendHaptic(context: Context, fallbackComposeHaptic: (() -> Unit)? = null) {
+  fun triggerSendHaptic(
+    context: Context,
+    enabled: Boolean = true,
+    fallbackComposeHaptic: (() -> Unit)? = null,
+  ) {
+    if (!enabled) return
     runCatching {
       val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
       if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
@@ -122,14 +142,7 @@ object MessageTonePlayer {
         }.getOrDefault(1) == 1
       if (!hapticEnabled) return
 
-      val vibrator: Vibrator? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else {
-          @Suppress("DEPRECATION")
-          context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
-
+      val vibrator = resolveVibrator(context)
       if (vibrator != null && vibrator.hasVibrator()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
           vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
@@ -146,6 +159,37 @@ object MessageTonePlayer {
       fallbackComposeHaptic?.invoke()
     }
   }
+
+  fun triggerIncomingVibration(context: Context, enabled: Boolean) {
+    if (!enabled) return
+    runCatching {
+      val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      if (am?.ringerMode == AudioManager.RINGER_MODE_SILENT) return
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      if (nm != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+        nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE
+      ) {
+        return
+      }
+      val vibrator = resolveVibrator(context) ?: return
+      if (!vibrator.hasVibrator()) return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 180L, 90L, 180L), -1))
+      } else {
+        @Suppress("DEPRECATION")
+        vibrator.vibrate(longArrayOf(0L, 180L, 90L, 180L), -1)
+      }
+    }
+  }
+
+  private fun resolveVibrator(context: Context): Vibrator? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+    } else {
+      @Suppress("DEPRECATION")
+      context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
 
   fun resolveAudioDisplayName(context: Context, uriString: String): String? {
     if (uriString.isBlank()) return null
@@ -174,8 +218,20 @@ object MessageTonePlayer {
   }
 
   private fun isAudioMutedBySystem(context: Context): Boolean {
-    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-    return am.ringerMode != AudioManager.RINGER_MODE_NORMAL
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    if (am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+      return true
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      val filter = nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+      if (filter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+        filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+      ) {
+        return true
+      }
+    }
+    return false
   }
 
   private fun playSentToneInternal(
@@ -184,6 +240,7 @@ object MessageTonePlayer {
     customUri: String,
   ) {
     if (isAudioMutedBySystem(context)) return
+    stopPlayback()
     when (option) {
       SentToneOption.CUSTOM -> {
         if (!playUriRingtone(context, customUri, maxDurationMs = 1500L)) {
@@ -229,6 +286,7 @@ object MessageTonePlayer {
     customUri: String,
   ) {
     if (isAudioMutedBySystem(context)) return
+    stopPlayback()
     when (option) {
       ReceivedToneOption.CUSTOM -> {
         if (!playUriRingtone(context, customUri, maxDurationMs = 2500L)) {
@@ -285,8 +343,18 @@ object MessageTonePlayer {
           .setUsage(AudioAttributes.USAGE_NOTIFICATION)
           .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
           .build()
+      synchronized(playbackLock) {
+        activeRingtone = ringtone
+      }
       ringtone.play()
-      mainHandler.postDelayed({ runCatching { ringtone.stop() } }, maxDurationMs)
+      postDelayedToken(maxDurationMs) {
+        synchronized(playbackLock) {
+          if (activeRingtone === ringtone) {
+            runCatching { ringtone.stop() }
+            activeRingtone = null
+          }
+        }
+      }
       true
     }.getOrDefault(false)
   }
@@ -295,17 +363,41 @@ object MessageTonePlayer {
     if (steps.isEmpty()) return
     runCatching {
       val generator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, volume.coerceIn(10, 100))
+      synchronized(playbackLock) {
+        activeToneGenerator = generator
+      }
       var elapsed = 0L
       steps.forEach { (toneType, durationMs) ->
         val startAt = elapsed
         if (startAt == 0L) {
           generator.startTone(toneType, durationMs)
         } else {
-          mainHandler.postDelayed({ runCatching { generator.startTone(toneType, durationMs) } }, startAt)
+          postDelayedToken(startAt) {
+            synchronized(playbackLock) {
+              if (activeToneGenerator === generator) {
+                runCatching { generator.startTone(toneType, durationMs) }
+              }
+            }
+          }
         }
         elapsed += durationMs + 35L
       }
-      mainHandler.postDelayed({ runCatching { generator.release() } }, elapsed + 90L)
+      postDelayedToken(elapsed + 90L) {
+        synchronized(playbackLock) {
+          if (activeToneGenerator === generator) {
+            runCatching { generator.release() }
+            activeToneGenerator = null
+          }
+        }
+      }
+    }
+  }
+
+  private fun postDelayedToken(delayMs: Long, action: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      mainHandler.postDelayed(action, handlerToken, delayMs)
+    } else {
+      mainHandler.postDelayed(action, delayMs)
     }
   }
 }

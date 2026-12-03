@@ -49,6 +49,7 @@ data class UserPreferences(
   val notificationShowPreview: Boolean = true,
   val notificationVibrate: Boolean = true,
   val sentMessageSoundEnabled: Boolean = true,
+  val outgoingHapticEnabled: Boolean = true,
   val inChatIncomingSoundEnabled: Boolean = true,
   val messageToneStyle: String = "classic",
   val sentToneId: String = SentToneOption.CHIME.id,
@@ -59,6 +60,8 @@ data class UserPreferences(
   val edgeLightingStyle: String = "theme",
   val skippedUpdateTag: String = "",
   val lastUpdateCheckMs: Long = 0L,
+  val lastNotifiedUpdateTag: String = "",
+  val cachedAvailableReleaseJson: String = "",
   val defaultSubscriptionId: Int = -1,
   val autoRetrieveMms: Boolean = true,
   val characterCounterMode: CharacterCounterMode = CharacterCounterMode.AUTO,
@@ -94,6 +97,7 @@ class PreferencesRepository(private val context: Context) {
     val NOTIFICATION_PREVIEW = booleanPreferencesKey("notification_preview")
     val NOTIFICATION_VIBRATE = booleanPreferencesKey("notification_vibrate")
     val SENT_MESSAGE_SOUND = booleanPreferencesKey("sent_message_sound")
+    val OUTGOING_HAPTIC = booleanPreferencesKey("outgoing_haptic_enabled")
     val IN_CHAT_INCOMING_SOUND = booleanPreferencesKey("in_chat_incoming_sound")
     val MESSAGE_TONE_STYLE = stringPreferencesKey("message_tone_style")
     val SENT_TONE_ID = stringPreferencesKey("sent_tone_id")
@@ -104,6 +108,8 @@ class PreferencesRepository(private val context: Context) {
     val EDGE_LIGHTING_STYLE = stringPreferencesKey("edge_lighting_style")
     val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
     val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+    val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
+    val CACHED_AVAILABLE_RELEASE_JSON = stringPreferencesKey("cached_available_release_json")
     val DEFAULT_SUB_ID = intPreferencesKey("default_sub_id")
     val AUTO_RETRIEVE_MMS = booleanPreferencesKey("auto_retrieve_mms")
     val CHAR_COUNTER_MODE = stringPreferencesKey("char_counter_mode")
@@ -145,6 +151,7 @@ class PreferencesRepository(private val context: Context) {
             notificationShowPreview = p[Keys.NOTIFICATION_PREVIEW] ?: true,
             notificationVibrate = p[Keys.NOTIFICATION_VIBRATE] ?: true,
             sentMessageSoundEnabled = p[Keys.SENT_MESSAGE_SOUND] ?: true,
+            outgoingHapticEnabled = p[Keys.OUTGOING_HAPTIC] ?: true,
             inChatIncomingSoundEnabled = p[Keys.IN_CHAT_INCOMING_SOUND] ?: true,
             messageToneStyle = legacyTone,
             sentToneId =
@@ -161,6 +168,8 @@ class PreferencesRepository(private val context: Context) {
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
             lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            lastNotifiedUpdateTag = p[Keys.LAST_NOTIFIED_UPDATE_TAG] ?: "",
+            cachedAvailableReleaseJson = p[Keys.CACHED_AVAILABLE_RELEASE_JSON] ?: "",
             defaultSubscriptionId = p[Keys.DEFAULT_SUB_ID] ?: -1,
             autoRetrieveMms = p[Keys.AUTO_RETRIEVE_MMS] ?: true,
             characterCounterMode =
@@ -287,6 +296,10 @@ class PreferencesRepository(private val context: Context) {
     context.pdDataStore.edit { it[Keys.SENT_MESSAGE_SOUND] = enabled }
   }
 
+  suspend fun updateOutgoingHapticEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.OUTGOING_HAPTIC] = enabled }
+  }
+
   suspend fun updateInChatIncomingSound(enabled: Boolean) {
     context.pdDataStore.edit { it[Keys.IN_CHAT_INCOMING_SOUND] = enabled }
   }
@@ -310,6 +323,13 @@ class PreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun restoreDefaultSentTone() {
+    context.pdDataStore.edit {
+      it[Keys.SENT_TONE_ID] = SentToneOption.CHIME.id
+      it[Keys.SENT_TONE_CUSTOM_URI] = ""
+    }
+  }
+
   suspend fun updateReceivedTone(toneId: String, customUri: String? = null) {
     val safe = ReceivedToneOption.fromId(toneId)
     context.pdDataStore.edit {
@@ -317,6 +337,13 @@ class PreferencesRepository(private val context: Context) {
       if (customUri != null) {
         it[Keys.RECEIVED_TONE_CUSTOM_URI] = customUri
       }
+    }
+  }
+
+  suspend fun restoreDefaultReceivedTone() {
+    context.pdDataStore.edit {
+      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.BELL_DROP.id
+      it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
     }
   }
 
@@ -334,6 +361,14 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun updateLastUpdateCheckMs(timestampMs: Long) {
     context.pdDataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = timestampMs }
+  }
+
+  suspend fun updateLastNotifiedUpdateTag(tag: String) {
+    context.pdDataStore.edit { it[Keys.LAST_NOTIFIED_UPDATE_TAG] = tag }
+  }
+
+  suspend fun updateCachedAvailableReleaseJson(jsonPayload: String) {
+    context.pdDataStore.edit { it[Keys.CACHED_AVAILABLE_RELEASE_JSON] = jsonPayload }
   }
 
   suspend fun updateDefaultSubscriptionId(subId: Int) {
@@ -388,6 +423,7 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.NOTIFICATION_PREVIEW] = restored.notificationShowPreview
       it[Keys.NOTIFICATION_VIBRATE] = restored.notificationVibrate
       it[Keys.SENT_MESSAGE_SOUND] = restored.sentMessageSoundEnabled
+      it[Keys.OUTGOING_HAPTIC] = restored.outgoingHapticEnabled
       it[Keys.IN_CHAT_INCOMING_SOUND] = restored.inChatIncomingSoundEnabled
       it[Keys.MESSAGE_TONE_STYLE] = restored.messageToneStyle
       it[Keys.SENT_TONE_ID] = restored.sentToneId

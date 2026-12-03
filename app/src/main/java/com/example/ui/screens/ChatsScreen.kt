@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.MarkChatUnread
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -132,6 +133,11 @@ fun ChatsScreen(
   onBlockNumber: (ConversationSummary) -> Unit,
   onDeleteConversation: (ConversationSummary) -> Unit,
   onDeleteConversations: (List<ConversationSummary>) -> Unit = { selected -> selected.forEach(onDeleteConversation) },
+  onPinConversations: (List<ConversationSummary>, Boolean) -> Unit = { selected, _ -> selected.forEach(onTogglePin) },
+  onMuteConversations: (List<ConversationSummary>, Boolean) -> Unit = { selected, _ -> selected.forEach(onToggleMute) },
+  onMarkConversationsReadUnread: (List<ConversationSummary>, Boolean) -> Unit = { selected, read ->
+    selected.forEach { onMarkReadUnread(it, read) }
+  },
   onOpenScheduledSms: () -> Unit,
   onOpenBlockedNumbers: () -> Unit,
   onOpenSettings: () -> Unit,
@@ -294,24 +300,30 @@ fun ChatsScreen(
               )
             }
           } else {
-            Text(
-              text = stringResource(R.string.app_name),
-              color = theme.onHeader,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              style =
-                MaterialTheme.typography.titleLarge.copy(
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 19.sp,
-                  letterSpacing = 0.4.sp,
-                ),
+            Row(
               modifier = Modifier.weight(1f).padding(start = 4.dp),
-            )
-            if (showUpdateBadge) {
-              HeaderUpdatePulseBadge(
-                onClick = onOpenUpdate,
-                modifier = Modifier.padding(end = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = stringResource(R.string.app_name),
+                color = theme.onHeader,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style =
+                  MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 19.sp,
+                    letterSpacing = 0.4.sp,
+                  ),
+                modifier = Modifier.weight(1f, fill = false),
               )
+              if (showUpdateBadge) {
+                Spacer(modifier = Modifier.width(8.dp))
+                HeaderUpdatePulseBadge(
+                  onClick = onOpenUpdate,
+                  modifier = Modifier.padding(end = 2.dp),
+                )
+              }
             }
             IconButton(
               onClick = { isSearchActive = true },
@@ -503,6 +515,11 @@ fun ChatsScreen(
           val allSelected =
             filteredConversations.isNotEmpty() &&
               selectedConversations.size >= filteredConversations.size
+          val shouldPinAll = selectedConversations.any { !it.isPinned }
+          val shouldMuteAll = selectedConversations.any { !it.isMuted }
+          val hasSmsSelected = selectedConversations.any { it.groupId.isNullOrBlank() }
+          val shouldMarkRead = selectedConversations.any { it.unreadCount > 0 }
+
           Surface(
             color = theme.surface,
             tonalElevation = 3.dp,
@@ -513,41 +530,96 @@ fun ChatsScreen(
                 .testTag("chat_selection_toolbar"),
             shape = RoundedCornerShape(14.dp),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                "${selectedConversations.size} selected",
-                color = theme.textPrimary,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-              )
-              IconButton(
-                onClick = {
-                  selectedConversations.clear()
-                  if (!allSelected) selectedConversations.addAll(filteredConversations)
-                },
-                modifier = Modifier.testTag("chat_select_all_btn"),
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(
-                  imageVector = Icons.Default.SelectAll,
-                  contentDescription = if (allSelected) "Deselect all chats" else "Select all chats",
-                  tint = theme.primary,
+                Text(
+                  "${selectedConversations.size} selected",
+                  color = theme.textPrimary,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
+                IconButton(
+                  onClick = {
+                    selectedConversations.clear()
+                    if (!allSelected) selectedConversations.addAll(filteredConversations)
+                  },
+                  modifier = Modifier.testTag("chat_select_all_btn"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.SelectAll,
+                    contentDescription = if (allSelected) "Deselect all chats" else "Select all chats",
+                    tint = theme.primary,
+                  )
+                }
+                TextButton(
+                  onClick = { selectedConversations.clear() },
+                  modifier = Modifier.testTag("chat_selection_cancel_btn"),
+                ) { Text("Cancel") }
               }
-              TextButton(
-                onClick = { confirmBulkDelete = true },
-                modifier = Modifier.testTag("chat_bulk_delete_btn"),
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFDC2626))
-                Spacer(Modifier.width(4.dp))
-                Text("Delete", color = Color(0xFFDC2626))
+                TextButton(
+                  onClick = {
+                    val snapshot = selectedConversations.toList()
+                    onPinConversations(snapshot, shouldPinAll)
+                    selectedConversations.clear()
+                  },
+                  modifier = Modifier.testTag("chat_bulk_pin_btn"),
+                ) {
+                  Icon(Icons.Default.PushPin, contentDescription = null, tint = theme.primary, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(if (shouldPinAll) "Pin" else "Unpin", color = theme.primary, fontSize = 12.5.sp)
+                }
+                TextButton(
+                  onClick = {
+                    val snapshot = selectedConversations.toList()
+                    onMuteConversations(snapshot, shouldMuteAll)
+                    selectedConversations.clear()
+                  },
+                  modifier = Modifier.testTag("chat_bulk_mute_btn"),
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null, tint = theme.primary, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text(if (shouldMuteAll) "Mute" else "Unmute", color = theme.primary, fontSize = 12.5.sp)
+                }
+                if (isDefaultSmsApp && hasSmsSelected) {
+                  TextButton(
+                    onClick = {
+                      val snapshot = selectedConversations.toList()
+                      onMarkConversationsReadUnread(snapshot, shouldMarkRead)
+                      selectedConversations.clear()
+                    },
+                    modifier = Modifier.testTag("chat_bulk_read_btn"),
+                  ) {
+                    Icon(
+                      if (shouldMarkRead) Icons.Default.MarkChatRead else Icons.Default.MarkChatUnread,
+                      contentDescription = null,
+                      tint = theme.primary,
+                      modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                      if (shouldMarkRead) "Mark Read" else "Mark Unread",
+                      color = theme.primary,
+                      fontSize = 12.5.sp,
+                    )
+                  }
+                }
+                TextButton(
+                  onClick = { confirmBulkDelete = true },
+                  modifier = Modifier.testTag("chat_bulk_delete_btn"),
+                ) {
+                  Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("Delete", color = Color(0xFFDC2626), fontSize = 12.5.sp)
+                }
               }
-              TextButton(
-                onClick = { selectedConversations.clear() },
-                modifier = Modifier.testTag("chat_selection_cancel_btn"),
-              ) { Text("Cancel") }
             }
           }
         }
@@ -765,7 +837,7 @@ fun ChatsScreen(
                     )
                   }
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                   Text(
                     text = PdDateFormatter.formatConversationTime(convo.lastMessageTimestamp),
@@ -773,22 +845,37 @@ fun ChatsScreen(
                     fontSize = 12.sp,
                     fontWeight = if (convo.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                   )
-                  Spacer(modifier = Modifier.height(6.dp))
-                  if (convo.unreadCount > 0) {
-                    Box(
-                      modifier =
-                        Modifier.size(22.dp).clip(CircleShape).background(theme.primary),
-                      contentAlignment = Alignment.Center,
-                    ) {
-                      Text(
-                        text = if (convo.unreadCount > 99) "99+" else convo.unreadCount.toString(),
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                      )
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (convo.unreadCount > 0) {
+                      Box(
+                        modifier =
+                          Modifier.size(22.dp).clip(CircleShape).background(theme.primary),
+                        contentAlignment = Alignment.Center,
+                      ) {
+                        Text(
+                          text = if (convo.unreadCount > 99) "99+" else convo.unreadCount.toString(),
+                          color = Color.White,
+                          fontSize = 11.sp,
+                          fontWeight = FontWeight.Bold,
+                        )
+                      }
                     }
-                  } else {
-                    Spacer(modifier = Modifier.height(22.dp))
+                    if (selectedConversations.isEmpty()) {
+                      IconButton(
+                        onClick = { showItemMenu = true },
+                        modifier = Modifier.testTag("chat_item_menu_${convo.groupId ?: convo.threadId}"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.MoreVert,
+                          contentDescription = "Conversation actions",
+                          tint = theme.textSecondary,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    } else if (convo.unreadCount <= 0) {
+                      Spacer(modifier = Modifier.height(22.dp))
+                    }
                   }
                 }
               }

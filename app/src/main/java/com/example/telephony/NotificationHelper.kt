@@ -1,58 +1,133 @@
 package com.example.telephony
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.audio.MessageTonePlayer
+import com.example.audio.ReceivedToneOption
+import com.example.domain.Categorizer
 
 object NotificationHelper {
 
   const val CHANNEL_INCOMING_SMS = "pd_incoming_sms_v2"
+  const val CHANNEL_INCOMING_SMS_NO_VIBRATE = "pd_incoming_sms_novib_v2"
+  const val CHANNEL_INCOMING_SMS_SILENT = "pd_incoming_sms_silent_v2"
+  const val CHANNEL_INCOMING_SMS_MUTED = "pd_incoming_sms_muted_v2"
   const val CHANNEL_DELIVERY = "pd_delivery_reports"
+  const val CHANNEL_APP_UPDATES = "pd_app_updates"
+
   const val EXTRA_ADDRESS = "extra_address"
   const val EXTRA_THREAD_ID = "extra_thread_id"
+  const val EXTRA_SENDER_TITLE = "extra_sender_title"
+  const val EXTRA_MESSAGE_PREVIEW = "extra_message_preview"
+  const val EXTRA_OPEN_ROUTE = "extra_open_route"
+  const val ROUTE_APPLICATION_UPDATE = "application_update"
+  const val ROUTE_CONVERSATION = "conversation"
+
   const val KEY_QUICK_REPLY = "key_quick_reply"
   const val ACTION_MARK_READ = "com.example.ACTION_MARK_READ"
   const val ACTION_QUICK_REPLY = "com.example.ACTION_QUICK_REPLY"
 
+  private const val APP_UPDATE_NOTIFICATION_ID = 9001
+
+  internal fun notificationIdForAddress(address: String): Int {
+    val key = Categorizer.matchKey(address).ifBlank { address.trim() }.ifBlank { "unknown" }
+    return 10_000 + ((key.hashCode() and 0x3FFF_FFFF) % 1_000_000)
+  }
+
+  internal fun resolveIncomingChannelId(
+    useSystemChannelSound: Boolean,
+    vibrate: Boolean,
+  ): String =
+    when {
+      useSystemChannelSound && vibrate -> CHANNEL_INCOMING_SMS
+      useSystemChannelSound && !vibrate -> CHANNEL_INCOMING_SMS_NO_VIBRATE
+      !useSystemChannelSound && vibrate -> CHANNEL_INCOMING_SMS_SILENT
+      else -> CHANNEL_INCOMING_SMS_MUTED
+    }
+
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = context.getSystemService(NotificationManager::class.java) ?: return
-      val smsChannel =
-        NotificationChannel(
-            CHANNEL_INCOMING_SMS,
-            context.getString(R.string.notification_channel_sms_name),
-            NotificationManager.IMPORTANCE_HIGH,
-          )
-          .apply {
-            description = context.getString(R.string.notification_channel_sms_desc)
-            enableVibration(true)
+      val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+      val audioAttrs =
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+
+      fun buildSmsChannel(
+        id: String,
+        name: String,
+        desc: String,
+        withSound: Boolean,
+        withVibrate: Boolean,
+      ): NotificationChannel =
+        NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+          description = desc
+          enableVibration(withVibrate)
+          if (withVibrate) {
             vibrationPattern = longArrayOf(0L, 220L, 100L, 220L)
-            enableLights(true)
-            lightColor = android.graphics.Color.CYAN
-            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
-            setSound(
-              RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-              AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build(),
-            )
-            setShowBadge(true)
           }
+          enableLights(true)
+          lightColor = android.graphics.Color.CYAN
+          lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+          if (withSound) {
+            setSound(defaultSound, audioAttrs)
+          } else {
+            setSound(null, null)
+          }
+          setShowBadge(true)
+        }
+
+      val smsDefault =
+        buildSmsChannel(
+          id = CHANNEL_INCOMING_SMS,
+          name = context.getString(R.string.notification_channel_sms_name),
+          desc = context.getString(R.string.notification_channel_sms_desc),
+          withSound = true,
+          withVibrate = true,
+        )
+      val smsNoVib =
+        buildSmsChannel(
+          id = CHANNEL_INCOMING_SMS_NO_VIBRATE,
+          name = "${context.getString(R.string.notification_channel_sms_name)} (No Vibrate)",
+          desc = context.getString(R.string.notification_channel_sms_desc),
+          withSound = true,
+          withVibrate = false,
+        )
+      val smsSilent =
+        buildSmsChannel(
+          id = CHANNEL_INCOMING_SMS_SILENT,
+          name = "${context.getString(R.string.notification_channel_sms_name)} (Custom/Silent Audio)",
+          desc = context.getString(R.string.notification_channel_sms_desc),
+          withSound = false,
+          withVibrate = true,
+        )
+      val smsMuted =
+        buildSmsChannel(
+          id = CHANNEL_INCOMING_SMS_MUTED,
+          name = "${context.getString(R.string.notification_channel_sms_name)} (Visual Only)",
+          desc = context.getString(R.string.notification_channel_sms_desc),
+          withSound = false,
+          withVibrate = false,
+        )
 
       val deliveryChannel =
         NotificationChannel(
@@ -62,8 +137,20 @@ object NotificationHelper {
           )
           .apply { description = context.getString(R.string.notification_channel_delivery_desc) }
 
-      manager.createNotificationChannel(smsChannel)
-      manager.createNotificationChannel(deliveryChannel)
+      val updateChannel =
+        NotificationChannel(
+            CHANNEL_APP_UPDATES,
+            context.getString(R.string.notification_channel_updates_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+          )
+          .apply {
+            description = context.getString(R.string.notification_channel_updates_desc)
+            setShowBadge(true)
+          }
+
+      manager.createNotificationChannels(
+        listOf(smsDefault, smsNoVib, smsSilent, smsMuted, deliveryChannel, updateChannel)
+      )
     }
   }
 
@@ -76,58 +163,47 @@ object NotificationHelper {
     }
   }
 
-  fun postIncomingSmsNotification(
+  internal fun buildOpenConversationPendingIntent(
     context: Context,
+    notificationId: Int,
+    address: String,
+    threadId: Long,
+  ): PendingIntent {
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        data = Uri.parse("pdnotif://sms/${Uri.encode(address)}/$notificationId/open")
+        putExtra(EXTRA_OPEN_ROUTE, ROUTE_CONVERSATION)
+        putExtra(EXTRA_ADDRESS, address)
+        putExtra(EXTRA_THREAD_ID, threadId)
+      }
+    return PendingIntent.getActivity(
+      context,
+      notificationId * 10,
+      openIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+  }
+
+  internal fun buildQuickReplyAction(
+    context: Context,
+    notificationId: Int,
     address: String,
     senderTitle: String,
     messagePreview: String,
     threadId: Long,
-    showPreview: Boolean,
-    vibrate: Boolean,
-    subscriptionId: Int = -1,
-  ) {
-    ensureChannels(context)
-    if (!hasNotificationPermission(context)) return
-
-    val notificationId = address.hashCode() and 0x7FFFFFFF
-
-    val openIntent =
-      Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        data = Uri.parse("pdnotif://$notificationId/open")
-        putExtra(EXTRA_ADDRESS, address)
-        putExtra(EXTRA_THREAD_ID, threadId)
-      }
-    val openPendingIntent =
-      PendingIntent.getActivity(
-        context,
-        notificationId,
-        openIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-      )
-
-    val markReadIntent =
-      Intent(context, NotificationActionReceiver::class.java).apply {
-        action = ACTION_MARK_READ
-        data = Uri.parse("pdnotif://$notificationId/mark_read")
-        putExtra(EXTRA_ADDRESS, address)
-        putExtra(EXTRA_THREAD_ID, threadId)
-      }
-    val markReadPendingIntent =
-      PendingIntent.getBroadcast(
-        context,
-        notificationId + 1,
-        markReadIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-      )
-
+    subscriptionId: Int,
+  ): NotificationCompat.Action {
     val remoteInput = RemoteInput.Builder(KEY_QUICK_REPLY).setLabel("Reply").build()
     val replyIntent =
       Intent(context, NotificationActionReceiver::class.java).apply {
         action = ACTION_QUICK_REPLY
-        data = Uri.parse("pdnotif://$notificationId/quick_reply")
+        data = Uri.parse("pdnotif://sms/${Uri.encode(address)}/$notificationId/quick_reply")
         putExtra(EXTRA_ADDRESS, address)
         putExtra(EXTRA_THREAD_ID, threadId)
+        putExtra(EXTRA_SENDER_TITLE, senderTitle)
+        putExtra(EXTRA_MESSAGE_PREVIEW, messagePreview)
         putExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, subscriptionId)
       }
     val replyFlags =
@@ -137,39 +213,142 @@ object NotificationHelper {
         PendingIntent.FLAG_UPDATE_CURRENT
       }
     val replyPendingIntent =
-      PendingIntent.getBroadcast(context, notificationId + 2, replyIntent, replyFlags)
+      PendingIntent.getBroadcast(context, notificationId * 10 + 2, replyIntent, replyFlags)
+
+    return NotificationCompat.Action.Builder(
+        android.R.drawable.ic_menu_send,
+        "Reply",
+        replyPendingIntent,
+      )
+      .addRemoteInput(remoteInput)
+      .setAllowGeneratedReplies(true)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+  }
+
+  fun postIncomingSmsNotification(
+    context: Context,
+    address: String,
+    senderTitle: String,
+    messagePreview: String,
+    threadId: Long,
+    showPreview: Boolean,
+    vibrate: Boolean,
+    soundEnabled: Boolean = true,
+    toneId: String = ReceivedToneOption.SYSTEM_NOTIFICATION.id,
+    customToneUri: String = "",
+    subscriptionId: Int = -1,
+    onlyAlertOnce: Boolean = false,
+  ) {
+    ensureChannels(context)
+    if (!hasNotificationPermission(context)) return
+
+    val notificationId = notificationIdForAddress(address)
+    val openPendingIntent =
+      buildOpenConversationPendingIntent(context, notificationId, address, threadId)
+
+    val markReadIntent =
+      Intent(context, NotificationActionReceiver::class.java).apply {
+        action = ACTION_MARK_READ
+        data = Uri.parse("pdnotif://sms/${Uri.encode(address)}/$notificationId/mark_read")
+        putExtra(EXTRA_ADDRESS, address)
+        putExtra(EXTRA_THREAD_ID, threadId)
+      }
+    val markReadPendingIntent =
+      PendingIntent.getBroadcast(
+        context,
+        notificationId * 10 + 1,
+        markReadIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
 
     val replyAction =
-      NotificationCompat.Action.Builder(
-          android.R.drawable.ic_menu_send,
-          "Reply",
-          replyPendingIntent,
-        )
-        .addRemoteInput(remoteInput)
-        .build()
+      buildQuickReplyAction(
+        context = context,
+        notificationId = notificationId,
+        address = address,
+        senderTitle = senderTitle,
+        messagePreview = messagePreview,
+        threadId = threadId,
+        subscriptionId = subscriptionId,
+      )
 
+    val isSystemToneSelected =
+      ReceivedToneOption.fromId(toneId) == ReceivedToneOption.SYSTEM_NOTIFICATION
+    val useSystemChannelSound = !onlyAlertOnce && soundEnabled && isSystemToneSelected
+    val channelId = resolveIncomingChannelId(useSystemChannelSound = useSystemChannelSound, vibrate = vibrate)
+
+    val displayTitle = if (showPreview) senderTitle else "PD MESSAGES"
     val bodyText = if (showPreview) messagePreview else "New SMS message received"
 
-    val builder =
-      NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS)
+    val mePerson = Person.Builder().setName("You").build()
+    val senderPerson =
+      Person.Builder()
+        .setName(senderTitle)
+        .setKey(Categorizer.matchKey(address).ifBlank { address })
+        .build()
+
+    val style: NotificationCompat.Style =
+      if (showPreview) {
+        NotificationCompat.MessagingStyle(mePerson)
+          .addMessage(messagePreview, System.currentTimeMillis(), senderPerson)
+      } else {
+        NotificationCompat.BigTextStyle().bigText(bodyText)
+      }
+
+    val publicSummary =
+      NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.pd_messages_logo)
         .setColor(android.graphics.Color.CYAN)
-        .setContentTitle(senderTitle)
+        .setContentTitle("PD MESSAGES")
+        .setContentText("New SMS message received")
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .build()
+
+    val builder =
+      NotificationCompat.Builder(context, channelId)
+        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setColor(android.graphics.Color.CYAN)
+        .setContentTitle(displayTitle)
         .setContentText(bodyText)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+        .setStyle(style)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setVisibility(
+          if (showPreview) NotificationCompat.VISIBILITY_PUBLIC
+          else NotificationCompat.VISIBILITY_PRIVATE
+        )
+        .setPublicVersion(publicSummary)
         .setAutoCancel(true)
+        .setOnlyAlertOnce(onlyAlertOnce)
+        .setShowWhen(true)
         .setContentIntent(openPendingIntent)
-        .addAction(0, "Mark as read", markReadPendingIntent)
+        .addAction(
+          NotificationCompat.Action.Builder(0, "Mark as read", markReadPendingIntent)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
+            .build()
+        )
         .addAction(replyAction)
 
-    if (!vibrate) {
+    if (!vibrate || onlyAlertOnce) {
       builder.setVibrate(longArrayOf(0L))
+    }
+    if (onlyAlertOnce || !soundEnabled || !isSystemToneSelected) {
+      builder.setSound(null)
     }
 
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+      if (!onlyAlertOnce && soundEnabled && !isSystemToneSelected) {
+        MessageTonePlayer.playReceivedIfEnabled(
+          context = context,
+          enabled = true,
+          toneId = toneId,
+          customUri = customToneUri,
+        )
+      }
     } catch (_: SecurityException) {
       // User revoked notification permission
     }
@@ -178,41 +357,56 @@ object NotificationHelper {
   fun postQuickReplySuccessNotification(
     context: Context,
     address: String,
+    senderTitle: String = address,
+    previousIncomingPreview: String = "",
     threadId: Long,
     replyText: String,
+    subscriptionId: Int = -1,
   ) {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
-    val notificationId = address.hashCode() and 0x7FFFFFFF
-    val me = androidx.core.app.Person.Builder().setName("You").build()
-    val openIntent =
-      Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        putExtra(EXTRA_ADDRESS, address)
-        putExtra(EXTRA_THREAD_ID, threadId)
-      }
+    val notificationId = notificationIdForAddress(address)
     val openPendingIntent =
-      PendingIntent.getActivity(
-        context,
-        notificationId,
-        openIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      buildOpenConversationPendingIntent(context, notificationId, address, threadId)
+    val replyAction =
+      buildQuickReplyAction(
+        context = context,
+        notificationId = notificationId,
+        address = address,
+        senderTitle = senderTitle,
+        messagePreview = previousIncomingPreview,
+        threadId = threadId,
+        subscriptionId = subscriptionId,
       )
-    val style =
-      NotificationCompat.MessagingStyle(me)
-        .setConversationTitle(address)
-        .addMessage(replyText, System.currentTimeMillis(), me)
+
+    val me = Person.Builder().setName("You").build()
+    val senderPerson =
+      Person.Builder()
+        .setName(senderTitle)
+        .setKey(Categorizer.matchKey(address).ifBlank { address })
+        .build()
+
+    val style = NotificationCompat.MessagingStyle(me).setConversationTitle(senderTitle)
+    val now = System.currentTimeMillis()
+    if (previousIncomingPreview.isNotBlank()) {
+      style.addMessage(previousIncomingPreview, now - 1000L, senderPerson)
+    }
+    style.addMessage(replyText, now, me)
+
     val builder =
-      NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS)
+      NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS_MUTED)
         .setSmallIcon(R.drawable.pd_messages_logo)
         .setColor(android.graphics.Color.CYAN)
-        .setContentTitle(address)
+        .setContentTitle(senderTitle)
         .setContentText("You: $replyText")
         .setStyle(style)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
         .setAutoCancel(true)
         .setContentIntent(openPendingIntent)
+        .addAction(replyAction)
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     } catch (_: SecurityException) {}
@@ -221,39 +415,45 @@ object NotificationHelper {
   fun postQuickReplyFailureNotification(
     context: Context,
     address: String,
+    senderTitle: String = address,
+    previousIncomingPreview: String = "",
     threadId: Long,
     reason: String,
     showPreview: Boolean,
     vibrate: Boolean,
+    subscriptionId: Int = -1,
   ) {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
-    val notificationId = address.hashCode() and 0x7FFFFFFF
-    val openIntent =
-      Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        putExtra(EXTRA_ADDRESS, address)
-        putExtra(EXTRA_THREAD_ID, threadId)
-      }
+    val notificationId = notificationIdForAddress(address)
     val openPendingIntent =
-      PendingIntent.getActivity(
-        context,
-        notificationId,
-        openIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      buildOpenConversationPendingIntent(context, notificationId, address, threadId)
+    val replyAction =
+      buildQuickReplyAction(
+        context = context,
+        notificationId = notificationId,
+        address = address,
+        senderTitle = senderTitle,
+        messagePreview = previousIncomingPreview,
+        threadId = threadId,
+        subscriptionId = subscriptionId,
       )
+
     val detail = if (showPreview) reason else "Open PD MESSAGES to retry your reply."
+    val channelId = resolveIncomingChannelId(useSystemChannelSound = false, vibrate = vibrate)
     val builder =
-      NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS)
+      NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.pd_messages_logo)
         .setColor(android.graphics.Color.RED)
-        .setContentTitle("Reply not sent")
+        .setContentTitle("Reply to $senderTitle not sent")
         .setContentText(detail)
         .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_ERROR)
+        .setOnlyAlertOnce(true)
         .setAutoCancel(true)
         .setContentIntent(openPendingIntent)
+        .addAction(replyAction)
     if (!vibrate) builder.setVibrate(longArrayOf(0L))
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
@@ -268,7 +468,7 @@ object NotificationHelper {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
 
-    val notificationId = ("delivery_$recipientLabel").hashCode() and 0x7FFFFFFF
+    val notificationId = 2_000_000 + ((recipientLabel.hashCode() and 0x3FFF_FFFF) % 500_000)
     val title = if (isEmulatorSimulated) "SMS Delivered (Emulator)" else "SMS Delivered"
     val body =
       if (isEmulatorSimulated) {
@@ -290,8 +490,59 @@ object NotificationHelper {
     } catch (_: SecurityException) {}
   }
 
+  fun postAppUpdateAvailableNotification(
+    context: Context,
+    versionDisplay: String,
+    tagName: String,
+    releaseTitle: String,
+  ) {
+    ensureChannels(context)
+    if (!hasNotificationPermission(context)) return
+
+    val openUpdateIntent =
+      Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        data = Uri.parse("pdnotif://app_update/${Uri.encode(tagName)}")
+        putExtra(EXTRA_OPEN_ROUTE, ROUTE_APPLICATION_UPDATE)
+      }
+    val openPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        APP_UPDATE_NOTIFICATION_ID,
+        openUpdateIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val title = "PD MESSAGES Update Available"
+    val body =
+      releaseTitle.takeIf { it.isNotBlank() && it.contains(versionDisplay) }
+        ?.let { "$it is ready to download and verify." }
+        ?: "Version $versionDisplay is ready to download and verify."
+
+    val builder =
+      NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
+        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setColor(android.graphics.Color.parseColor("#16A34A"))
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        .setAutoCancel(true)
+        .setContentIntent(openPendingIntent)
+        .addAction(0, "View Update", openPendingIntent)
+
+    try {
+      NotificationManagerCompat.from(context).notify(APP_UPDATE_NOTIFICATION_ID, builder.build())
+    } catch (_: SecurityException) {}
+  }
+
+  fun cancelAppUpdateNotification(context: Context) {
+    NotificationManagerCompat.from(context).cancel(APP_UPDATE_NOTIFICATION_ID)
+  }
+
   fun cancelConversationNotification(context: Context, address: String) {
-    val notificationId = address.hashCode() and 0x7FFFFFFF
-    NotificationManagerCompat.from(context).cancel(notificationId)
+    NotificationManagerCompat.from(context).cancel(notificationIdForAddress(address))
   }
 }

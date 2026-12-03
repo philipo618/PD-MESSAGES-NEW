@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import androidx.core.app.RemoteInput
+import com.example.PdMessagesApp
 import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import kotlinx.coroutines.CoroutineScope
@@ -13,89 +14,133 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
 class NotificationActionReceiver : BroadcastReceiver() {
 
   override fun onReceive(context: Context, intent: Intent) {
-    val address = intent.getStringExtra(NotificationHelper.EXTRA_ADDRESS) ?: return
-    val threadId = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, -1L)
-    val action = intent.action ?: return
-    val appContext = context.applicationContext
     val pending = goAsync()
+    val appContext = context.applicationContext
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        when (action) {
-          NotificationHelper.ACTION_MARK_READ -> {
-            markThreadRead(appContext, address, threadId)
-            NotificationHelper.cancelConversationNotification(appContext, address)
+        handleAction(appContext, intent)
+      } finally {
+        pending.finish()
+      }
+    }
+  }
+
+  internal suspend fun handleAction(appContext: Context, intent: Intent) {
+    val address = intent.getStringExtra(NotificationHelper.EXTRA_ADDRESS) ?: return
+    val threadId = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, -1L)
+    val senderTitle =
+      intent.getStringExtra(NotificationHelper.EXTRA_SENDER_TITLE)?.takeIf { it.isNotBlank() }
+        ?: address
+    val previousPreview = intent.getStringExtra(NotificationHelper.EXTRA_MESSAGE_PREVIEW).orEmpty()
+    val incomingSubId = intent.getIntExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, -1)
+    val action = intent.action ?: return
+
+    try {
+      when (action) {
+        NotificationHelper.ACTION_MARK_READ -> {
+          markThreadRead(appContext, address, threadId)
+          NotificationHelper.cancelConversationNotification(appContext, address)
+          (appContext as? PdMessagesApp)?.let { app ->
+            runCatching { app.smsRepository.refreshFromProvider() }
           }
-          NotificationHelper.ACTION_QUICK_REPLY -> {
-            val replyText =
-              RemoteInput.getResultsFromIntent(intent)
-                ?.getCharSequence(NotificationHelper.KEY_QUICK_REPLY)
-                ?.toString()
-                ?.trim()
-                .orEmpty()
-            if (replyText.isNotEmpty()) {
-              val db = PdDatabase.getInstance(appContext)
-              val simManager = SimManager(appContext)
-              val prefs = PreferencesRepository(appContext).preferencesFlow.first()
-              val incomingSubId = intent.getIntExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, -1)
-              val effectiveSubId =
-                if (incomingSubId > 0) incomingSubId else prefs.defaultSubscriptionId
-              val engine =
-                SmsEngine(
-                  context = appContext,
-                  simManager = simManager,
-                  localStatusDao = db.localMessageStatusDao(),
-                  replyMetaDao = db.messageReplyMetaDao(),
-                )
-              when (
-                val result =
-                  engine.sendSms(
-                    recipient = address,
-                    rawBody = replyText,
-                    preferredSubId = effectiveSubId,
-                    requestDeliveryReport = prefs.deliveryReportsEnabled,
-                  )
-              ) {
-                is SmsSendResult.Dispatched -> {
-                  markThreadRead(appContext, address, threadId)
-                  NotificationHelper.postQuickReplySuccessNotification(
-                    context = appContext,
-                    address = address,
-                    threadId = threadId,
-                    replyText = replyText,
-                  )
-                }
-                is SmsSendResult.Rejected -> {
-                  NotificationHelper.postQuickReplyFailureNotification(
-                    context = appContext,
-                    address = address,
-                    threadId = threadId,
-                    reason = result.reason,
-                    showPreview = prefs.notificationShowPreview,
-                    vibrate = prefs.notificationVibrate,
-                  )
-                }
+        }
+        NotificationHelper.ACTION_QUICK_REPLY -> {
+          val rawReply =
+            RemoteInput.getResultsFromIntent(intent)
+              ?.getCharSequence(NotificationHelper.KEY_QUICK_REPLY)
+              ?.toString()
+          val replyText = rawReply?.trim().orEmpty()
+          val prefs = PreferencesRepository(appContext).preferencesFlow.first()
+
+          if (replyText.isEmpty()) {
+            // Re-post the notification silently (onlyAlertOnce=true) so Android clears the stuck
+            // RemoteInput loading spinner without sending a blank message or discarding context.
+            NotificationHelper.postIncomingSmsNotification(
+              context = appContext,
+              address = address,
+              senderTitle = senderTitle,
+              messagePreview = previousPreview.ifBlank { "Tap to open conversation or enter a reply." },
+              threadId = threadId,
+              showPreview = prefs.notificationShowPreview,
+              vibrate = false,
+              soundEnabled = false,
+              subscriptionId = incomingSubId,
+              onlyAlertOnce = true,
+            )
+            return
+          }
+
+          val db = PdDatabase.getInstance(appContext)
+          val simManager = SimManager(appContext)
+          val effectiveSubId =
+            if (incomingSubId > 0) incomingSubId else prefs.defaultSubscriptionId
+          val engine =
+            SmsEngine(
+              context = appContext,
+              simManager = simManager,
+              localStatusDao = db.localMessageStatusDao(),
+              replyMetaDao = db.messageReplyMetaDao(),
+            )
+
+          when (
+            val result =
+              engine.sendSms(
+                recipient = address,
+                rawBody = replyText,
+                preferredSubId = effectiveSubId,
+                requestDeliveryReport = prefs.deliveryReportsEnabled,
+              )
+          ) {
+            is SmsSendResult.Dispatched -> {
+              markThreadRead(appContext, address, threadId)
+              (appContext as? PdMessagesApp)?.let { app ->
+                runCatching { app.smsRepository.refreshFromProvider() }
               }
+              NotificationHelper.postQuickReplySuccessNotification(
+                context = appContext,
+                address = address,
+                senderTitle = senderTitle,
+                previousIncomingPreview = previousPreview,
+                threadId = threadId,
+                replyText = replyText,
+                subscriptionId = effectiveSubId,
+              )
+            }
+            is SmsSendResult.Rejected -> {
+              NotificationHelper.postQuickReplyFailureNotification(
+                context = appContext,
+                address = address,
+                senderTitle = senderTitle,
+                previousIncomingPreview = previousPreview,
+                threadId = threadId,
+                reason = result.reason,
+                showPreview = prefs.notificationShowPreview,
+                vibrate = prefs.notificationVibrate,
+                subscriptionId = effectiveSubId,
+              )
             }
           }
         }
-      } catch (error: Throwable) {
-        if (action == NotificationHelper.ACTION_QUICK_REPLY) {
-          val prefs = runCatching { PreferencesRepository(appContext).preferencesFlow.first() }.getOrNull()
-          NotificationHelper.postQuickReplyFailureNotification(
-            context = appContext,
-            address = address,
-            threadId = threadId,
-            reason = error.localizedMessage ?: "The reply could not be sent. Open the conversation and retry.",
-            showPreview = prefs?.notificationShowPreview ?: false,
-            vibrate = prefs?.notificationVibrate ?: true,
-          )
-        }
-      } finally {
-        pending.finish()
+      }
+    } catch (error: Throwable) {
+      if (action == NotificationHelper.ACTION_QUICK_REPLY) {
+        val prefs = runCatching { PreferencesRepository(appContext).preferencesFlow.first() }.getOrNull()
+        NotificationHelper.postQuickReplyFailureNotification(
+          context = appContext,
+          address = address,
+          senderTitle = senderTitle,
+          previousIncomingPreview = previousPreview,
+          threadId = threadId,
+          reason = error.localizedMessage ?: "The reply could not be sent. Open the conversation and retry.",
+          showPreview = prefs?.notificationShowPreview ?: false,
+          vibrate = prefs?.notificationVibrate ?: true,
+          subscriptionId = incomingSubId,
+        )
       }
     }
   }

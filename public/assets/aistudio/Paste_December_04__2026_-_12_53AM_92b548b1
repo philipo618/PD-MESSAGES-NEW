@@ -1,0 +1,999 @@
+MASTER PROMPT — PD MESSAGES COMPLETE REPAIR, DEEP FEATURE ENHANCEMENT, SMART AUTO UPDATE COMPLETION & REAL-DEVICE RELIABILITY
+
+You are acting as a Senior Android Engineer, Kotlin Architect, Android Telephony Specialist, Notification and Background Execution Specialist, Samsung One UI Compatibility Engineer, Android Security Engineer, QA Engineer, and Release Engineering Specialist.
+
+Your task is to perform a comprehensive engineering repair and enhancement of my existing Android application:
+
+Application: PD MESSAGES
+Developer: Philipo Dickson
+Repository: "philipo618/PD-MESSAGES-NEW"
+Branch: "main"
+Application ID: "com.aistudio.pdmessages.pdxsmq"
+Namespace: "com.example"
+
+This is an existing project. You are NOT being asked to create a new SMS application.
+
+Your responsibility is to inspect the actual source code, understand the existing architecture, identify defects, repair incomplete implementations, strengthen already implemented features, and complete the Smart Auto Update system.
+
+The final application must be reliable on real Android devices, not merely look correct in the UI or pass superficial source-code checks.
+
+---
+
+PART 1 — NON-NEGOTIABLE PROJECT PRESERVATION RULES
+
+Before changing anything, inspect the entire project and understand its existing architecture.
+
+Preserve:
+
+1. Existing application identity and package ID.
+2. Existing Kotlin and Jetpack Compose architecture.
+3. Existing Material 3 design and visual identity.
+4. Existing navigation structure and screens.
+5. Existing themes, fonts, message bubbles, wallpapers, avatars and customization.
+6. Existing SMS/MMS functionality.
+7. Existing dual-SIM functionality.
+8. Existing Room database entities, DAOs and migration history.
+9. Existing backup and restore functionality.
+10. Existing scheduled messages, group messages and bulk messaging.
+11. Existing app lock and biometric authentication.
+12. Existing release signing identity and update verification security.
+13. Existing features that already work correctly.
+
+Never replace the existing application with a simplified demonstration application.
+
+Do not introduce Firebase, a cloud database, a backend server, or a different cross-platform framework.
+
+This must remain a native Android application using Kotlin.
+
+Do not unnecessarily change:
+
+- "applicationId"
+- Namespace
+- Release signing certificate
+- Upload keystore
+- Signing alias
+- GitHub signing secrets
+- Database schema
+- Existing user data
+- Existing navigation routes
+
+Do not remove working features to make the project compile.
+
+Before changing a file, inspect its existing implementation and all relevant callers.
+
+When modifying a function, preserve its existing responsibilities unless there is a documented reason to change them.
+
+---
+
+PART 2 — USE THE EXISTING AUDIT REPORT AS THE REPAIR BASELINE
+
+The project has an existing feature audit report.
+
+It identified:
+
+- 12 of the original 22 requirements as implemented.
+- 10 of the original 22 requirements as partially implemented.
+- Automatic Update as partially implemented in the current workspace.
+- Automatic Update as absent from the original v1.0.0 baseline.
+- 12 concrete code repair targets.
+- Additional physical-device verification requirements.
+
+You must use the actual audit findings as a starting point, but independently inspect the current source code before applying any repair.
+
+Do not assume that the audit report is still perfectly synchronized with the current project.
+
+For every requirement, classify it as:
+
+- Working and verified by tests.
+- Implemented but requiring deeper validation.
+- Partially implemented.
+- Broken.
+- Missing.
+- Blocked by Android OS or device-specific restrictions.
+
+Do not mark a feature as fully verified merely because its source code exists.
+
+---
+
+PART 3 — CRITICAL NOTIFICATION SYSTEM REBUILD AND RELIABILITY IMPROVEMENT
+
+This is one of the highest-priority areas.
+
+The notification system must behave like a dependable native Android messaging application.
+
+3.1 Notification shade / notification panel quick reply
+
+Currently, replying directly from the Android notification panel has reliability problems.
+
+Repair the existing inline reply functionality.
+
+Required behaviour:
+
+1. When an SMS arrives, PD MESSAGES posts a notification.
+2. The notification must expose a proper Reply action.
+3. The user can swipe down the notification shade while using another application.
+4. The user can expand the PD MESSAGES notification.
+5. The user can type a reply directly inside the notification.
+6. The user can press Send without opening PD MESSAGES.
+7. The reply must be sent through the actual Android SMS system using the appropriate SIM.
+8. The notification must update after the reply is processed.
+9. The notification must not remain stuck in a loading or RemoteInput spinner state.
+10. The sent reply must appear in the correct conversation inside PD MESSAGES.
+11. The correct conversation must update its message history and status.
+12. The reply action must work when PD MESSAGES is in the background.
+
+Technical requirements:
+
+- Inspect "NotificationHelper.kt".
+- Inspect "NotificationActionReceiver.kt".
+- Inspect "SmsEngine.kt".
+- Inspect "MainActivity.kt".
+- Inspect the SMS repository and message persistence logic.
+- Inspect all notification PendingIntents and their flags.
+- Inspect the RemoteInput implementation.
+- Inspect Android manifest receiver declarations.
+
+Use Android's native "RemoteInput" correctly.
+
+Ensure PendingIntent identity is unique per conversation or notification where necessary. Do not allow replies to one conversation to accidentally target another conversation.
+
+Use immutable and mutable PendingIntent flags correctly for the Android versions supported by this project. RemoteInput requires the appropriate mutable PendingIntent configuration.
+
+Validate:
+
+- Missing SMS permission.
+- App is not the default SMS application.
+- No active SIM.
+- Invalid recipient.
+- Empty reply.
+- Whitespace-only reply.
+- Multiple rapid replies.
+- Duplicate reply attempts.
+- Background process recreation.
+- Notification dismissal.
+- Device restart.
+
+If a reply fails, display an honest error state and preserve enough information for the user to retry.
+
+If a reply is empty or contains only whitespace, do not send it. However, clear or refresh the notification's pending inline-reply state so that the spinner does not remain stuck.
+
+Do not falsely report that a message was sent when the SMS operation was rejected.
+
+3.2 Lock-screen notification behaviour
+
+Improve notification behaviour when the phone is locked.
+
+Required behaviour:
+
+- Incoming SMS notifications must be delivered reliably while the device is locked.
+- Notifications must use an appropriately high-importance notification channel.
+- The user should be able to see the notification on the lock screen according to Android privacy settings.
+- Notification visibility must respect the user's chosen sensitive-content privacy settings.
+- Notification sound and vibration must follow the app's notification settings.
+- The notification should be eligible to appear as a heads-up notification when Android permits it.
+- The application must not silently suppress notifications because its activity is not visible.
+
+I want the familiar experience of a messaging application where a new notification can illuminate the lock screen and make the incoming message noticeable.
+
+However, implement this using supported Android notification behaviour. Do not use an inappropriate full-screen intent simply to force the screen on for an ordinary SMS.
+
+Inspect:
+
+- Notification channel importance.
+- Notification category.
+- Public/private lock-screen visibility.
+- Notification priority on older Android versions.
+- Sound and vibration configuration.
+- Notification grouping.
+- Notification dismissal behaviour.
+- Do Not Disturb interactions.
+- Android notification permission handling.
+
+Where supported by Android and the device manufacturer, configure notifications so that the lock screen can wake or illuminate for incoming messages.
+
+Do not claim that an ordinary application can override every system lock-screen, battery, Do Not Disturb or manufacturer restriction.
+
+3.3 Samsung Edge Lighting compatibility
+
+My primary test device is a Samsung Galaxy S9 Plus.
+
+I want incoming SMS notifications to work with Samsung Edge Lighting, including when the display is off, where the Samsung system supports it.
+
+Important distinction:
+
+The current in-app "EdgeLightingOverlay.kt" renders an overlay inside the active application window. That does not automatically mean it can render over the Android lock screen or while the display is off.
+
+Therefore:
+
+1. Inspect the existing Edge Lighting implementation.
+2. Preserve its current in-app animation and customization.
+3. Ensure incoming SMS notifications use a notification channel and category that Samsung can recognize as message notifications.
+4. Investigate supported Samsung notification and Edge Lighting integration.
+5. Ensure PD MESSAGES notifications are not silently excluded from Samsung Edge Lighting settings.
+6. Provide clear guidance in the app when a Samsung system setting must be enabled manually.
+7. Do not use unsupported overlays or invasive workarounds.
+8. Do not claim that an in-app overlay can illuminate a display that is completely off.
+
+Where the device and One UI version support it, the notification should be able to trigger Samsung's system-level Edge Lighting or equivalent notification effects.
+
+Provide a fallback experience on non-Samsung Android devices.
+
+---
+
+PART 4 — NOTIFICATION TAP MUST OPEN THE EXACT CONVERSATION
+
+Currently, notification navigation may take the user to the conversation list rather than the specific conversation.
+
+Fix this.
+
+Required behaviour:
+
+When a notification arrives from a person, tapping the notification body must open that person's exact chat screen directly.
+
+It must not first open the general conversation list.
+
+The application must:
+
+1. Identify the correct conversation ID or normalized recipient number.
+2. Create a proper deep link or navigation intent.
+3. Open the correct conversation route.
+4. Load the correct message history.
+5. Display the latest incoming message.
+6. Preserve app-lock security.
+7. Handle navigation correctly if the app process was previously terminated.
+8. Handle navigation correctly if the application is already open.
+9. Avoid creating duplicate conversation screens.
+10. Mark the conversation as read only when appropriate.
+
+Also fix contact-originated messaging navigation.
+
+When the user opens the Android Contacts application or Phone application, selects a contact and taps the message icon:
+
+- PD MESSAGES should receive the correct recipient.
+- It should open the actual chat/composer for that contact.
+- It should not merely open the conversation list.
+- The recipient should already be selected.
+- The user should immediately be able to type a message.
+
+Inspect and correctly implement the appropriate Android intent handling, including "ACTION_SENDTO" with the "smsto:" URI where applicable.
+
+Also inspect:
+
+- "HeadlessSmsSendService.kt".
+- "MainActivity.kt".
+- "DefaultSmsHelper.kt".
+- Manifest intent filters.
+- Existing navigation deep links.
+
+Preserve Android's expected default SMS application behaviour.
+
+Do not break existing links or notification actions.
+
+---
+
+PART 5 — MESSAGE TONE, SOUND AND VIBRATION CUSTOMIZATION
+
+The existing application contains message tone functionality, but I want the complete settings experience to be reliable and usable.
+
+Inspect:
+
+- "MessageTonePlayer.kt".
+- "SecondarySettingsScreens.kt".
+- "ConversationScreen.kt".
+- "MainActivity.kt".
+- DataStore preference persistence.
+- Backup and restore integration.
+
+Add or complete a dedicated, clearly organized Message Sounds and Vibration settings section.
+
+The user must be able to configure:
+
+Incoming message sound
+
+- Enable or disable incoming message sound.
+- Select from available built-in sounds.
+- Select a custom audio file.
+- Preview the selected sound.
+- Restore the default sound.
+
+Outgoing message sound
+
+- Enable or disable outgoing message sound.
+- Select from available built-in sounds.
+- Select a custom audio file.
+- Preview the selected sound.
+- Restore the default sound.
+
+Vibration and haptics
+
+- Enable or disable vibration.
+- Enable or disable outgoing haptic feedback.
+- Enable or disable incoming vibration where supported.
+- Respect Android notification-channel and device vibration settings.
+
+Reliability requirements
+
+- Preferences must persist after closing and reopening the app.
+- Custom audio URI permissions must remain valid where possible.
+- Invalid or deleted audio files must fall back gracefully.
+- A disabled sound must never play accidentally.
+- A disabled vibration setting must not trigger unnecessary vibration.
+- Previewing a sound must not send a message.
+- Sound playback must not leak resources.
+- Prevent overlapping playback when a new sound replaces an old one.
+- Do not play the sent sound before the SMS operation has actually been accepted for sending.
+- Keep sound settings consistent with notification channel behaviour.
+
+Preserve existing sound options and add functionality without removing the current customization.
+
+---
+
+PART 6 — REPAIR ALL 12 CONSOLIDATED AUDIT BUGS
+
+Do not ignore the less visible bugs.
+
+Repair every item below.
+
+Bug 1 — Version identity conflict
+
+The audit found:
+
+- Workspace Gradle versionName: "1.1".
+- Workspace versionCode: "2".
+- SettingsScreen hardcoded version: "1.0".
+- UpdateManager fallback: "1.1".
+- Planned release tag: "v1.0.1".
+
+Do not blindly change the version to 1.0.1.
+
+First determine which versionCodes and versionNames have actually been distributed or installed.
+
+Select a consistent release identity that supports upgrades from every previously distributed build.
+
+Ensure:
+
+- Gradle versionName is correct.
+- Gradle versionCode is monotonically increasing.
+- SettingsScreen reads the installed version dynamically.
+- About screen displays the same version.
+- UpdateManager uses the actual installed package version.
+- GitHub release tag matches the release.
+- CI validates the correct versionCode.
+
+Never publish a downgrade.
+
+Bug 2 — SMS draft and reply state cleared too early
+
+Inspect "ConversationScreen.kt", "MainActivity.kt" and "MainViewModel.kt".
+
+Currently, the composer may clear its draft and reply target before the asynchronous SMS operation has been accepted.
+
+Fix this.
+
+Only clear the draft and reply state after a confirmed successful dispatch-start callback.
+
+Do not play the sent sound or haptic before the operation has passed required validation and been accepted for sending.
+
+Handle both success and rejection paths.
+
+If sending fails, preserve the typed message and reply context.
+
+Do not falsely label a rejected message as sent.
+
+Bug 3 — Group SMS draft loss
+
+Inspect "GroupScreens.kt" and "MainActivity.kt".
+
+If SMS permission is missing, requesting permission must not trigger the success callback or clear the group message.
+
+Preserve the draft until sending is actually accepted.
+
+Bug 4 — Duplicate SMS sending cooldown
+
+Inspect "MainViewModel.kt" and "SmsEngine.kt".
+
+Fix the duplicate-send cooldown bypass caused by a fresh operation nonce.
+
+A unique operation identifier must not disable duplicate protection.
+
+Prevent accidental duplicate sends from:
+
+- Rapid button taps.
+- Repeated callbacks.
+- Navigation recreation.
+- Multiple dispatch attempts.
+- Retry logic.
+
+Do not block legitimate messages with identical text sent intentionally after the cooldown.
+
+Bug 5 — Background update notification
+
+Complete the update notification system as described in Part 8.
+
+Bug 6 — Blank notification quick reply
+
+Fix the stuck RemoteInput spinner.
+
+Bug 7 — Bulk recipient list truncation
+
+Inspect "MultipleTextScreen.kt".
+
+Remove the hard limit that only displays the first 30 recipients.
+
+The user must be able to inspect all selected recipients up to the supported maximum of 100.
+
+Use a properly scrollable list.
+
+Preserve recipient-specific status and error information.
+
+Bug 8 — Inbox multi-select and thread context actions
+
+Inspect "ChatsScreen.kt".
+
+Complete multi-select actions:
+
+- Pin.
+- Unpin.
+- Mute.
+- Unmute.
+- Mark Read.
+- Mark Unread.
+- Delete with confirmation.
+- Cancel selection.
+
+Also repair the unreachable per-row context menu.
+
+Provide an accessible overflow/menu action without breaking existing long-press multi-select behaviour.
+
+Ensure actions update the UI and database consistently.
+
+Bug 9 — Hardcoded Settings version
+
+Replace the hardcoded version string with the actual installed package version.
+
+Keep developer attribution as Philipo Dickson.
+
+Bug 10 — SMS provider and local status mismatch
+
+Inspect "SmsStatusReceiver.kt", "DeliveryReportParser.kt" and "ConversationScreen.kt".
+
+Ensure the Android SMS provider status and the local database status are semantically consistent.
+
+Do not represent an unconfirmed delivery as a confirmed failure.
+
+Preserve honest status wording.
+
+Bug 11 — Smart Links improvements
+
+Inspect "SmartLinks.kt".
+
+Remove redundant date-parsing branches without changing correct date interpretation.
+
+Preserve anti-OTP detection and existing link priority.
+
+Improve where appropriate:
+
+- Email address detection and opening.
+- Physical address/map actions.
+- One-tap OTP copying.
+- URL opening.
+- Phone number dialing.
+- Calendar date actions.
+
+Do not misclassify ordinary numbers, OTP codes or dates as phone numbers.
+
+All actions must use safe Android intents and proper validation.
+
+Bug 12 — Update pulse badge positioning
+
+Inspect "ChatsScreen.kt".
+
+The green update pulse indicator must be positioned directly beside the official PD MESSAGES title.
+
+Do not let a weighted title push the indicator to the far right.
+
+Preserve the existing title, logo, search and header layout.
+
+---
+
+PART 7 — REVIEW ALL 22 ORIGINAL REQUIREMENTS, INCLUDING FEATURES ALREADY MARKED IMPLEMENTED
+
+Do not focus only on partially implemented features.
+
+Reinspect and strengthen all 22 requirement areas.
+
+1. Native SMS sending, receiving and default SMS role.
+2. Multi-SIM selection, SIM metadata and safety checks.
+3. Delivery reports and honest status representation.
+4. Attachment tray, including contact and phone-number attachment.
+5. Direct calling and dialer fallback.
+6. Conversation swipe-to-reply and structured reply quotes.
+7. Per-message and multi-message actions.
+8. Inbox categories.
+9. Inbox multi-select and thread context actions.
+10. Group SMS and Group MMS.
+11. Bulk SMS up to 100 recipients with tracking.
+12. Scheduled SMS and persistence.
+13. Custom contact and group avatars.
+14. Themes, fonts, bubble styles and per-chat wallpapers.
+15. Send/receive tones, vibration and haptics.
+16. Incoming SMS Edge Lighting and system notification integration.
+17. Notifications and quick reply.
+18. Smart Links.
+19. Blocked numbers and local spam filtering.
+20. App Lock and biometrics.
+21. Encrypted local backup and restore.
+22. Settings search, app information and navigation consistency.
+
+For each feature:
+
+- Inspect the actual implementation.
+- Find hidden defects.
+- Check permission handling.
+- Check lifecycle handling.
+- Check background behaviour.
+- Check database consistency.
+- Check UI state consistency.
+- Check failure and retry behaviour.
+- Check compatibility with supported Android versions.
+- Add or update tests.
+
+Do not unnecessarily redesign working features.
+
+Do not mark a feature as verified on physical hardware unless it has actually been tested on hardware.
+
+---
+
+PART 8 — COMPLETE THE SMART AUTO UPDATE SYSTEM
+
+This is the highest-priority project feature.
+
+The existing Smart Auto Update system must be preserved.
+
+Do not replace it with a simplified updater.
+
+Inspect and preserve the existing:
+
+- "GitHubReleaseClient.kt"
+- "ApkVerifier.kt"
+- "UpdateManager.kt"
+- "UpdateScreen.kt"
+- "UpdateCheckWorker.kt"
+- Existing FileProvider configuration.
+- Existing download progress UI.
+- Existing release changelog display.
+- Existing Later/snooze functionality.
+- Existing unknown-app installation permission flow.
+- Existing package identity and certificate verification.
+
+The update system must continue using GitHub Releases.
+
+Repository:
+
+"philipo618/PD-MESSAGES-NEW"
+
+8.1 Green pulsing update indicator
+
+I want a small green pulsing indicator positioned directly beside the official PD MESSAGES title.
+
+Behaviour:
+
+1. When no newer release exists, the indicator must not appear.
+2. When a newer valid release is discovered, the indicator must appear.
+3. The indicator must pulse gently in green.
+4. It must remain visible while an applicable update is available.
+5. It must not appear merely because an update check is running.
+6. It must not appear for drafts or invalid releases.
+7. It must not appear for a version that is not newer than the installed version.
+8. It must not appear if the release fails security validation.
+9. Tapping the indicator must navigate directly to the existing Update screen.
+10. The Update screen must show the available version and existing release details.
+
+Preserve the current application header design.
+
+Position the indicator next to the PD MESSAGES title, not next to the far-right search icon.
+
+Use the existing "HeaderUpdatePulseBadge" if appropriate.
+
+8.2 Automatic update discovery
+
+The application must discover new releases without requiring the user to open the Update screen manually.
+
+Implement reliable update checks using appropriate lifecycle and background mechanisms.
+
+Consider:
+
+- App startup.
+- Periodic WorkManager checks.
+- Network availability.
+- Retry with backoff.
+- Avoiding unnecessary API requests.
+- Avoiding duplicate simultaneous checks.
+- Persisting discovered update metadata.
+
+Do not depend only on an in-memory StateFlow.
+
+When a newer release is discovered in the background, persist the available update state so that the green indicator can appear when the app is opened again.
+
+8.3 Background system notification
+
+Add a system notification when a new valid update is discovered in the background.
+
+Requirements:
+
+- Notify only once per newly discovered release tag.
+- Do not repeatedly notify for the same release.
+- Respect Android notification permission.
+- Use an appropriate notification channel.
+- Show the new version number.
+- Provide an action to open the Update screen.
+- Tapping the notification must navigate to the update details screen.
+- Do not automatically install an APK without user consent.
+- Respect the user's Later/snooze preference.
+- Do not repeatedly notify after the user dismisses or postpones the same release.
+
+Use the existing NotificationHelper architecture where practical.
+
+8.4 Preserve update security
+
+The updater must verify:
+
+1. HTTPS download.
+2. Valid APK structure.
+3. Complete download.
+4. Expected package ID.
+5. Newer versionCode.
+6. Correct signing certificate.
+7. SHA-256 checksum.
+
+Do not silently bypass SHA-256 verification if the release has no checksum.
+
+Make the release policy explicit.
+
+If a valid checksum cannot be obtained, fail safely and display a clear error.
+
+The signing certificate must continue to match the existing release identity:
+
+SHA-256:
+
+"46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c"
+
+SHA-1:
+
+"0603dfaa7e79a554069298ea9b12acc072a20e45"
+
+Do not generate a new signing identity.
+
+8.5 Installation experience
+
+When the user taps Install:
+
+- Validate the downloaded APK.
+- Check package installer availability.
+- Check whether the app is allowed to request package installation.
+- If permission is missing, direct the user to the correct Android settings page.
+- Return safely to the update flow.
+- Open the Android package installer.
+- Allow the user to approve installation.
+- Handle installation cancellation.
+- Handle installation failure.
+- Refresh installed version information after successful installation.
+
+Do not claim that a normal Android application can silently install updates without the required system privileges.
+
+8.6 Old v1.0.0 compatibility
+
+The original v1.0.0 baseline has no update engine.
+
+Therefore, devices still running that baseline require one manual installation of a version that contains the updater.
+
+Do not claim that v1.0.0 can remotely gain updater functionality.
+
+After the updater has been installed, future published releases should be discoverable through the in-app update system.
+
+8.7 GitHub release publishing
+
+Inspect the current GitHub Actions workflow.
+
+The existing workflow may upload APKs as Actions artifacts without publishing an actual GitHub Release.
+
+Ensure the release process is documented or automated so that GitHub Releases contain:
+
+- Signed release APK.
+- Corresponding ".sha256" file.
+- Correct version tag.
+- Release title.
+- Release notes.
+
+Do not make the application updater depend on an Actions artifact URL when it is designed to read GitHub Releases.
+
+---
+
+PART 9 — REAL DEVICE COMPATIBILITY AND TESTING
+
+The goal is not just to make the code compile.
+
+The goal is to make the application work correctly on actual Android devices.
+
+My primary test device is:
+
+Samsung Galaxy S9 Plus, Android 10.
+
+Test and review compatibility with this environment while preserving support for other Android versions already targeted by the project.
+
+Pay special attention to:
+
+- SMS permissions.
+- Default SMS role.
+- Notification permission and channel settings.
+- Background execution.
+- RemoteInput.
+- PendingIntent flags.
+- Lock-screen notifications.
+- Samsung Edge Lighting.
+- Battery optimization.
+- Dual-SIM behaviour where applicable.
+- Package installer behaviour.
+- WorkManager execution.
+- App process recreation.
+
+Create a physical-device test checklist.
+
+Where you cannot access a real device, clearly label the relevant test as NOT VERIFIED.
+
+Do not fabricate test results.
+
+Required manual device tests
+
+1. Receive an SMS while PD MESSAGES is open.
+2. Receive an SMS while another application is open.
+3. Receive an SMS while the phone is locked.
+4. Test notification visibility on the lock screen.
+5. Test Samsung Edge Lighting with display off, where supported.
+6. Swipe down the notification panel.
+7. Reply directly using RemoteInput.
+8. Confirm the reply is actually sent.
+9. Confirm the reply appears in the correct conversation.
+10. Tap the notification and confirm it opens the exact chat.
+11. Open Phone or Contacts and tap the message icon.
+12. Confirm PD MESSAGES opens the correct recipient's chat composer.
+13. Disable incoming sound and confirm it does not play.
+14. Change incoming sound and confirm the new sound plays.
+15. Disable outgoing sound and confirm it does not play.
+16. Change outgoing sound and confirm the new sound plays.
+17. Test vibration settings.
+18. Test missing permissions.
+19. Test duplicate-send protection.
+20. Test group SMS failure and retry.
+21. Test all 100 bulk recipients in the list.
+22. Test update discovery after publishing a new GitHub Release.
+23. Test the green update pulse indicator.
+24. Tap the update notification and update badge.
+25. Download, verify and install a signed update.
+26. Confirm user data remains intact after upgrading.
+
+---
+
+PART 10 — TESTING AND REGRESSION PREVENTION
+
+Add or improve unit tests and Robolectric tests for the repaired functionality.
+
+At minimum, cover:
+
+- SMS dispatch acceptance and rejection.
+- Draft preservation.
+- Duplicate-send protection.
+- Group SMS permission failure.
+- RemoteInput empty reply.
+- RemoteInput successful reply.
+- Correct notification conversation routing.
+- Correct contact messaging intent.
+- Tone preference persistence.
+- Tone disabled behaviour.
+- Version comparison.
+- Update discovery.
+- Update notification deduplication.
+- SHA-256 validation.
+- Signing certificate validation.
+- Downgrade prevention.
+- Bulk recipient list completeness.
+- Multi-select actions.
+- Smart Link parsing.
+- Database migration safety.
+
+Run the existing test suite as well.
+
+Do not delete tests simply because they fail.
+
+Fix the underlying issue or explain why a test is invalid.
+
+---
+
+PART 11 — BUILD, RELEASE AND DATA SAFETY
+
+Before finalizing:
+
+1. Run the complete unit/Robolectric test suite.
+2. Run Android lint.
+3. Build the debug APK.
+4. Build the signed release APK.
+5. Verify the APK package ID.
+6. Verify the release certificate SHA-256.
+7. Verify the release certificate SHA-1.
+8. Verify versionCode and versionName.
+9. Verify that the updater can identify the release.
+10. Verify database migration compatibility.
+11. Verify that no existing feature has been removed.
+12. Verify that the release APK can update the existing installed application.
+
+Preserve the existing application ID and signing identity.
+
+Do not perform destructive database migrations.
+
+Do not wipe user data.
+
+Do not replace existing Room migrations with destructive fallback.
+
+Do not modify GitHub Secrets or signing configuration unnecessarily.
+
+If the version conflict cannot be resolved safely without knowing which APK versions have already been distributed, stop and report the exact information needed rather than guessing.
+
+---
+
+PART 12 — EXECUTION STRATEGY
+
+Follow this order.
+
+Phase 1: Project inspection
+
+- Inspect the complete source.
+- Identify actual current code.
+- Compare it against the audit.
+- Identify dependencies and affected files.
+- Create a repair plan.
+
+Phase 2: Critical messaging reliability
+
+- Repair SMS dispatch.
+- Repair draft preservation.
+- Repair duplicate-send protection.
+- Repair group SMS permission handling.
+- Repair delivery status consistency.
+
+Phase 3: Notifications and navigation
+
+- Repair RemoteInput quick reply.
+- Repair lock-screen notification behaviour.
+- Improve Samsung Edge Lighting compatibility.
+- Fix notification-to-chat navigation.
+- Fix Phone/Contacts-to-chat navigation.
+
+Phase 4: Sounds and customization
+
+- Complete sound controls.
+- Complete vibration controls.
+- Preserve existing custom sound functionality.
+- Test preference persistence.
+
+Phase 5: Remaining original features
+
+- Repair all remaining audit bugs.
+- Deeply validate all 22 original requirement areas.
+- Preserve existing working implementations.
+
+Phase 6: Smart Auto Update completion
+
+- Resolve version identity.
+- Complete persistent update discovery.
+- Add the green pulsing update indicator.
+- Add background update notifications.
+- Preserve APK verification.
+- Complete the GitHub Release flow.
+
+Phase 7: Testing and release
+
+- Run all tests.
+- Run lint.
+- Build debug and release APKs.
+- Verify package ID and signing certificate.
+- Prepare a physical-device QA checklist.
+- Report all remaining limitations.
+
+---
+
+PART 13 — REQUIRED FINAL REPORT
+
+When all work is complete, provide a detailed report containing:
+
+A. Summary
+
+- What was repaired.
+- What was enhanced.
+- What was newly added.
+- What was preserved.
+
+B. Feature status table
+
+For every one of the 22 original requirements and Requirement 23, provide:
+
+- Previous status.
+- Changes made.
+- Files modified.
+- Tests performed.
+- Current status.
+- Whether physical-device verification is still required.
+
+C. Notification verification
+
+Explain exactly how:
+
+- Notification panel quick reply works.
+- Lock-screen notifications behave.
+- Samsung Edge Lighting integration works.
+- Notification tap opens the exact chat.
+- Contact and Phone message actions open the correct chat.
+
+D. Sound settings
+
+Explain the new incoming/outgoing sound controls, custom audio selection, preview, disable options and vibration settings.
+
+E. Smart Auto Update
+
+Explain:
+
+- Update discovery.
+- Green pulse indicator.
+- Background update notification.
+- Update details navigation.
+- APK download.
+- SHA-256 verification.
+- Certificate verification.
+- Installation flow.
+- Version compatibility.
+- GitHub Release requirements.
+
+F. Build and test results
+
+Provide actual test and build results.
+
+Never invent a successful build or test.
+
+G. Physical-device test checklist
+
+Separate tests that passed on real hardware from tests that still require my Samsung Galaxy S9 Plus.
+
+H. Files changed
+
+List the important modified and newly created files with a brief explanation.
+
+I. Remaining issues
+
+List anything that remains incomplete, unsupported by Android, or requires manual device settings.
+
+---
+
+FINAL INSTRUCTIONS
+
+This is a deep engineering repair, not a cosmetic update.
+
+Do not merely add buttons or settings that do nothing.
+
+Do not implement fake functionality.
+
+Do not simulate successful SMS delivery.
+
+Do not mark a notification as sent before the real SMS operation is accepted.
+
+Do not claim Samsung Edge Lighting works while the display is off unless it has been verified on the actual device.
+
+Do not claim automatic updates work if the APK is not published as a valid GitHub Release.
+
+Do not remove any existing working functionality.
+
+Do not stop after producing an audit report. After inspection, implement the repairs in the actual project.
+
+If the work is too large for one execution, divide it into the phases above and continue until all feasible source-code repairs, tests and builds are complete.
+
+If you encounter an architectural conflict, inspect the actual implementation and choose the safest compatible solution. Explain the reason.
+
+The final objective is a stable, secure, fully functional PD MESSAGES application whose messaging, notifications, customization and Smart Auto Update features work reliably in real-world Android usage.

@@ -240,6 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       contactsRepo.startObserving()
       viewModelScope.launch { contactsRepo.refreshContacts() }
     }
+    updateManager.refreshInstalledVersion()
   }
 
   fun clearNotice() {
@@ -356,34 +357,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     recipient: String,
     body: String,
     replyTarget: ReplyTarget? = null,
-    onSent: () -> Unit = {},
+    onSent: (accepted: Boolean) -> Unit = {},
   ) {
     val nonce = "msg_${System.currentTimeMillis()}_${recipient.hashCode()}_${body.hashCode()}"
     viewModelScope.launch {
-      val prefs = preferences.value
-      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
-      when (
-        val result =
-          smsEngine.sendSms(
-            recipient = recipient,
-            rawBody = body,
-            preferredSubId = subId,
-            requestDeliveryReport = prefs.deliveryReportsEnabled,
-            replyTarget = replyTarget,
-            usePdReplyMetadata = false,
-            includePlainTextFallback = true,
-            operationNonce = nonce,
-          )
-      ) {
-        is SmsSendResult.Dispatched -> {
-          onSent()
-          launch { smsRepo.refreshFromProvider() }
-        }
-        is SmsSendResult.Rejected -> {
-          if (!result.isDuplicateIgnored) {
-            _uiNotice.value = result.reason
+      var dispatched = false
+      try {
+        val prefs = preferences.value
+        val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+        when (
+          val result =
+            smsEngine.sendSms(
+              recipient = recipient,
+              rawBody = body,
+              preferredSubId = subId,
+              requestDeliveryReport = prefs.deliveryReportsEnabled,
+              replyTarget = replyTarget,
+              usePdReplyMetadata = false,
+              includePlainTextFallback = true,
+              operationNonce = nonce,
+            )
+        ) {
+          is SmsSendResult.Dispatched -> {
+            dispatched = true
+            launch { smsRepo.refreshFromProvider() }
+          }
+          is SmsSendResult.Rejected -> {
+            if (!result.isDuplicateIgnored) {
+              _uiNotice.value = result.reason
+            }
           }
         }
+      } catch (error: Throwable) {
+        _uiNotice.value = error.localizedMessage ?: "Failed to dispatch SMS."
+      } finally {
+        onSent(dispatched)
       }
     }
   }
@@ -452,6 +460,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun toggleMute(address: String, threadId: Long) {
     viewModelScope.launch { smsRepo.toggleMute(address, threadId) }
+  }
+
+  fun setPinForConversations(targets: List<ConversationSummary>, pinned: Boolean) {
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      targets.forEach { convo ->
+        if (!convo.groupId.isNullOrBlank()) {
+          groupAndBulkRepo.setGroupPin(convo.groupId, pinned)
+        } else {
+          smsRepo.setPin(convo.address, convo.threadId, pinned)
+        }
+      }
+      _uiNotice.value =
+        if (pinned) "Pinned ${targets.size} conversation(s)."
+        else "Unpinned ${targets.size} conversation(s)."
+    }
+  }
+
+  fun setMuteForConversations(targets: List<ConversationSummary>, muted: Boolean) {
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      targets.forEach { convo ->
+        if (!convo.groupId.isNullOrBlank()) {
+          groupAndBulkRepo.setGroupMute(convo.groupId, muted)
+        } else {
+          smsRepo.setMute(convo.address, convo.threadId, muted)
+        }
+      }
+      _uiNotice.value =
+        if (muted) "Muted ${targets.size} conversation(s)."
+        else "Unmuted ${targets.size} conversation(s)."
+    }
+  }
+
+  fun markConversationsReadUnread(targets: List<ConversationSummary>, read: Boolean) {
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      targets.forEach { convo ->
+        if (!convo.groupId.isNullOrBlank()) {
+          if (read) groupAndBulkRepo.markGroupRead(convo.groupId)
+        } else {
+          smsRepo.markConversationRead(convo.address, convo.threadId, read)
+          if (read) NotificationHelper.cancelConversationNotification(app, convo.address)
+        }
+      }
+    }
   }
 
   fun blockNumber(number: String, label: String = "") {
@@ -858,15 +912,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val prefs = preferences.value
       val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
       val result =
-        groupAndBulkRepo.sendGroupSmsMessage(
-          groupId = groupId,
-          body = body,
-          preferredSubId = subId,
-          requestDeliveryReport = prefs.deliveryReportsEnabled,
-          onBatchProgressOrComplete = { smsRepo.refreshFromProvider() },
-        )
-      if (result is GroupSendResult.Error) {
-        _uiNotice.value = result.reason
+        try {
+          groupAndBulkRepo.sendGroupSmsMessage(
+            groupId = groupId,
+            body = body,
+            preferredSubId = subId,
+            requestDeliveryReport = prefs.deliveryReportsEnabled,
+            onBatchProgressOrComplete = { smsRepo.refreshFromProvider() },
+          )
+        } catch (error: Throwable) {
+          GroupSendResult.Error(error.localizedMessage ?: "Failed to send group SMS.")
+        }
+      when (result) {
+        is GroupSendResult.Error -> _uiNotice.value = result.reason
+        is GroupSendResult.CarrierMmsBlocked -> _uiNotice.value = result.reason
+        is GroupSendResult.Started -> {}
       }
       onResult(result)
     }
@@ -1026,10 +1086,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateSentMessageSound(enabled) }
   }
 
+  fun updateOutgoingHapticEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateOutgoingHapticEnabled(enabled) }
+  }
+
   fun updateInChatIncomingSound(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.updateInChatIncomingSound(enabled) }
   }
- 
+
   fun updateMessageToneStyle(style: String) {
     viewModelScope.launch { prefsRepo.updateMessageToneStyle(style) }
   }
@@ -1038,8 +1102,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateSentTone(toneId, customUri) }
   }
 
+  fun restoreDefaultSentTone() {
+    viewModelScope.launch {
+      prefsRepo.restoreDefaultSentTone()
+      _uiNotice.value = "Restored default sent message tone."
+    }
+  }
+
   fun updateReceivedTone(toneId: String, customUri: String? = null) {
     viewModelScope.launch { prefsRepo.updateReceivedTone(toneId, customUri) }
+  }
+
+  fun restoreDefaultReceivedTone() {
+    viewModelScope.launch {
+      prefsRepo.restoreDefaultReceivedTone()
+      _uiNotice.value = "Restored default received message tone."
+    }
   }
 
   fun updateEdgeLightingEnabled(enabled: Boolean) {
@@ -1055,6 +1133,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     updateManager.checkForUpdates(manual = manual)
   }
 
+  fun clearAppUpdateNotification() {
+    NotificationHelper.cancelAppUpdateNotification(app)
+  }
+
   fun startUpdateDownload() {
     updateManager.startDownloadAndVerify()
   }
@@ -1065,6 +1147,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun postponeUpdate() {
     updateManager.postponeUpdate()
+    NotificationHelper.cancelAppUpdateNotification(app)
   }
 
   fun installReadyApk(activityContext: Context, apkFile: File) {

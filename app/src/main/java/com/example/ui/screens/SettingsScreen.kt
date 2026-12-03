@@ -51,6 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +79,7 @@ fun SettingsScreen(
   activeSims: List<SimCardInfo>,
   appLockEnabled: Boolean,
   activeThemeName: String,
+  appVersionName: String? = null,
   hasUpdateAvailable: Boolean = false,
   latestUpdateVersion: String? = null,
   onOpenAppLockSetup: () -> Unit,
@@ -91,6 +95,23 @@ fun SettingsScreen(
   onOpenHelp: () -> Unit,
 ) {
   val theme = LocalPdTheme.current
+  val context = LocalContext.current
+  val resolvedVersion =
+    remember(appVersionName, context) {
+      appVersionName?.takeIf { it.isNotBlank() }
+        ?: runCatching {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+              context.packageName,
+              PackageManager.PackageInfoFlags.of(0L),
+            )
+          } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+          }.versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        ?: com.example.BuildConfig.VERSION_NAME
+    }
   var isSearching by remember { mutableStateOf(false) }
   var query by remember { mutableStateOf("") }
 
@@ -175,7 +196,7 @@ fun SettingsScreen(
       ),
       SettingsEntry(
         title = "About PD MESSAGES",
-        subtitle = "Version 1.0 • Developer: Philipo Dickson",
+        subtitle = "Version $resolvedVersion • Developer: Philipo Dickson",
         icon = Icons.Default.Info,
         iconBg = Color(0xFF4F46E5),
         tag = "settings_about",

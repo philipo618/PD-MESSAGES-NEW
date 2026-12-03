@@ -25,7 +25,8 @@ class HeadlessSmsSendService : Service() {
       return START_NOT_STICKY
     }
 
-    val recipient = intent.data?.schemeSpecificPart?.substringBefore("?")?.trim().orEmpty()
+    val rawRecipient = intent.data?.schemeSpecificPart?.substringBefore("?")?.trim().orEmpty()
+    val recipient = runCatching { android.net.Uri.decode(rawRecipient) }.getOrDefault(rawRecipient).trim()
     val body = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
 
     if (recipient.isNotBlank() && body.isNotBlank()) {

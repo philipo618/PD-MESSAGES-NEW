@@ -612,7 +612,7 @@ fun GroupConversationScreen(
   onOpenGroupInfo: () -> Unit,
   onSelectSim: (Int) -> Unit,
   onSwitchDeliveryMode: (GroupDeliveryMode) -> Unit,
-  onSendGroupSms: (body: String, onDone: () -> Unit) -> Unit,
+  onSendGroupSms: (body: String, onDone: (accepted: Boolean) -> Unit) -> Unit,
   onLaunchGroupMms: (body: String, attachmentUri: Uri?, mimeType: String?, recipientNumbers: List<String>) -> Unit,
   onRetryFailed: (messageId: String) -> Unit,
   onCancelQueued: (messageId: String) -> Unit,
@@ -1061,9 +1061,11 @@ fun GroupConversationScreen(
             showConfirmSendDialog = false
             val bodyToSend = draftText.trim()
             if (mode == GroupDeliveryMode.GROUP_SMS) {
-              onSendGroupSms(bodyToSend) {
-                draftText = ""
+              onSendGroupSms(bodyToSend) { accepted ->
                 isSubmitting = false
+                if (accepted) {
+                  draftText = ""
+                }
               }
             } else {
               val uri = pendingAttachmentUri

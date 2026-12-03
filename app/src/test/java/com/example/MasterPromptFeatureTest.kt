@@ -392,7 +392,7 @@ class MasterPromptFeatureTest {
           onBack = {},
           onSendMessage = { _, _, onSent ->
             sendCalls++
-            onSent()
+            onSent(true)
           },
           onSelectSim = {},
           onDeleteMessage = {},

@@ -2,7 +2,7 @@ package com.example
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,18 +34,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.audio.MessageTonePlayer
 import com.example.data.local.GroupSendResult
 import com.example.data.local.WallpaperRepository
 import com.example.domain.AvatarTarget
-import com.example.domain.Categorizer
 import com.example.domain.ContactAvatarResolver
 import com.example.telephony.ActiveChatTracker
 import com.example.telephony.DefaultSmsHelper
 import com.example.telephony.MmsHelper
 import com.example.telephony.NotificationHelper
+import com.example.telephony.PdDeepLinkParser
+import com.example.telephony.PdLaunchTarget
 import com.example.ui.components.ContactAvatarCustomizerSheet
 import com.example.ui.components.EdgeLightingOverlay
 import com.example.ui.navigation.PdRoute
@@ -78,7 +80,7 @@ import com.example.ui.viewmodel.MainViewModel
 
 class MainActivity : FragmentActivity() {
 
-  private var pendingDeepLinkAddress by mutableStateOf<Pair<String, Long>?>(null)
+  private var pendingLaunchTarget by mutableStateOf<PdLaunchTarget?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -89,8 +91,8 @@ class MainActivity : FragmentActivity() {
       val vm: MainViewModel = viewModel()
       PdMessagesRoot(
         vm = vm,
-        pendingDeepLink = pendingDeepLinkAddress,
-        onConsumeDeepLink = { pendingDeepLinkAddress = null },
+        pendingLaunchTarget = pendingLaunchTarget,
+        onConsumeLaunchTarget = { pendingLaunchTarget = null },
       )
     }
   }
@@ -102,29 +104,16 @@ class MainActivity : FragmentActivity() {
   }
 
   private fun extractDeepLink(intent: Intent?) {
-    if (intent == null) return
-    val extraAddr = intent.getStringExtra(NotificationHelper.EXTRA_ADDRESS)
-    val extraThread = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, -1L)
-    if (!extraAddr.isNullOrBlank()) {
-      pendingDeepLinkAddress = extraAddr to extraThread
-      return
-    }
-    val data: Uri? = intent.data
-    val scheme = data?.scheme?.lowercase()
-    if (scheme in setOf("sms", "smsto", "mms", "mmsto")) {
-      val recipient = data?.schemeSpecificPart?.substringBefore("?")?.trim().orEmpty()
-      if (recipient.isNotBlank()) {
-        pendingDeepLinkAddress = recipient to -1L
-      }
-    }
+    val parsed = PdDeepLinkParser.parseIntent(intent) ?: return
+    pendingLaunchTarget = parsed
   }
 }
 
 @Composable
 private fun PdMessagesRoot(
   vm: MainViewModel,
-  pendingDeepLink: Pair<String, Long>?,
-  onConsumeDeepLink: () -> Unit,
+  pendingLaunchTarget: PdLaunchTarget?,
+  onConsumeLaunchTarget: () -> Unit,
 ) {
   val preferences by vm.preferences.collectAsStateWithLifecycle()
   val conversations by vm.conversations.collectAsStateWithLifecycle()
@@ -168,15 +157,25 @@ private fun PdMessagesRoot(
   val context = androidx.compose.ui.platform.LocalContext.current
   val latestPrefs by rememberUpdatedState(preferences)
 
-  // Refresh permissions, SIMs, and SMS state whenever Activity resumes
+  // Refresh permissions, SIMs, SMS state & foreground tracker on resume/pause
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        vm.refreshEnvironmentState()
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          ActiveChatTracker.setAppForeground(true)
+          vm.refreshEnvironmentState()
+        }
+        Lifecycle.Event.ON_PAUSE -> {
+          ActiveChatTracker.setAppForeground(false)
+        }
+        else -> {}
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    onDispose {
+      ActiveChatTracker.setAppForeground(false)
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
   }
 
   LaunchedEffect(Unit) {
@@ -205,17 +204,56 @@ private fun PdMessagesRoot(
     vm.clearNotice()
   }
 
-  // Deep link handler once unlocked and past splash
-  LaunchedEffect(pendingDeepLink, isAppUnlocked, preferences.appLockEnabled) {
-    val target = pendingDeepLink ?: return@LaunchedEffect
-    val locked = preferences.appLockEnabled && !isAppUnlocked
-    if (!locked) {
-      val currentDest = navController.currentDestination?.route.orEmpty()
-      if (!currentDest.contains("Splash")) {
-        navController.navigate(PdRoute.Conversation(address = target.first, threadId = target.second))
-        onConsumeDeepLink()
+  val navBackStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoutePattern = navBackStackEntry?.destination?.route.orEmpty()
+
+  // Deep link handler once unlocked and past splash (handles cold start + warm intents)
+  LaunchedEffect(
+    pendingLaunchTarget,
+    isAppUnlocked,
+    preferences.appLockEnabled,
+    preferences.appLockPinHash,
+    currentRoutePattern,
+  ) {
+    val target = pendingLaunchTarget ?: return@LaunchedEffect
+    val locked =
+      preferences.appLockEnabled &&
+        preferences.appLockPinHash.isNotBlank() &&
+        !isAppUnlocked
+    if (locked) return@LaunchedEffect
+    if (
+      currentRoutePattern.isBlank() ||
+        currentRoutePattern.contains("Splash") ||
+        currentRoutePattern.contains("AppLockGate")
+    ) {
+      return@LaunchedEffect
+    }
+    when (target) {
+      is PdLaunchTarget.OpenConversation -> {
+        NotificationHelper.cancelConversationNotification(context, target.address)
+        navController.navigate(
+          PdRoute.Conversation(
+            address = target.address,
+            threadId = target.threadId,
+            initialDraft = target.initialDraft,
+          )
+        ) {
+          popUpTo<PdRoute.MainTabs> { inclusive = false }
+        }
+      }
+      is PdLaunchTarget.OpenNewMessage -> {
+        navController.navigate(PdRoute.NewMessage(initialDraft = target.initialDraft)) {
+          popUpTo<PdRoute.MainTabs> { inclusive = false }
+        }
+      }
+      PdLaunchTarget.OpenApplicationUpdate -> {
+        vm.clearAppUpdateNotification()
+        navController.navigate(PdRoute.ApplicationUpdate) {
+          popUpTo<PdRoute.MainTabs> { inclusive = false }
+        }
       }
     }
+    onConsumeLaunchTarget()
   }
 
   val smsPermissionLauncher =
@@ -340,7 +378,7 @@ private fun PdMessagesRoot(
                     }
                   },
                   onCustomizeAvatar = { target -> activeAvatarTarget = target },
-                  onNewMessage = { navController.navigate(PdRoute.NewMessage) },
+                  onNewMessage = { navController.navigate(PdRoute.NewMessage()) },
                   onTogglePin = { convo ->
                     if (!convo.groupId.isNullOrBlank()) vm.toggleGroupPin(convo.groupId)
                     else vm.togglePin(convo.address, convo.threadId)
@@ -362,6 +400,9 @@ private fun PdMessagesRoot(
                     else vm.deleteConversation(convo.address, convo.threadId)
                   },
                   onDeleteConversations = vm::deleteConversations,
+                  onPinConversations = vm::setPinForConversations,
+                  onMuteConversations = vm::setMuteForConversations,
+                  onMarkConversationsReadUnread = vm::markConversationsReadUnread,
                   onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
                   onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
                   onOpenSettings = { onSwitchTab(3) },
@@ -378,6 +419,7 @@ private fun PdMessagesRoot(
                   },
                   showUpdateBadge = updateState.showPulseIndicator,
                   onOpenUpdate = {
+                    vm.clearAppUpdateNotification()
                     vm.checkForUpdates(manual = false)
                     navController.navigate(PdRoute.ApplicationUpdate)
                   },
@@ -399,7 +441,7 @@ private fun PdMessagesRoot(
                     )
                   },
                   onCustomizeAvatar = { target -> activeAvatarTarget = target },
-                  onManualNumber = { navController.navigate(PdRoute.NewMessage) },
+                  onManualNumber = { navController.navigate(PdRoute.NewMessage()) },
                   onCreateGroupFromContacts = { candidates ->
                     vm.setPreselectedGroupCandidates(candidates)
                     navController.navigate(PdRoute.CreateGroup)
@@ -427,11 +469,26 @@ private fun PdMessagesRoot(
                 )
               },
               settingsContent = {
+                val installedVersionName =
+                  remember(context) {
+                    runCatching {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        context.packageManager.getPackageInfo(
+                          context.packageName,
+                          PackageManager.PackageInfoFlags.of(0L),
+                        )
+                      } else {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getPackageInfo(context.packageName, 0)
+                      }.versionName
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+                  }
                 SettingsScreen(
                   isDefaultSmsApp = isDefaultSmsApp,
                   activeSims = activeSims,
                   appLockEnabled = preferences.appLockEnabled,
                   activeThemeName = activeTheme.name,
+                  appVersionName = installedVersionName,
                   hasUpdateAvailable = updateState.availableRelease != null,
                   latestUpdateVersion = updateState.availableRelease?.versionDisplay,
                   onOpenAppLockSetup = { navController.navigate(PdRoute.AppLockSetup) },
@@ -443,6 +500,7 @@ private fun PdMessagesRoot(
                   onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
                   onOpenScheduledSms = { navController.navigate(PdRoute.ScheduledSms) },
                   onOpenUpdates = {
+                    vm.clearAppUpdateNotification()
                     vm.checkForUpdates(manual = true)
                     navController.navigate(PdRoute.ApplicationUpdate)
                   },
@@ -453,12 +511,14 @@ private fun PdMessagesRoot(
             )
           }
 
-          composable<PdRoute.NewMessage> {
+          composable<PdRoute.NewMessage> { entry ->
+            val args = entry.toRoute<PdRoute.NewMessage>()
             NewMessageScreen(
               contacts = contacts,
               activeSims = activeSims,
               defaultSubId = preferences.defaultSubscriptionId,
               hasContactsPermission = hasContactsPermission,
+              initialDraft = args.initialDraft,
               customAvatarsByIdentity = customAvatarsByIdentity,
               customAvatarsByPhone = customAvatarsByPhone,
               onBack = { navController.popBackStack() },
@@ -467,8 +527,14 @@ private fun PdMessagesRoot(
               },
               onStartConversation = { address, chosenSubId ->
                 if (chosenSubId > 0) vm.setSelectedSimOverride(chosenSubId)
-                navController.navigate(PdRoute.Conversation(address = address, threadId = -1L)) {
-                  popUpTo(PdRoute.NewMessage) { inclusive = true }
+                navController.navigate(
+                  PdRoute.Conversation(
+                    address = address,
+                    threadId = -1L,
+                    initialDraft = args.initialDraft,
+                  )
+                ) {
+                  popUpTo<PdRoute.NewMessage> { inclusive = true }
                 }
               },
               onCreateGroup = {
@@ -549,10 +615,10 @@ private fun PdMessagesRoot(
                 if (!hasSmsPermissions) {
                   requestSmsPermissions()
                   vm.showNotice("Please grant SMS permission to send group SMS.")
-                  onDone()
+                  onDone(false)
                 } else {
-                  vm.sendGroupSms(args.groupId, body) {
-                    onDone()
+                  vm.sendGroupSms(args.groupId, body) { result ->
+                    onDone(result is GroupSendResult.Started)
                   }
                 }
               },
@@ -709,6 +775,7 @@ private fun PdMessagesRoot(
 
             ConversationScreen(
               address = args.address,
+              initialDraft = args.initialDraft,
               contactName = contactName,
               contactPhotoUri = contactPhoto,
               isSavedContact = isSaved,
@@ -732,6 +799,7 @@ private fun PdMessagesRoot(
                 if (!hasSmsPermissions) {
                   requestSmsPermissions()
                   vm.showNotice("Please grant SMS permission to send messages.")
+                  onSent(false)
                 } else {
                   vm.sendMessage(args.address, body, replyTarget, onSent)
                 }
@@ -841,10 +909,13 @@ private fun PdMessagesRoot(
               onTogglePreview = vm::updateNotificationPreview,
               onToggleVibrate = vm::updateNotificationVibrate,
               onToggleSentSound = vm::updateSentMessageSound,
+              onToggleOutgoingHaptic = vm::updateOutgoingHapticEnabled,
               onToggleInChatIncomingSound = vm::updateInChatIncomingSound,
               onSelectMessageToneStyle = vm::updateMessageToneStyle,
               onSelectSentTone = vm::updateSentTone,
               onSelectReceivedTone = vm::updateReceivedTone,
+              onRestoreDefaultSentTone = vm::restoreDefaultSentTone,
+              onRestoreDefaultReceivedTone = vm::restoreDefaultReceivedTone,
               onToggleEdgeLighting = vm::updateEdgeLightingEnabled,
               onSelectEdgeLightingStyle = vm::updateEdgeLightingStyle,
               onPreviewEdgeLighting = {

@@ -470,10 +470,22 @@ class GroupAndBulkRepository(
       groupDao.upsert(existing.copy(isPinned = !existing.isPinned))
     }
 
+  suspend fun setGroupPin(groupId: String, pinned: Boolean) =
+    withContext(ioDispatcher) {
+      val existing = groupDao.getById(groupId) ?: return@withContext
+      groupDao.upsert(existing.copy(isPinned = pinned))
+    }
+
   suspend fun toggleGroupMute(groupId: String) =
     withContext(ioDispatcher) {
       val existing = groupDao.getById(groupId) ?: return@withContext
       groupDao.upsert(existing.copy(isMuted = !existing.isMuted))
+    }
+
+  suspend fun setGroupMute(groupId: String, muted: Boolean) =
+    withContext(ioDispatcher) {
+      val existing = groupDao.getById(groupId) ?: return@withContext
+      groupDao.upsert(existing.copy(isMuted = muted))
     }
 
   suspend fun markGroupRead(groupId: String) =

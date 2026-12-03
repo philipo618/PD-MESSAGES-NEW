@@ -251,16 +251,19 @@ class SmsStatusReceiver : BroadcastReceiver() {
               if (existingStatus == MessageStatus.DELIVERED) {
                 return@withTransaction
               }
+              val nextLocalStatus =
+                if (report.isPermanentFailure) MessageStatus.FAILED else MessageStatus.UNCONFIRMED
               statusDao.updatePartProgress(
                 trackingKey = trackingKey,
-                status = MessageStatus.UNCONFIRMED.name,
+                status = nextLocalStatus.name,
                 errorDetail = report.detail,
                 deliveryTimestamp = null,
                 sentPartsMask = existing.sentPartsMask,
                 deliveredPartsMask = existing.deliveredPartsMask,
               )
-              providerStatusUpdate = Telephony.Sms.STATUS_FAILED
-              propagatedStatus = MessageStatus.UNCONFIRMED
+              providerStatusUpdate =
+                if (report.isPermanentFailure) Telephony.Sms.STATUS_FAILED else Telephony.Sms.STATUS_NONE
+              propagatedStatus = nextLocalStatus
               propagatedDetail = report.detail
             }
 
@@ -276,6 +279,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
                 sentPartsMask = existing.sentPartsMask,
                 deliveredPartsMask = existing.deliveredPartsMask,
               )
+              providerStatusUpdate = Telephony.Sms.STATUS_NONE
               propagatedStatus = MessageStatus.UNCONFIRMED
               propagatedDetail = report.detail
             }

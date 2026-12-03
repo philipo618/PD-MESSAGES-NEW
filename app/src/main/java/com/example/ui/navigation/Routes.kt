@@ -9,9 +9,14 @@ sealed interface PdRoute {
 
   @Serializable data class MainTabs(val initialTab: Int = 0) : PdRoute
 
-  @Serializable data class Conversation(val address: String, val threadId: Long = -1L) : PdRoute
+  @Serializable
+  data class Conversation(
+    val address: String,
+    val threadId: Long = -1L,
+    val initialDraft: String = "",
+  ) : PdRoute
 
-  @Serializable data object NewMessage : PdRoute
+  @Serializable data class NewMessage(val initialDraft: String = "") : PdRoute
 
   @Serializable data object CreateGroup : PdRoute
 

@@ -147,7 +147,7 @@ class SmsEngine(
 
       try {
         val nowCheck = System.currentTimeMillis()
-        if (overrideTrackingKey.isNullOrBlank() && operationNonce.isNullOrBlank()) {
+        if (overrideTrackingKey.isNullOrBlank()) {
           val lastSent = recentSendSignatures[signature]
           if (lastSent != null && (nowCheck - lastSent) < DUPLICATE_COOLDOWN_MS) {
             return@withContext SmsSendResult.Rejected(

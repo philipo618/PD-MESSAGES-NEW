@@ -20,5 +20,7 @@
     <string name="notification_channel_sms_desc">Notifications for received text messages</string>
     <string name="notification_channel_delivery_name">Delivery Reports</string>
     <string name="notification_channel_delivery_desc">Alerts when a sent SMS is delivered by your carrier</string>
+    <string name="notification_channel_updates_name">App Updates</string>
+    <string name="notification_channel_updates_desc">Notifications when verified PD MESSAGES updates are published</string>
     <string name="reply_protocol_disclaimer">Standard SMS has no native reply headers, so PD MESSAGES sends replies as universal human-readable quoted text (↩ Replying to: …) that works cleanly on every phone and SMS app without special codes or tags.</string>
 </resources>

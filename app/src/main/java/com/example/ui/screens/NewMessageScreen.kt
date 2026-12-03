@@ -74,6 +74,7 @@ fun NewMessageScreen(
   activeSims: List<SimCardInfo>,
   defaultSubId: Int,
   hasContactsPermission: Boolean,
+  initialDraft: String = "",
   customAvatarsByIdentity: Map<String, CustomAvatarRecord> = emptyMap(),
   customAvatarsByPhone: Map<String, CustomAvatarRecord> = emptyMap(),
   onBack: () -> Unit,
@@ -162,6 +163,20 @@ fun NewMessageScreen(
     )
 
     Column(modifier = Modifier.padding(16.dp)) {
+      if (initialDraft.isNotBlank()) {
+        Text(
+          text = "Shared draft will pre-fill when you pick a recipient: \"${initialDraft.take(60)}\"",
+          fontSize = 12.sp,
+          color = theme.primary,
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(bottom = 8.dp)
+              .border(1.dp, theme.primary.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+              .background(theme.primary.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+              .padding(horizontal = 10.dp, vertical = 8.dp)
+              .testTag("new_message_shared_draft_banner"),
+        )
+      }
       OutlinedTextField(
         value = input,
         onValueChange = { input = it },

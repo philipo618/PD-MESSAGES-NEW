@@ -168,6 +168,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               threadId = threadId,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
+              soundEnabled = prefs.inChatIncomingSoundEnabled,
+              toneId = prefs.receivedToneId,
+              customToneUri = prefs.receivedToneCustomUri,
               subscriptionId = subId,
             )
           }

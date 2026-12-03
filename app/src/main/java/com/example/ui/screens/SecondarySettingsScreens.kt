@@ -100,10 +100,13 @@ fun NotificationSettingsScreen(
   onTogglePreview: (Boolean) -> Unit,
   onToggleVibrate: (Boolean) -> Unit,
   onToggleSentSound: (Boolean) -> Unit,
+  onToggleOutgoingHaptic: (Boolean) -> Unit = {},
   onToggleInChatIncomingSound: (Boolean) -> Unit,
   onSelectMessageToneStyle: (String) -> Unit = {},
   onSelectSentTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
   onSelectReceivedTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
+  onRestoreDefaultSentTone: () -> Unit = {},
+  onRestoreDefaultReceivedTone: () -> Unit = {},
   onToggleEdgeLighting: (Boolean) -> Unit = {},
   onSelectEdgeLightingStyle: (String) -> Unit = {},
   onPreviewEdgeLighting: () -> Unit = {},
@@ -254,6 +257,14 @@ fun NotificationSettingsScreen(
             onCheckedChange = onToggleSentSound,
             tag = "notif_sent_sound_switch",
           )
+          HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.6f))
+          SettingsSwitchRow(
+            title = "Send Vibration / Haptic Feedback",
+            subtitle = "Tactile vibration pulse when your SMS dispatches",
+            checked = preferences.outgoingHapticEnabled,
+            onCheckedChange = onToggleOutgoingHaptic,
+            tag = "outgoing_haptic_switch",
+          )
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -321,19 +332,33 @@ fun NotificationSettingsScreen(
             }
           }
 
-          OutlinedButton(
-            onClick = { pickSentCustomLauncher.launch(arrayOf("audio/*")) },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().testTag("choose_sent_custom_audio_btn"),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text =
-                if (sentCustomName != null) "Change Sent Audio File ($sentCustomName)"
-                else "Choose Custom Sent Audio File",
-              color = theme.primary,
-            )
+            OutlinedButton(
+              onClick = { pickSentCustomLauncher.launch(arrayOf("audio/*")) },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).testTag("choose_sent_custom_audio_btn"),
+            ) {
+              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text =
+                  if (sentCustomName != null) "Custom ($sentCustomName)"
+                  else "Custom Audio",
+                color = theme.primary,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+              )
+            }
+            OutlinedButton(
+              onClick = onRestoreDefaultSentTone,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("restore_default_sent_tone_btn"),
+            ) {
+              Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
+            }
           }
 
           if (currentSentOption == SentToneOption.CUSTOM && !sentCustomAccessible) {
@@ -427,19 +452,33 @@ fun NotificationSettingsScreen(
             }
           }
 
-          OutlinedButton(
-            onClick = { pickReceivedCustomLauncher.launch(arrayOf("audio/*")) },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().testTag("choose_received_custom_audio_btn"),
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text =
-                if (receivedCustomName != null) "Change Received Audio File ($receivedCustomName)"
-                else "Choose Custom Received Audio File",
-              color = theme.primary,
-            )
+            OutlinedButton(
+              onClick = { pickReceivedCustomLauncher.launch(arrayOf("audio/*")) },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).testTag("choose_received_custom_audio_btn"),
+            ) {
+              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text =
+                  if (receivedCustomName != null) "Custom ($receivedCustomName)"
+                  else "Custom Audio",
+                color = theme.primary,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+              )
+            }
+            OutlinedButton(
+              onClick = onRestoreDefaultReceivedTone,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("restore_default_received_tone_btn"),
+            ) {
+              Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
+            }
           }
 
           if (currentReceivedOption == ReceivedToneOption.CUSTOM && !receivedCustomAccessible) {
@@ -494,7 +533,7 @@ fun NotificationSettingsScreen(
 
           Text(
             text =
-              "Note: Edge Lighting animates around the app perimeter while PD MESSAGES is active. Lock-screen / Always-On-Display lighting depends on your Android Notification Channel & OEM system settings.",
+              "In-app Edge Lighting animates around the PD MESSAGES screen when open. When your screen is off or locked on Samsung / One UI devices (such as Galaxy S9+ Android 10), enable PD MESSAGES under Android Settings -> Display -> Edge screen -> Edge lighting -> Choose apps, and ensure Notification Importance is Alerting with Pop-up enabled.",
             fontSize = 11.5.sp,
             color = theme.textSecondary,
           )
@@ -504,15 +543,22 @@ fun NotificationSettingsScreen(
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         OutlinedButton(
           onClick = {
-            val intent =
+            val channelIntent =
               Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 putExtra(Settings.EXTRA_CHANNEL_ID, NotificationHelper.CHANNEL_INCOMING_SMS)
               }
-            runCatching { context.startActivity(intent) }
+            val openedChannel = runCatching { context.startActivity(channelIntent) }.isSuccess
+            if (!openedChannel) {
+              val appNotifIntent =
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                  putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+              runCatching { context.startActivity(appNotifIntent) }
+            }
           },
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().testTag("open_system_notification_channel_btn"),
         ) {
           Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = theme.primary)
           Spacer(modifier = Modifier.width(8.dp))
@@ -964,8 +1010,9 @@ fun AboutScreen(
     remember(context) {
       runCatching {
         @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-      }.getOrDefault("1.0")
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+          ?.takeIf { it.isNotBlank() }
+      }.getOrNull() ?: com.example.BuildConfig.VERSION_NAME
     }
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(title = "About PD MESSAGES", onBack = onBack)

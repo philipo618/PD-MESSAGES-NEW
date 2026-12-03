@@ -27,6 +27,7 @@ data class GitHubReleaseDto(
   val assets: List<GitHubReleaseAssetDto> = emptyList(),
 )
 
+@Serializable
 data class AvailableReleaseInfo(
   val tagName: String,
   val versionDisplay: String,

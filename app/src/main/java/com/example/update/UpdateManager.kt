@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.example.BuildConfig
 import com.example.data.local.PreferencesRepository
+import com.example.telephony.NotificationHelper
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +25,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 sealed class UpdateStatus {
   data object Idle : UpdateStatus()
@@ -51,7 +55,7 @@ sealed class UpdateStatus {
 }
 
 data class UpdateUiState(
-  val installedVersion: String = "1.1",
+  val installedVersion: String = BuildConfig.VERSION_NAME,
   val status: UpdateStatus = UpdateStatus.Idle,
   val availableRelease: AvailableReleaseInfo? = null,
   val showPulseIndicator: Boolean = false,
@@ -68,11 +72,13 @@ class UpdateManager(
   }
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val installedVersion: String by lazy { readInstalledVersionName(context) }
-  private val installedVersionCode: Long by lazy { readInstalledVersionCode(context) }
+  private val json = Json { ignoreUnknownKeys = true }
+
+  @Volatile private var installedVersion: String = readInstalledVersionName(context)
+  @Volatile private var installedVersionCode: Long = readInstalledVersionCode(context)
 
   private val _uiState =
-    MutableStateFlow(UpdateUiState(installedVersion = readInstalledVersionName(context)))
+    MutableStateFlow(UpdateUiState(installedVersion = installedVersion))
   val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
 
   private var downloadJob: Job? = null
@@ -86,8 +92,13 @@ class UpdateManager(
       }
     }
 
+  init {
+    restoreCachedUpdate()
+  }
+
   fun start() {
     registerConnectivityListener()
+    refreshInstalledVersion()
     checkForUpdates(manual = false)
   }
 
@@ -96,76 +107,126 @@ class UpdateManager(
     downloadJob?.cancel()
   }
 
+  fun refreshInstalledVersion() {
+    val latestName = readInstalledVersionName(context)
+    val latestCode = readInstalledVersionCode(context)
+    installedVersion = latestName
+    installedVersionCode = latestCode
+
+    val currentAvailable = _uiState.value.availableRelease
+    if (currentAvailable != null && !isReleaseNewer(currentAvailable, latestName, latestCode)) {
+      NotificationHelper.cancelAppUpdateNotification(context)
+      _uiState.value =
+        _uiState.value.copy(
+          installedVersion = latestName,
+          status = UpdateStatus.Idle,
+          availableRelease = null,
+          showPulseIndicator = false,
+        )
+      scope.launch { preferencesRepository.updateCachedAvailableReleaseJson("") }
+    } else if (_uiState.value.installedVersion != latestName) {
+      _uiState.value = _uiState.value.copy(installedVersion = latestName)
+    }
+  }
+
   fun checkForUpdates(manual: Boolean = false) {
-    scope.launch {
-      val currentStatus = _uiState.value.status
-      if (currentStatus is UpdateStatus.Checking || currentStatus is UpdateStatus.Downloading) {
-        return@launch
-      }
+    scope.launch { checkForUpdatesSuspend(manual = manual) }
+  }
 
-      val prefs = preferencesRepository.preferencesFlow.first()
-      val now = System.currentTimeMillis()
-      if (!manual && prefs.lastUpdateCheckMs > 0L && (now - prefs.lastUpdateCheckMs) < AUTO_CHECK_MIN_INTERVAL_MS) {
-        return@launch
-      }
+  suspend fun checkForUpdatesSuspend(manual: Boolean = false): Boolean {
+    val currentStatus = _uiState.value.status
+    if (currentStatus is UpdateStatus.Checking || currentStatus is UpdateStatus.Downloading) {
+      return true
+    }
 
-      if (!isNetworkAvailable()) {
-        if (manual) {
-          _uiState.value =
-            _uiState.value.copy(
-              status = UpdateStatus.Failed("No internet connection. Connect to Wi-Fi or mobile data and retry.")
-            )
-        }
-        return@launch
-      }
+    refreshInstalledVersion()
+    val prefs = preferencesRepository.preferencesFlow.first()
+    val now = System.currentTimeMillis()
+    if (!manual && prefs.lastUpdateCheckMs > 0L && (now - prefs.lastUpdateCheckMs) < AUTO_CHECK_MIN_INTERVAL_MS) {
+      return true
+    }
 
+    if (!isNetworkAvailable()) {
       if (manual) {
-        _uiState.value = _uiState.value.copy(status = UpdateStatus.Checking)
+        _uiState.value =
+          _uiState.value.copy(
+            status = UpdateStatus.Failed("No internet connection. Connect to Wi-Fi or mobile data and retry.")
+          )
+        return true
       }
+      return false
+    }
 
-      when (val res = apiClient.fetchLatestRelease(installedVersion)) {
-        is ReleaseFetchResult.Found -> {
-          preferencesRepository.updateLastUpdateCheckMs(now)
-          val rel = res.release
-          val isNewerVersionName = VersionComparator.isNewer(rel.versionDisplay, installedVersion)
-          val isNewerVersionCode =
-            rel.declaredVersionCode == null || rel.declaredVersionCode > installedVersionCode
-          if (isNewerVersionName && isNewerVersionCode) {
-            val isDismissedForBanner = !manual && prefs.skippedUpdateTag == rel.tagName
-            _uiState.value =
-              _uiState.value.copy(
-                installedVersion = installedVersion,
-                status = UpdateStatus.Available(rel),
-                availableRelease = rel,
-                showPulseIndicator = !isDismissedForBanner,
-              )
-          } else {
-            _uiState.value =
-              _uiState.value.copy(
-                installedVersion = installedVersion,
-                status = UpdateStatus.UpToDate(now),
-                availableRelease = null,
-                showPulseIndicator = false,
-              )
+    if (manual) {
+      _uiState.value = _uiState.value.copy(status = UpdateStatus.Checking)
+    }
+
+    return when (val res = apiClient.fetchLatestRelease(installedVersion)) {
+      is ReleaseFetchResult.Found -> {
+        preferencesRepository.updateLastUpdateCheckMs(now)
+        val rel = res.release
+        if (isReleaseNewer(rel, installedVersion, installedVersionCode)) {
+          val encoded = runCatching { json.encodeToString(rel) }.getOrNull()
+          if (encoded != null) {
+            preferencesRepository.updateCachedAvailableReleaseJson(encoded)
           }
-        }
-        ReleaseFetchResult.NoPublishedRelease -> {
-          preferencesRepository.updateLastUpdateCheckMs(now)
+          val isDismissedForBanner = !manual && prefs.skippedUpdateTag == rel.tagName
           _uiState.value =
             _uiState.value.copy(
               installedVersion = installedVersion,
-              status = if (manual) UpdateStatus.UpToDate(now) else UpdateStatus.Idle,
+              status = UpdateStatus.Available(rel),
+              availableRelease = rel,
+              showPulseIndicator = !isDismissedForBanner,
+            )
+
+          if (!manual &&
+            prefs.notificationsEnabled &&
+            prefs.skippedUpdateTag != rel.tagName &&
+            prefs.lastNotifiedUpdateTag != rel.tagName
+          ) {
+            NotificationHelper.postAppUpdateAvailableNotification(
+              context = context,
+              versionDisplay = rel.versionDisplay,
+              tagName = rel.tagName,
+              releaseTitle = rel.releaseTitle,
+            )
+            preferencesRepository.updateLastNotifiedUpdateTag(rel.tagName)
+          }
+        } else {
+          preferencesRepository.updateCachedAvailableReleaseJson("")
+          NotificationHelper.cancelAppUpdateNotification(context)
+          _uiState.value =
+            _uiState.value.copy(
+              installedVersion = installedVersion,
+              status = UpdateStatus.UpToDate(now),
               availableRelease = null,
               showPulseIndicator = false,
             )
         }
-        is ReleaseFetchResult.Error -> {
+        true
+      }
+      ReleaseFetchResult.NoPublishedRelease -> {
+        preferencesRepository.updateLastUpdateCheckMs(now)
+        preferencesRepository.updateCachedAvailableReleaseJson("")
+        NotificationHelper.cancelAppUpdateNotification(context)
+        _uiState.value =
+          _uiState.value.copy(
+            installedVersion = installedVersion,
+            status = if (manual) UpdateStatus.UpToDate(now) else UpdateStatus.Idle,
+            availableRelease = null,
+            showPulseIndicator = false,
+          )
+        true
+      }
+      is ReleaseFetchResult.Error -> {
+        if (manual) {
           _uiState.value =
             _uiState.value.copy(
-              status =
-                if (manual) UpdateStatus.Failed(res.message, _uiState.value.availableRelease)
-                else _uiState.value.status,
+              status = UpdateStatus.Failed(res.message, _uiState.value.availableRelease),
             )
+          true
+        } else {
+          false
         }
       }
     }
@@ -173,6 +234,7 @@ class UpdateManager(
 
   fun postponeUpdate() {
     val rel = _uiState.value.availableRelease ?: return
+    NotificationHelper.cancelAppUpdateNotification(context)
     scope.launch {
       preferencesRepository.updateSkippedUpdateTag(rel.tagName)
     }
@@ -190,15 +252,19 @@ class UpdateManager(
           _uiState.value.copy(
             status = UpdateStatus.Downloading(release, 0L, release.apkSizeBytes),
           )
-        val expectsSha = release.expectedSha256 != null || release.sha256AssetUrl != null
+        // Mandatory SHA-256 verification policy: never bypass checksum validation.
         val expectedSha =
-          release.expectedSha256
+          release.expectedSha256?.let(ReleaseAssetMapper::normalizeSha256)
             ?: release.sha256AssetUrl?.let { apiClient.fetchSha256Text(it) }
 
-        if (expectsSha && expectedSha.isNullOrBlank()) {
+        if (expectedSha.isNullOrBlank()) {
           _uiState.value =
             _uiState.value.copy(
-              status = UpdateStatus.Failed("Unable to fetch or validate release SHA-256 checksum.", release),
+              status =
+                UpdateStatus.Failed(
+                  "Release SHA-256 checksum is missing or unreadable. Download aborted for your security.",
+                  release,
+                ),
               showPulseIndicator = false,
             )
           return@launch
@@ -206,6 +272,11 @@ class UpdateManager(
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetApk = File(updatesDir, "pd_messages_${release.versionDisplay}.apk")
+        updatesDir.listFiles()?.forEach { file ->
+          if (file.absolutePath != targetApk.absolutePath) {
+            file.delete()
+          }
+        }
 
         val downloadResult =
           apiClient.downloadApk(
@@ -229,7 +300,7 @@ class UpdateManager(
                 apkFile = downloadedFile,
                 expectedSha256 = expectedSha,
                 installedVersionCode = installedVersionCode,
-                requireSha256 = expectsSha,
+                requireSha256 = true,
                 expectedSigningCertSha256 = DefaultApkVerifier.EXPECTED_RELEASE_CERT_SHA256,
               )
             when (verification) {
@@ -316,6 +387,43 @@ class UpdateManager(
       true
     }
 
+  private fun restoreCachedUpdate() {
+    scope.launch {
+      val prefs = preferencesRepository.preferencesFlow.first()
+      val raw = prefs.cachedAvailableReleaseJson
+      if (raw.isBlank()) return@launch
+      val cached =
+        runCatching { json.decodeFromString<AvailableReleaseInfo>(raw) }.getOrNull()
+      if (cached == null || !isReleaseNewer(cached, installedVersion, installedVersionCode)) {
+        preferencesRepository.updateCachedAvailableReleaseJson("")
+        NotificationHelper.cancelAppUpdateNotification(context)
+        return@launch
+      }
+      val current = _uiState.value
+      if (current.status is UpdateStatus.Idle && current.availableRelease == null) {
+        val dismissed = prefs.skippedUpdateTag == cached.tagName
+        _uiState.value =
+          current.copy(
+            installedVersion = installedVersion,
+            status = UpdateStatus.Available(cached),
+            availableRelease = cached,
+            showPulseIndicator = !dismissed,
+          )
+      }
+    }
+  }
+
+  private fun isReleaseNewer(
+    release: AvailableReleaseInfo,
+    installedVerName: String,
+    installedVerCode: Long,
+  ): Boolean {
+    val isNewerVersionName = VersionComparator.isNewer(release.versionDisplay, installedVerName)
+    val isNewerVersionCode =
+      release.declaredVersionCode == null || release.declaredVersionCode > installedVerCode
+    return isNewerVersionName && isNewerVersionCode
+  }
+
   private fun isNetworkAvailable(): Boolean {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
     val network = cm.activeNetwork ?: return false
@@ -357,8 +465,8 @@ class UpdateManager(
           @Suppress("DEPRECATION")
           context.packageManager.getPackageInfo(context.packageName, 0)
         }
-      pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: "1.1"
-    }.getOrDefault("1.1")
+      pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+    }.getOrDefault(BuildConfig.VERSION_NAME)
   }
 
   private fun readInstalledVersionCode(context: Context): Long {
@@ -375,6 +483,6 @@ class UpdateManager(
         }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkgInfo.longVersionCode
       else @Suppress("DEPRECATION") pkgInfo.versionCode.toLong()
-    }.getOrDefault(0L)
+    }.getOrDefault(BuildConfig.VERSION_CODE.toLong())
   }
 }

@@ -644,11 +644,14 @@ private fun MultipleTextProgressCard(
       }
 
       if (showDetails && recipients.isNotEmpty()) {
-        Column(
-          modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+        LazyColumn(
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(max = 320.dp)
+              .testTag("multiple_text_recipients_list"),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          recipients.take(30).forEach { r ->
+          items(recipients, key = { it.trackingKey }) { r ->
             val st = MessageStatus.fromStorage(r.status)
             Row(
               modifier =
@@ -668,13 +671,6 @@ private fun MultipleTextProgressCard(
               Spacer(modifier = Modifier.width(4.dp))
               Text(st.userFriendlyLabel(), fontSize = 11.sp, color = theme.textSecondary)
             }
-          }
-          if (recipients.size > 30) {
-            Text(
-              text = "+${recipients.size - 30} more recipients",
-              fontSize = 11.5.sp,
-              color = theme.textSecondary,
-            )
           }
         }
       }

@@ -5,8 +5,10 @@ import java.util.Locale
 
 enum class SmartLinkType {
   WEB_URL,
+  EMAIL,
   PHONE_NUMBER,
   CALENDAR_DATE,
+  PHYSICAL_ADDRESS,
 }
 
 data class SmartLinkMatch(
@@ -23,11 +25,30 @@ object SmartLinks {
   private val urlRegex =
     Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]{}"']+""")
 
+  private val emailRegex =
+    Regex("""\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b""")
+
+  private val physicalAddressRegex =
+    Regex(
+      """\b\d{1,5}\s+[A-Za-z0-9.\-]+(?:\s+[A-Za-z0-9.\-]+){0,4}\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Place|Pl|Circle|Cir|Square|Sq)\b\.?(?:,\s*[A-Za-z0-9.\- ]{2,40})?""",
+      RegexOption.IGNORE_CASE,
+    )
+
+  private val otpPrefixRegex =
+    Regex(
+      """(?i)\b(?:otp|one[- ]time\s+(?:password|passcode|pin|code)|verification\s+code|security\s+code|login\s+code|passcode|pin)\b[^\d\n]{0,16}?(\d{4,8})\b"""
+    )
+
+  private val otpSuffixRegex =
+    Regex(
+      """(?i)\b(\d{4,8})\b[^\d\n]{0,16}?\b(?:is\s+your\s+(?:otp|verification\s+code|code|pin|passcode)|verification\s+code|otp)\b"""
+    )
+
   private val isoDateRegex =
     Regex("""\b(20\d{2}|19\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])(?:\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?\b""", RegexOption.IGNORE_CASE)
 
   private val slashDateRegex =
-    Regex("""\b(0?[1-9]|[12]\d|3[01])/(0?[1-9]|1[0-2])/(20\d{2})(?:\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?\b""", RegexOption.IGNORE_CASE)
+    Regex("""\b(0?[1-9]|[12]\d|3[01])/(0?[1-9]|[12]\d|3[01])/(20\d{2})(?:\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?\b""", RegexOption.IGNORE_CASE)
 
   private val namedMonthDateRegex =
     Regex(
@@ -45,6 +66,20 @@ object SmartLinks {
     Regex("""(?<![\w$€£¥.,])(?:\+?\d[\d\s\-().]{6,18}\d)(?!\.\d)""")
 
   private val trailingUrlPunctuation = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '"', '\'')
+
+  fun extractOtpCodes(text: String): List<String> {
+    if (text.isBlank()) return emptyList()
+    val found = LinkedHashSet<String>()
+    for (m in otpPrefixRegex.findAll(text)) {
+      val code = m.groupValues[1]
+      if (code.isNotBlank()) found.add(code)
+    }
+    for (m in otpSuffixRegex.findAll(text)) {
+      val code = m.groupValues[1]
+      if (code.isNotBlank()) found.add(code)
+    }
+    return found.toList()
+  }
 
   fun detectAll(text: String, nowMillis: Long = System.currentTimeMillis()): List<SmartLinkMatch> {
     if (text.isBlank()) return emptyList()
@@ -94,12 +129,30 @@ object SmartLinks {
       )
     }
 
+    // 1b. Email Addresses
+    for (m in emailRegex.findAll(text)) {
+      candidates.add(
+        SmartLinkMatch(
+          start = m.range.first,
+          end = m.range.last + 1,
+          rawText = m.value,
+          type = SmartLinkType.EMAIL,
+          resolvedTarget = m.value,
+        )
+      )
+    }
+
     for (m in slashDateRegex.findAll(text)) {
       val first = m.groupValues[1].toIntOrNull() ?: continue
       val second = m.groupValues[2].toIntOrNull() ?: continue
       val year = m.groupValues[3].toIntOrNull() ?: continue
-      val (day, month) = if (first > 12) first to (second - 1) else first to (second - 1)
-      val millis = buildCalendarMillis(year, month.coerceIn(0, 11), day.coerceIn(1, 31), m.groupValues[4], m.groupValues[5], m.groupValues[6])
+      val (day, monthZeroBased) =
+        when {
+          second in 1..12 && first in 1..31 -> first to (second - 1) // dd/MM/yyyy
+          first in 1..12 && second in 1..31 -> second to (first - 1) // MM/dd/yyyy
+          else -> continue
+        }
+      val millis = buildCalendarMillis(year, monthZeroBased, day, m.groupValues[4], m.groupValues[5], m.groupValues[6])
       candidates.add(
         SmartLinkMatch(
           start = m.range.first,
@@ -186,11 +239,30 @@ object SmartLinks {
       )
     }
 
-    // Resolve overlaps strictly preferring higher-priority types (URL > DATE > PHONE) and earlier offset
+    // 3b. Physical street addresses
+    for (m in physicalAddressRegex.findAll(text)) {
+      val raw = m.value.trimEnd('.', ',')
+      val end = m.range.first + raw.length
+      if (raw.length >= 8) {
+        candidates.add(
+          SmartLinkMatch(
+            start = m.range.first,
+            end = end,
+            rawText = raw,
+            type = SmartLinkType.PHYSICAL_ADDRESS,
+            resolvedTarget = raw,
+          )
+        )
+      }
+    }
+
+    // Resolve overlaps strictly preferring higher-priority types (EMAIL > URL > ADDRESS > DATE > PHONE)
     val priorityOrder = mapOf(
-      SmartLinkType.WEB_URL to 0,
-      SmartLinkType.CALENDAR_DATE to 1,
-      SmartLinkType.PHONE_NUMBER to 2,
+      SmartLinkType.EMAIL to 0,
+      SmartLinkType.WEB_URL to 1,
+      SmartLinkType.PHYSICAL_ADDRESS to 2,
+      SmartLinkType.CALENDAR_DATE to 3,
+      SmartLinkType.PHONE_NUMBER to 4,
     )
     val sorted =
       candidates.sortedWith(
