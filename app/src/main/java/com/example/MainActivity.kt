@@ -318,6 +318,7 @@ private fun PdMessagesRoot(
     fontStyle = preferences.fontStyle,
     fontWeightOption = preferences.fontWeight,
     fontSizeSp = preferences.fontSizeSp,
+    defaultAvatarStyle = preferences.defaultAvatarStyle,
   ) {
     Scaffold(
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -879,6 +880,7 @@ private fun PdMessagesRoot(
               onResetAllConversationWallpapers = vm::resetAllConversationWallpapers,
               onDeliveryReportsToggle = vm::updateDeliveryReportsEnabled,
               onOpenNotifications = { navController.navigate(PdRoute.NotificationSettings) },
+              onDefaultAvatarStyleChange = vm::updateDefaultAvatarStyle,
             )
           }
 

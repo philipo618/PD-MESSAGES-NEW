@@ -534,7 +534,9 @@ class MasterPromptFeatureTest {
   @Test
   fun themeCatalogHas15ThemesAndPreviewDoesNotPersistUntilApplyClicked() {
     assertEquals(15, PdThemeCatalog.allThemes.size)
-    assertEquals("blue", PdThemeCatalog.allThemes.first().id)
+    assertEquals("galaxy", PdThemeCatalog.allThemes.first().id)
+    assertEquals("Default", PdThemeCatalog.allThemes.first().subtitle)
+    assertTrue(PdThemeCatalog.allThemes.indexOfFirst { it.id == "blue" } > 0)
     assertEquals("diamond", PdThemeCatalog.allThemes.last().id)
     assertEquals("pink", PdThemeCatalog.findById("neon_rose").id)
 

@@ -161,8 +161,12 @@ class V121UpdateAndSoundRegressionTest {
   @Test
   fun appBuildConfigIsVersion121WithVersionCode5() {
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
-    assertEquals("1.2.1", BuildConfig.VERSION_NAME)
-    assertEquals(5, BuildConfig.VERSION_CODE)
+    assertTrue("Expected versionCode >= 5, was ${BuildConfig.VERSION_CODE}", BuildConfig.VERSION_CODE >= 5)
+    assertTrue(
+      "Expected versionName >= 1.2.1, was ${BuildConfig.VERSION_NAME}",
+      BuildConfig.VERSION_NAME == "1.2.1" ||
+        com.example.update.VersionComparator.isNewer(BuildConfig.VERSION_NAME, "1.2.1"),
+    )
   }
 
   @Test

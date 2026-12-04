@@ -39,6 +39,7 @@ import com.example.domain.ConversationSummary
 import com.example.domain.CustomAvatarRecord
 import com.example.domain.DeliveryDisplayStyle
 import com.example.domain.GroupDeliveryMode
+import com.example.domain.ModernAvatarStyle
 import com.example.domain.ReplyTarget
 import com.example.domain.SimCardInfo
 import com.example.security.AppLockManager
@@ -533,6 +534,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   // Theme & Customization Updates
   fun selectTheme(themeId: String) {
     viewModelScope.launch { prefsRepo.updateTheme(themeId) }
+  }
+
+  fun updateDefaultAvatarStyle(style: ModernAvatarStyle) {
+    viewModelScope.launch {
+      prefsRepo.updateDefaultAvatarStyle(style)
+      _uiNotice.value = "Default avatar style set to ${style.label}."
+    }
   }
 
   fun updateFontSize(sizeSp: Float) {

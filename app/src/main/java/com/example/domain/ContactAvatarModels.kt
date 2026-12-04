@@ -5,6 +5,37 @@ import com.example.R
 import java.io.File
 import java.util.Locale
 
+enum class ModernAvatarStyle(
+  val id: String,
+  val label: String,
+  val subtitle: String,
+) {
+  GALAXY("galaxy", "Galaxy", "Cosmic violet & golden wave"),
+  TECH("tech", "Tech", "Digital cyan circuit sphere"),
+  FLOWER("flower", "Flower", "Abstract glossy floral petals"),
+  NEON("neon", "Neon", "Dark center & glowing neon ring"),
+  CRYSTAL("crystal", "Crystal", "Glossy 3D glass gradient");
+
+  companion object {
+    val DEFAULT: ModernAvatarStyle = GALAXY
+
+    fun fromId(id: String?): ModernAvatarStyle {
+      val clean = id?.trim()?.lowercase(Locale.ROOT).orEmpty()
+      return entries.firstOrNull { it.id == clean } ?: DEFAULT
+    }
+
+    fun fromBuiltInId(builtinId: String?): ModernAvatarStyle? =
+      when (builtinId) {
+        "modern_galaxy" -> GALAXY
+        "modern_tech" -> TECH
+        "modern_flower" -> FLOWER
+        "modern_neon" -> NEON
+        "modern_crystal" -> CRYSTAL
+        else -> null
+      }
+  }
+}
+
 data class BuiltInAvatarSpec(
   val id: String,
   val label: String,
@@ -15,6 +46,11 @@ data class BuiltInAvatarSpec(
 object BuiltInAvatarCatalog {
   val ALL: List<BuiltInAvatarSpec> =
     listOf(
+      BuiltInAvatarSpec("modern_galaxy", "Galaxy", "Modern", R.drawable.avatar_modern_galaxy),
+      BuiltInAvatarSpec("modern_tech", "Tech", "Modern", R.drawable.avatar_modern_tech),
+      BuiltInAvatarSpec("modern_flower", "Flower", "Modern", R.drawable.avatar_modern_flower),
+      BuiltInAvatarSpec("modern_neon", "Neon", "Modern", R.drawable.avatar_modern_neon),
+      BuiltInAvatarSpec("modern_crystal", "Crystal", "Modern", R.drawable.avatar_modern_crystal),
       BuiltInAvatarSpec("builtin_01", "Cobalt Crest", "Professional", R.drawable.avatar_builtin_01),
       BuiltInAvatarSpec("builtin_02", "Emerald Studio", "Professional", R.drawable.avatar_builtin_02),
       BuiltInAvatarSpec("builtin_03", "Slate Compass", "Professional", R.drawable.avatar_builtin_03),

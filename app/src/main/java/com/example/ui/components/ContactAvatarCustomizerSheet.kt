@@ -80,6 +80,7 @@ import com.example.domain.AvatarTypeValues
 import com.example.domain.BuiltInAvatarCatalog
 import com.example.domain.ContactAvatarResolver
 import com.example.domain.CustomAvatarRecord
+import com.example.domain.ModernAvatarStyle
 import com.example.domain.ResolvedAvatar
 import com.example.ui.theme.AvatarPalette
 import com.example.ui.theme.AvatarPaletteDark
@@ -353,19 +354,28 @@ fun ContactAvatarCustomizerSheet(
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Box(contentAlignment = Alignment.BottomEnd) {
-                Image(
-                  painter = painterResource(id = spec.drawableRes),
-                  contentDescription = "${spec.label} (${spec.style})",
-                  contentScale = ContentScale.Crop,
-                  modifier =
-                    Modifier.size(56.dp)
-                      .clip(CircleShape)
-                      .border(
-                        width = if (selected) 2.5.dp else 1.dp,
-                        color = if (selected) theme.primary else theme.cardBorder,
-                        shape = CircleShape,
-                      ),
-                )
+                val modernStyle = ModernAvatarStyle.fromBuiltInId(spec.id)
+                val thumbModifier =
+                  Modifier.size(56.dp)
+                    .clip(CircleShape)
+                    .border(
+                      width = if (selected) 2.5.dp else 1.dp,
+                      color = if (selected) theme.primary else theme.cardBorder,
+                      shape = CircleShape,
+                    )
+                if (modernStyle != null) {
+                  ModernAvatarOrb(
+                    style = modernStyle,
+                    modifier = thumbModifier,
+                  )
+                } else {
+                  Image(
+                    painter = painterResource(id = spec.drawableRes),
+                    contentDescription = "${spec.label} (${spec.style})",
+                    contentScale = ContentScale.Crop,
+                    modifier = thumbModifier,
+                  )
+                }
                 if (selected) {
                   Box(
                     modifier =

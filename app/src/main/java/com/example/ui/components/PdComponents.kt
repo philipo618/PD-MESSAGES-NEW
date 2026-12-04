@@ -52,6 +52,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,10 +64,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.domain.ContactAvatarResolver
 import com.example.domain.CustomAvatarRecord
+import com.example.domain.ModernAvatarStyle
 import com.example.domain.ResolvedAvatar
 import com.example.ui.theme.AvatarPalette
 import com.example.ui.theme.AvatarPaletteDark
+import com.example.ui.theme.LocalPdDefaultAvatarStyle
 import com.example.ui.theme.LocalPdTheme
+import com.example.ui.theme.PdThemeCatalog
 import com.example.ui.theme.PdThemeSpec
 import com.example.ui.theme.ThemeArtworkStyle
 import java.io.File
@@ -156,6 +161,7 @@ fun ContactAvatar(
   customAvatarRecord: CustomAvatarRecord? = null,
   onAvatarClick: (() -> Unit)? = null,
   onAvatarLongClick: (() -> Unit)? = null,
+  defaultAvatarStyle: ModernAvatarStyle = LocalPdDefaultAvatarStyle.current,
 ) {
   val theme = LocalPdTheme.current
   val palette = if (theme.isDark) AvatarPaletteDark else AvatarPalette
@@ -190,6 +196,7 @@ fun ContactAvatar(
     modifier = modifier,
     onAvatarClick = onAvatarClick,
     onAvatarLongClick = onAvatarLongClick,
+    defaultAvatarStyle = defaultAvatarStyle,
   )
 }
 
@@ -202,10 +209,10 @@ fun ResolvedAvatarGraphic(
   modifier: Modifier = Modifier,
   onAvatarClick: (() -> Unit)? = null,
   onAvatarLongClick: (() -> Unit)? = null,
+  defaultAvatarStyle: ModernAvatarStyle = LocalPdDefaultAvatarStyle.current,
 ) {
   val theme = LocalPdTheme.current
   val context = LocalContext.current
-  val palette = if (theme.isDark) AvatarPaletteDark else AvatarPalette
 
   val baseModifier = modifier.size(size).clip(CircleShape)
   val interactiveModifier =
@@ -248,28 +255,43 @@ fun ResolvedAvatarGraphic(
             modifier = Modifier.fillMaxSize(),
           )
         } else {
-          DefaultPersonAvatarContent(size = size)
+          ModernAvatarOrb(
+            style = defaultAvatarStyle,
+            showContrastScrim = true,
+            modifier = Modifier.fillMaxSize(),
+          )
+          DefaultPersonAvatarContent(size = size, tint = Color.White)
         }
       }
     }
 
     is ResolvedAvatar.BuiltIn -> {
+      val modernStyle = ModernAvatarStyle.fromBuiltInId(resolved.spec.id)
       Box(
-        modifier = interactiveModifier,
+        modifier =
+          interactiveModifier.semantics {
+            contentDescription = "$displayName avatar (${resolved.spec.label})"
+          },
         contentAlignment = Alignment.Center,
       ) {
-        Image(
-          painter = painterResource(id = resolved.spec.drawableRes),
-          contentDescription = "$displayName avatar (${resolved.spec.label})",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize(),
-        )
+        if (modernStyle != null) {
+          ModernAvatarOrb(
+            style = modernStyle,
+            modifier = Modifier.fillMaxSize(),
+          )
+        } else {
+          Image(
+            painter = painterResource(id = resolved.spec.drawableRes),
+            contentDescription = "$displayName avatar (${resolved.spec.label})",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
       }
     }
 
     is ResolvedAvatar.ContactPhotoUri -> {
       var loadFailed by remember(resolved.uri) { mutableStateOf(false) }
-      val bgColor = palette[resolved.colorIndex % palette.size]
       val imgReq =
         remember(resolved.uri) {
           ImageRequest.Builder(context)
@@ -279,7 +301,7 @@ fun ResolvedAvatarGraphic(
             .build()
         }
       Box(
-        modifier = interactiveModifier.background(bgColor),
+        modifier = interactiveModifier,
         contentAlignment = Alignment.Center,
       ) {
         if (!loadFailed) {
@@ -290,26 +312,42 @@ fun ResolvedAvatarGraphic(
             onError = { loadFailed = true },
             modifier = Modifier.fillMaxSize(),
           )
-        } else if (!resolved.fallbackInitial.isNullOrBlank()) {
-          Text(
-            text = resolved.fallbackInitial,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = (size.value * 0.43f).sp,
-            maxLines = 1,
-          )
         } else {
-          DefaultPersonAvatarContent(size = size)
+          ModernAvatarOrb(
+            style = defaultAvatarStyle,
+            colorIndex = resolved.colorIndex,
+            showContrastScrim = true,
+            modifier = Modifier.fillMaxSize(),
+          )
+          if (!resolved.fallbackInitial.isNullOrBlank()) {
+            Text(
+              text = resolved.fallbackInitial,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = (size.value * 0.43f).sp,
+              maxLines = 1,
+            )
+          } else {
+            DefaultPersonAvatarContent(size = size, tint = Color.White)
+          }
         }
       }
     }
 
     is ResolvedAvatar.InitialLetter -> {
-      val bgColor = palette[resolved.colorIndex % palette.size]
       Box(
-        modifier = interactiveModifier.background(bgColor),
+        modifier =
+          interactiveModifier.semantics {
+            contentDescription = "$displayName avatar (${defaultAvatarStyle.label})"
+          },
         contentAlignment = Alignment.Center,
       ) {
+        ModernAvatarOrb(
+          style = defaultAvatarStyle,
+          colorIndex = resolved.colorIndex,
+          showContrastScrim = true,
+          modifier = Modifier.fillMaxSize(),
+        )
         Text(
           text = resolved.initial,
           color = Color.White,
@@ -321,28 +359,33 @@ fun ResolvedAvatarGraphic(
     }
 
     is ResolvedAvatar.DefaultPerson -> {
-      val neutralBg =
-        if (theme.isDark) theme.incomingBubble else Color(0xFFE5EAF3)
       Box(
         modifier =
-          interactiveModifier
-            .background(neutralBg)
-            .border(1.dp, theme.cardBorder.copy(alpha = 0.85f), CircleShape),
+          interactiveModifier.semantics {
+            contentDescription = "Default contact avatar (${defaultAvatarStyle.label})"
+          },
         contentAlignment = Alignment.Center,
       ) {
-        DefaultPersonAvatarContent(size = size)
+        ModernAvatarOrb(
+          style = defaultAvatarStyle,
+          showContrastScrim = true,
+          modifier = Modifier.fillMaxSize(),
+        )
+        DefaultPersonAvatarContent(size = size, tint = Color.White)
       }
     }
   }
 }
 
 @Composable
-private fun DefaultPersonAvatarContent(size: Dp) {
-  val theme = LocalPdTheme.current
+private fun DefaultPersonAvatarContent(
+  size: Dp,
+  tint: Color = Color.White,
+) {
   Icon(
     imageVector = Icons.Rounded.Person,
     contentDescription = "Default contact avatar",
-    tint = theme.textSecondary,
+    tint = tint,
     modifier = Modifier.size(size * 0.56f),
   )
 }
@@ -446,6 +489,28 @@ fun ThemeSwatchCard(
         textAlign = TextAlign.Center,
         overflow = TextOverflow.Ellipsis,
       )
+    }
+
+    if (themeSpec.id == PdThemeCatalog.Galaxy.id || themeSpec.subtitle.equals("Default", ignoreCase = true)) {
+      Box(
+        modifier =
+          Modifier.align(Alignment.TopStart)
+            .padding(6.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.62f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag("theme_default_badge_${themeSpec.id}"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "Default",
+          color = Color.White,
+          fontSize = 9.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+        )
+      }
     }
 
     if (selected) {

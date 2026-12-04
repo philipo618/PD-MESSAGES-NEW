@@ -1,0 +1,122 @@
+================================================================================
+PD MESSAGES v1.2.2 — SAFE SOURCE EXPORT & CHANGE MANIFEST
+================================================================================
+Repository:      https://github.com/philipo618/PD-MESSAGES-NEW
+Target Branch:   main
+Application ID:  com.aistudio.pdmessages.pdxsmq
+Namespace:       com.example
+Version Name:    1.2.2
+Version Code:    6
+Min SDK / Target: minSdk 24 / targetSdk 36 / compileSdk 36.1 (Verified API 29 Samsung Galaxy S9+ target)
+
+Expected Production Signing Certificate (CI-managed via .github/workflows/android-build.yml):
+  SHA-256: 46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c
+  SHA-1:   0603dfaa7e79a554069298ea9b12acc072a20e45
+
+--------------------------------------------------------------------------------
+1. EXPORT ARCHIVE INTEGRITY DETAILS
+--------------------------------------------------------------------------------
+Archive Filename: PD-MESSAGES-v1.2.2-source-export.zip
+Archive Size:     1355564 bytes
+Archive SHA-256:  219094cd31ba648f5166d3bd4cfc288fdd52c7b97f348f74afe28d21222dd172
+File Entries:     175 files (zipfile.testzip() passed with 0 errors)
+Excluded Items:
+  - .git/, .gradle/, .kotlin/, .build-outputs/, .idea/, .aistudio/, build/, app/build/
+  - debug.keystore, debug.keystore.base64, .env, local.properties, *.jks, *.keystore, *.p12, *.pfx, *.pem, *.key
+  - PD_MESSAGES_Android_Studio_Project.zip, PD_MESSAGES_PreRepair_Backup.zip
+  - PD-MESSAGES-v1.2.1-source-export.zip, PD-MESSAGES-v1.2.1-CHANGE-MANIFEST.txt
+  - public/
+  - All built APKs (only synthetic test fixture APKs in app/src/test/resources/apks/ used by unit tests)
+Secrets / Keystores Included: NONE (0 forbidden entries verified)
+
+--------------------------------------------------------------------------------
+2. COMPARISON AGAINST v1.2.1 BASELINE
+--------------------------------------------------------------------------------
+Compared against PD-MESSAGES-v1.2.1-source-export.zip (168 entries):
+  - Added files:    7
+  - Modified files: 15
+  - Deleted files:  0
+  - Total exported: 175 files
+
+Repository Integrity Note:
+  - This workspace has no .git credentials; nothing has been pushed to GitHub.
+  - Integrate these v1.2.2 changes cleanly onto philipo618/PD-MESSAGES-NEW main and run CI (.github/workflows/android-build.yml) to produce the signed PD-MESSAGES-v1.2.2.apk.
+
+--------------------------------------------------------------------------------
+3. CHANGE LIST (v1.2.2 vs. v1.2.1 Baseline)
+--------------------------------------------------------------------------------
+[ADDED FILES] (7 files)
+1. app/src/main/java/com/example/ui/components/ModernAvatarArtwork.kt
+   Purpose: Native hardware-friendly Compose drawWithCache rendering for all 5 modern contact avatar styles (Galaxy, Tech, Flower, Neon, Crystal) with WCAG contrast scrims for white initials/icons, plus DefaultAvatarStyleSelectorSection for persistent user customization.
+
+2. app/src/main/res/drawable/avatar_modern_galaxy.xml
+3. app/src/main/res/drawable/avatar_modern_tech.xml
+4. app/src/main/res/drawable/avatar_modern_flower.xml
+5. app/src/main/res/drawable/avatar_modern_neon.xml
+6. app/src/main/res/drawable/avatar_modern_crystal.xml
+   Purpose: Vector drawable fallbacks registered in BuiltInAvatarCatalog so all 5 modern styles pass ContextCompat.getDrawable checks and remain selectable per-contact alongside the 12 classic built-in avatars.
+
+7. app/src/test/java/com/example/V122ThemeAndModernAvatarsTest.kt
+   Purpose: 9 Robolectric/Compose UI tests (API 29 Samsung Galaxy S9+ profile) verifying v1.2.2 versionName/versionCode, Galaxy default & Blue retention, DataStore & EncryptedBackup round-trips, photo/custom avatar priority preservation, 5 modern avatar styles rendering, and Customization/Themes/Settings screens.
+
+[MODIFIED FILES] (15 files)
+1. app/build.gradle.kts
+   Purpose: Bumped versionCode from 5 to 6 and versionName from "1.2.1" to "1.2.2" while preserving applicationId ("com.aistudio.pdmessages.pdxsmq"), namespace ("com.example"), signingConfigs, and dependencies.
+
+2. app/src/main/java/com/example/ui/theme/PdThemeCatalog.kt
+   Purpose: Moved Galaxy to index 0 with subtitle = "Default", moved BlueDefault to index 2 with subtitle = "" while preserving all Blue colors/ID ("blue"), and updated findById unknown fallback from BlueDefault to Galaxy.
+
+3. app/src/main/java/com/example/ui/theme/Theme.kt
+   Purpose: Updated LocalPdTheme and PdMessagesTheme default theme to PdThemeCatalog.Galaxy and added LocalPdDefaultAvatarStyle composition local + parameter.
+
+4. app/src/main/java/com/example/data/local/PreferencesRepository.kt
+   Purpose: Set fresh-install default themeId to PdThemeCatalog.Galaxy.id, added defaultAvatarStyle preference + DataStore key + updateDefaultAvatarStyle(), preserved existing saved themes ("blue", etc.) without overwriting, and preserved defaultAvatarStyle across backup restore.
+
+5. app/src/main/java/com/example/domain/ContactAvatarModels.kt
+   Purpose: Added ModernAvatarStyle enum (GALAXY [Default], TECH, FLOWER, NEON, CRYSTAL) and registered 5 modern built-in entries in BuiltInAvatarCatalog.ALL while retaining all 12 classic built-in entries and strict ContactAvatarResolver priority (custom gallery -> per-contact built-in -> real contact photo -> default initial/person).
+
+6. app/src/main/java/com/example/security/EncryptedBackupManager.kt
+   Purpose: Added backward-compatible defaultAvatarStyleId to BackupPreferences and mapped it in export and toUserPreferences.
+
+7. app/src/main/java/com/example/ui/components/PdComponents.kt
+   Purpose: Upgraded ResolvedAvatarGraphic/ContactAvatar for InitialLetter, DefaultPerson, error fallbacks, and modern_* BuiltIn specs to render ModernAvatarOrb with clear white initials/person icons; added "Default" badge on Galaxy in ThemeSwatchCard.
+
+8. app/src/main/java/com/example/ui/components/ContactAvatarCustomizerSheet.kt
+   Purpose: Rendered live ModernAvatarOrb thumbnails for modern_* avatars in the per-contact customization sheet.
+
+9. app/src/main/java/com/example/ui/screens/CustomizationScreen.kt
+   Purpose: Added DefaultAvatarStyleSelectorSection allowing users to preview and pick Galaxy, Tech, Flower, Neon, or Crystal globally.
+
+10. app/src/main/java/com/example/ui/screens/ThemesScreen.kt
+    Purpose: Forwarded LocalPdDefaultAvatarStyle into preview PdMessagesTheme wrapper.
+
+11. app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+    Purpose: Updated Chat Customization subtitle to "Avatars, bubbles, font style & wallpaper".
+
+12. app/src/main/java/com/example/ui/viewmodel/MainViewModel.kt
+    Purpose: Added updateDefaultAvatarStyle(style: ModernAvatarStyle) persisting choice via PreferencesRepository.
+
+13. app/src/main/java/com/example/MainActivity.kt
+    Purpose: Bound preferences.defaultAvatarStyle to PdMessagesTheme and vm::updateDefaultAvatarStyle to CustomizationScreen.
+
+14. app/src/test/java/com/example/MasterPromptFeatureTest.kt
+    Purpose: Updated theme catalog first-element test to verify Galaxy is index 0 ("Default") while Blue remains retained in allThemes.
+
+15. app/src/test/java/com/example/V121UpdateAndSoundRegressionTest.kt
+    Purpose: Updated version regression assertion from strict 1.2.1/5 equality to continuity >= 1.2.1 / versionCode >= 5.
+
+[DELETED FILES] (0 files)
+None.
+
+--------------------------------------------------------------------------------
+4. VERIFICATION SUMMARY (v1.2.2)
+--------------------------------------------------------------------------------
+- :app:testDebugUnitTest -> PASSED (101 total: 100 passed, 0 failed, 1 skipped)
+  * V122ThemeAndModernAvatarsTest: 9/9 passed (API 29)
+  * ContactAvatarAuditTest: 7/7 passed
+  * MasterPromptFeatureTest: 10/10 passed
+  * V121UpdateAndSoundRegressionTest: 6/6 passed
+- :app:lintDebug -> PASSED (0 errors)
+- :app:assembleDebug -> PASSED (aapt2 confirms package com.aistudio.pdmessages.pdxsmq, versionCode=6, versionName=1.2.2)
+- :app:assembleRelease -> Release compilation (kspReleaseKotlin, compileReleaseKotlin, mergeDexRelease) and lintVitalRelease PASSED; :app:packageRelease stopped locally only because /app/applet/my-upload-key.jks is provisioned exclusively in GitHub Actions CI secrets.
+================================================================================

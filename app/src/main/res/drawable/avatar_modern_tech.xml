@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Modern 2: Tech -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#030B1E" android:offset="0" />
+                <item android:color="#0A2458" android:offset="0.55" />
+                <item android:color="#0E4494" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#00000000" android:pathData="M60,16 A44,44 0 1,1 59.99,16 Z" android:strokeColor="#6638BDF8" android:strokeWidth="2" />
+    <path android:fillColor="#00000000" android:pathData="M60,30 A30,30 0 1,1 59.99,30 Z" android:strokeColor="#9922D3EE" android:strokeWidth="1.6" />
+    <path android:fillColor="#00000000" android:pathData="M18,60 L38,60 L48,48 M102,60 L82,60 L72,72 M60,18 L60,36 M60,84 L60,102" android:strokeColor="#CC38BDF8" android:strokeWidth="1.8" android:strokeLineCap="round" />
+    <path android:fillColor="#FF67E8F9" android:pathData="M45,48a3,3 0,1 0,6 0a3,3 0,1 0,-6 0z" />
+    <path android:fillColor="#FF67E8F9" android:pathData="M69,72a3,3 0,1 0,6 0a3,3 0,1 0,-6 0z" />
+</vector>

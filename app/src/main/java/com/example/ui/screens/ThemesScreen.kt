@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.PdGradientHeader
 import com.example.ui.components.ThemeSwatchCard
+import com.example.ui.theme.LocalPdDefaultAvatarStyle
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdMessagesTheme
 import com.example.ui.theme.PdThemeCatalog
@@ -48,11 +49,12 @@ fun ThemesScreen(
   onOpenCustomization: () -> Unit,
   onApplyCompleted: () -> Unit,
 ) {
+  val currentAvatarStyle = LocalPdDefaultAvatarStyle.current
   var previewThemeId by remember(activeThemeId) { mutableStateOf(PdThemeCatalog.findById(activeThemeId).id) }
   val previewTheme = remember(previewThemeId) { PdThemeCatalog.findById(previewThemeId) }
 
   // Wrap in local theme override so tapping cards previews immediately without persisting until Apply Theme
-  PdMessagesTheme(pdTheme = previewTheme) {
+  PdMessagesTheme(pdTheme = previewTheme, defaultAvatarStyle = currentAvatarStyle) {
     val theme = LocalPdTheme.current
     Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
       PdGradientHeader(

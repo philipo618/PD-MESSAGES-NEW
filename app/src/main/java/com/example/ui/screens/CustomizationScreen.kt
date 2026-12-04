@@ -61,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserPreferences
 import com.example.domain.BubbleStyleOption
+import com.example.domain.ModernAvatarStyle
 import com.example.ui.components.BUILT_IN_WALLPAPERS
+import com.example.ui.components.DefaultAvatarStyleSelectorSection
 import com.example.ui.components.PdGradientHeader
 import com.example.ui.components.TypographyPickerDialog
 import com.example.ui.components.WallpaperCropPreviewDialog
@@ -99,6 +101,7 @@ fun CustomizationScreen(
   onResetAllConversationWallpapers: () -> Unit = {},
   onDeliveryReportsToggle: (Boolean) -> Unit,
   onOpenNotifications: () -> Unit,
+  onDefaultAvatarStyleChange: (ModernAvatarStyle) -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val activeWeight = LocalPdFontWeight.current.fontWeight
@@ -131,6 +134,11 @@ fun CustomizationScreen(
           .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+      DefaultAvatarStyleSelectorSection(
+        selectedStyle = preferences.defaultAvatarStyle,
+        onSelectStyle = onDefaultAvatarStyleChange,
+      )
+
       // Message Bubbles Preview & Controls
       Column {
         Text(

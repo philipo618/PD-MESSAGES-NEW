@@ -67,7 +67,7 @@ object PdThemeCatalog {
     PdThemeSpec(
       id = "blue",
       name = "Blue",
-      subtitle = "Default",
+      subtitle = "",
       isDark = false,
       artworkStyle = ThemeArtworkStyle.BLUE_WAVES,
       headerStart = Color(0xFF0D47C5),
@@ -563,6 +563,7 @@ object PdThemeCatalog {
     PdThemeSpec(
       id = "galaxy",
       name = "Galaxy",
+      subtitle = "Default",
       isDark = true,
       artworkStyle = ThemeArtworkStyle.GALAXY,
       headerStart = Color(0xFF2E1065),
@@ -637,8 +638,9 @@ object PdThemeCatalog {
 
   val allThemes: List<PdThemeSpec> =
     listOf(
-      BlueDefault,
+      Galaxy,
       DarkBlue,
+      BlueDefault,
       Black,
       Pink,
       RoseGarden,
@@ -650,7 +652,6 @@ object PdThemeCatalog {
       GoldLuxury,
       FloralElegance,
       Midnight,
-      Galaxy,
       Diamond,
     )
 
@@ -666,7 +667,7 @@ object PdThemeCatalog {
       "neon_rose" -> Pink
       "grey" -> Midnight
       "light_white", "iphone", "samsung" -> BlueDefault
-      else -> BlueDefault
+      else -> Galaxy
     }
   }
 }

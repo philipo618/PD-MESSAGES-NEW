@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Modern 1: Galaxy -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#1E0B4B" android:offset="0" />
+                <item android:color="#5B21B6" android:offset="0.52" />
+                <item android:color="#A21CAF" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,74 C28,46 52,92 86,62 C102,48 112,48 120,54 L120,86 C100,74 74,108 42,88 C22,76 10,88 0,94 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="115"
+                android:endY="58"
+                android:startX="5"
+                android:startY="78"
+                android:type="linear">
+                <item android:color="#FDE047" android:offset="0" />
+                <item android:color="#FB923C" android:offset="0.55" />
+                <item android:color="#EC4899" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#E8FFFFFF" android:pathData="M28,26a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0z" />
+    <path android:fillColor="#D0FFFFFF" android:pathData="M88,28a1.8,1.8 0,1 0,3.6 0a1.8,1.8 0,1 0,-3.6 0z" />
+    <path android:fillColor="#B0FFFFFF" android:pathData="M62,20a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0z" />
+</vector>

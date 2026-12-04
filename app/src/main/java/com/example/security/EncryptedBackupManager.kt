@@ -141,6 +141,7 @@ data class BackupMultipleTextRecipient(
 @Serializable
 data class BackupPreferences(
   val themeId: String,
+  val defaultAvatarStyleId: String = com.example.domain.ModernAvatarStyle.DEFAULT.id,
   val fontSizeSp: Float,
   val fontStyleId: String,
   val fontWeightId: String = FontWeightOption.REGULAR.id,
@@ -257,6 +258,7 @@ object EncryptedBackupManager {
             preferences =
               BackupPreferences(
                 themeId = preferences.themeId,
+                defaultAvatarStyleId = preferences.defaultAvatarStyle.id,
                 fontSizeSp = preferences.fontSizeSp,
                 fontStyleId = preferences.fontStyle.id,
                 fontWeightId = preferences.fontWeight.id,
@@ -500,6 +502,7 @@ object EncryptedBackupManager {
   fun BackupPreferences.toUserPreferences(current: UserPreferences): UserPreferences =
     current.copy(
       themeId = themeId,
+      defaultAvatarStyle = com.example.domain.ModernAvatarStyle.fromId(defaultAvatarStyleId),
       fontSizeSp = fontSizeSp.coerceIn(12f, 22f),
       fontStyle = FontStyleOption.fromId(fontStyleId),
       fontWeight = FontWeightOption.fromId(fontWeightId),

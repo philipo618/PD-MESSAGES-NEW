@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Modern 5: Crystal -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#38BDF8" android:offset="0" />
+                <item android:color="#6366F1" android:offset="0.45" />
+                <item android:color="#C026D3" android:offset="0.82" />
+                <item android:color="#F472B6" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#48FFFFFF" android:pathData="M24,26 C40,12 80,12 96,26 C80,36 40,36 24,26 Z" />
+    <path android:fillColor="#28FFFFFF" android:pathData="M18,74 C44,50 76,40 104,26 L104,48 C80,62 50,74 18,92 Z" />
+</vector>

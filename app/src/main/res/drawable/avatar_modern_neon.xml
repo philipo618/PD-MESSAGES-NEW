@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Modern 4: Neon -->
+    <path android:fillColor="#060918" android:pathData="M0,0h120v120h-120z" />
+    <path android:fillColor="#00000000" android:pathData="M60,14 A46,46 0 1,1 59.99,14 Z" android:strokeWidth="6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="106"
+                android:endY="106"
+                android:startX="14"
+                android:startY="14"
+                android:type="linear">
+                <item android:color="#22D3EE" android:offset="0" />
+                <item android:color="#3B82F6" android:offset="0.45" />
+                <item android:color="#EC4899" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#00000000" android:pathData="M60,22 A38,38 0 1,1 59.99,22 Z" android:strokeColor="#AAFFFFFF" android:strokeWidth="1.5" />
+</vector>

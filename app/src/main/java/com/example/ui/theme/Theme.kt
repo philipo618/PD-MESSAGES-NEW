@@ -16,8 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.BlueDefault }
+import com.example.domain.ModernAvatarStyle
+
+val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.Galaxy }
 val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
+val LocalPdDefaultAvatarStyle = staticCompositionLocalOf { ModernAvatarStyle.DEFAULT }
 
 object PdSpacing {
   val xs = 4.dp
@@ -37,10 +40,11 @@ val PdShapes =
 
 @Composable
 fun PdMessagesTheme(
-  pdTheme: PdThemeSpec = PdThemeCatalog.BlueDefault,
+  pdTheme: PdThemeSpec = PdThemeCatalog.Galaxy,
   fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
   fontWeightOption: FontWeightOption = FontWeightOption.REGULAR,
   fontSizeSp: Float = 15f,
+  defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   content: @Composable () -> Unit,
 ) {
   val colorScheme =
@@ -93,6 +97,7 @@ fun PdMessagesTheme(
   CompositionLocalProvider(
     LocalPdTheme provides pdTheme,
     LocalPdFontWeight provides fontWeightOption,
+    LocalPdDefaultAvatarStyle provides defaultAvatarStyle,
   ) {
     MaterialTheme(
       colorScheme = colorScheme,

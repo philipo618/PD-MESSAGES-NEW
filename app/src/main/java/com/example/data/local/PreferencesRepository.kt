@@ -16,8 +16,10 @@ import com.example.audio.SentToneOption
 import com.example.domain.BubbleStyleOption
 import com.example.domain.CharacterCounterMode
 import com.example.domain.DeliveryDisplayStyle
+import com.example.domain.ModernAvatarStyle
 import com.example.ui.theme.FontStyleOption
 import com.example.ui.theme.FontWeightOption
+import com.example.ui.theme.PdThemeCatalog
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -26,7 +28,8 @@ import kotlinx.coroutines.flow.map
 private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(name = "pd_messages_prefs")
 
 data class UserPreferences(
-  val themeId: String = "blue",
+  val themeId: String = PdThemeCatalog.Galaxy.id,
+  val defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   val fontSizeSp: Float = 15f,
   val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
   val fontWeight: FontWeightOption = FontWeightOption.REGULAR,
@@ -75,6 +78,7 @@ class PreferencesRepository(private val context: Context) {
 
   private object Keys {
     val THEME_ID = stringPreferencesKey("theme_id")
+    val DEFAULT_AVATAR_STYLE = stringPreferencesKey("default_avatar_style")
     val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
     val FONT_STYLE = stringPreferencesKey("font_style")
     val FONT_WEIGHT = stringPreferencesKey("font_weight")
@@ -126,8 +130,13 @@ class PreferencesRepository(private val context: Context) {
       }
       .map { p ->
         val legacyTone = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
+        val rawThemeId = p[Keys.THEME_ID]
+        val resolvedThemeId =
+          if (rawThemeId.isNullOrBlank()) PdThemeCatalog.Galaxy.id
+          else PdThemeCatalog.findById(rawThemeId).id
           UserPreferences(
-            themeId = p[Keys.THEME_ID] ?: "blue",
+            themeId = resolvedThemeId,
+            defaultAvatarStyle = ModernAvatarStyle.fromId(p[Keys.DEFAULT_AVATAR_STYLE]),
             fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
             fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
             fontWeight = FontWeightOption.fromId(p[Keys.FONT_WEIGHT] ?: FontWeightOption.REGULAR.id),
@@ -182,7 +191,11 @@ class PreferencesRepository(private val context: Context) {
         }
 
   suspend fun updateTheme(themeId: String) {
-    context.pdDataStore.edit { it[Keys.THEME_ID] = themeId }
+    context.pdDataStore.edit { it[Keys.THEME_ID] = PdThemeCatalog.findById(themeId).id }
+  }
+
+  suspend fun updateDefaultAvatarStyle(style: ModernAvatarStyle) {
+    context.pdDataStore.edit { it[Keys.DEFAULT_AVATAR_STYLE] = style.id }
   }
 
   suspend fun updateFontSize(sizeSp: Float) {
@@ -398,6 +411,7 @@ class PreferencesRepository(private val context: Context) {
   suspend fun applyRestoredSettings(restored: UserPreferences) {
     context.pdDataStore.edit {
       it[Keys.THEME_ID] = restored.themeId
+      it[Keys.DEFAULT_AVATAR_STYLE] = restored.defaultAvatarStyle.id
       it[Keys.FONT_SIZE_SP] = restored.fontSizeSp
       it[Keys.FONT_STYLE] = restored.fontStyle.id
       it[Keys.FONT_WEIGHT] = restored.fontWeight.id

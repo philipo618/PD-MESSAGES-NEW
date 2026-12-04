@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <!-- Modern 3: Flower -->
+    <path android:pathData="M0,0h120v120h-120z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="120"
+                android:endY="120"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#2E1065" android:offset="0" />
+                <item android:color="#701A75" android:offset="0.55" />
+                <item android:color="#1E3A8A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#B8F472B6" android:pathData="M60,14 C82,18 92,42 60,60 C28,42 38,18 60,14 Z" />
+    <path android:fillColor="#B0A855F7" android:pathData="M106,60 C102,82 78,92 60,60 C78,28 102,38 106,60 Z" />
+    <path android:fillColor="#B038BDF8" android:pathData="M60,106 C38,102 28,78 60,60 C92,78 82,102 60,106 Z" />
+    <path android:fillColor="#B8EC4899" android:pathData="M14,60 C18,38 42,28 60,60 C42,92 18,82 14,60 Z" />
+    <path android:fillColor="#88FFFFFF" android:pathData="M53,60a7,7 0,1 0,14 0a7,7 0,1 0,-14 0z" />
+</vector>

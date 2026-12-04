@@ -135,7 +135,7 @@ fun SettingsScreen(
       ),
       SettingsEntry(
         title = "Chat Customization",
-        subtitle = "Bubbles, font size, font style & wallpaper",
+        subtitle = "Avatars, bubbles, font style & wallpaper",
         icon = Icons.Default.Tune,
         iconBg = Color(0xFF0891B2),
         tag = "settings_customization",
