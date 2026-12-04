@@ -1,0 +1,152 @@
+================================================================================
+PD MESSAGES v1.2.1 — SAFE SOURCE EXPORT & CHANGE MANIFEST
+================================================================================
+Generated (UTC): 2026-12-04T10:20:00Z
+Repository:      https://github.com/philipo618/PD-MESSAGES-NEW
+Target Branch:   main
+Application ID:  com.aistudio.pdmessages.pdxsmq
+Namespace:       com.example
+Version Name:    1.2.1
+Version Code:    5
+
+Expected Production Signing Certificate:
+  SHA-256: 46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c
+  SHA-1:   0603dfaa7e79a554069298ea9b12acc072a20e45
+
+--------------------------------------------------------------------------------
+1. EXPORT ARCHIVE INTEGRITY DETAILS
+--------------------------------------------------------------------------------
+Archive Filename: PD-MESSAGES-v1.2.1-source-export.zip
+Archive Size:     1342619 bytes
+Archive SHA-256:  19623c0fa593410ed238945145f3a3e63184364d71fdf75d1e7a22345613d939
+File Entries:     168 files (zipfile.testzip() passed with 0 errors)
+Excluded Items:
+  - .git/, .gradle/, .kotlin/, .build-outputs/, .idea/, build/, app/build/
+  - debug.keystore, debug.keystore.base64, .env, local.properties, *.jks, *.keystore, *.p12, *.pfx, *.pem, *.key
+  - PD_MESSAGES_Android_Studio_Project.zip, PD_MESSAGES_PreRepair_Backup.zip
+  - public/ (AI Studio pasted reference screenshots)
+  - All built APKs (only synthetic test fixture APKs in app/src/test/resources/apks/ used by unit tests are included)
+Secrets / Keystores Included: NONE (0 forbidden entries verified)
+
+--------------------------------------------------------------------------------
+2. BASELINE & ACTUAL COMPARISON AGAINST GITHUB MAIN
+--------------------------------------------------------------------------------
+Earlier Audit Baseline Referenced:
+  Commit: bcc4d2e70acbe8b182d76b1cca6c167a2c9cf2fc ("feat: implement APK signature verification")
+
+Remote main HEAD Observed via Read-Only Clone (2026-12-04):
+  Commit: 54e20bee3960bd3feeaf4528e480362ed82caaa9 ("feat: refine notification logic and audio handling")
+  Author: pd phlp <philipodickson96@gmail.com>
+  Date:   Fri Dec 4 13:11:06 2026 +0300
+
+Real File-by-File Comparison Results:
+  A) Current Workspace vs. Remote main HEAD (54e20bee3960bd3feeaf4528e480362ed82caaa9):
+     - Added in workspace:    0 source/project files (only debug.keystore & debug.keystore.base64 exist locally and are excluded from export)
+     - Modified in workspace: 0 files (100% SHA-256 match across all source, test, Gradle, workflow, and documentation files)
+     - Deleted in workspace:  0 files
+     -> Remote main commit 54e20bee ALREADY contains the exact v1.2.1 source state exported here (with GitHub Actions run 47313511255 observed in_progress on 54e20be).
+
+  B) Current Workspace / v1.2.1 Export vs. Earlier Audit Baseline (bcc4d2e70acbe8b182d76b1cca6c167a2c9cf2fc):
+     - Added files:    1
+     - Modified files: 14
+     - Deleted files:  0
+
+Repository Integrity Warning:
+  - Nothing has been pushed to GitHub from this container (this workspace has no .git directory and no GitHub write credentials).
+  - Do NOT force-overwrite remote main or delete existing repository files (such as public/ or backup zip files if intentionally tracked on remote). Integrate selectively after reviewing git status and git diff against origin/main.
+
+--------------------------------------------------------------------------------
+3. CHANGE LIST (v1.2.1 Export vs. Earlier Audit Baseline bcc4d2e)
+--------------------------------------------------------------------------------
+[ADDED FILES] (1 file)
+1. app/src/test/java/com/example/V121UpdateAndSoundRegressionTest.kt
+   Purpose: Added 6 Robolectric/JVM regression tests verifying v1.2.1 -> v1.3.0 Smart Auto Update detection, cryptographic rejection of wrong-cert/truncated APKs, UP_TO_DATE Green Pulse clearing, active-chat-only + screen-interactive + keyguard-unlocked visibility rules, navigation transition token race protection, duplicate incoming sound suppression, incoming/outgoing tone isolation, and OS SMS notification channel decoupling.
+
+[MODIFIED FILES] (14 files)
+1. app/build.gradle.kts
+   Purpose: Bumped versionCode from 4 to 5 and versionName from "1.2.0" to "1.2.1" while preserving applicationId ("com.aistudio.pdmessages.pdxsmq"), namespace ("com.example"), Room schema compatibility, and CI release signing configuration.
+
+2. app/src/main/java/com/example/telephony/ActiveChatTracker.kt
+   Purpose: Added token-guarded session tracking (ActiveSession + clearActiveChatIfMatches / clearActiveGroupIfMatches) so stale onDispose calls during Chat A -> Chat B transitions cannot clear B's active session; added isDeviceScreenInteractiveAndUnlocked (PowerManager.isInteractive && !KeyguardManager.isKeyguardLocked), isGroupActive, isConversationVisibleToUser, isGroupVisibleToUser, and context-aware emitIncomingSms.
+
+3. app/src/main/java/com/example/audio/MessageTonePlayer.kt
+   Purpose: Removed SentToneOption.SYSTEM_DEFAULT, SentToneOption.CUSTOM, ReceivedToneOption.SYSTEM_NOTIFICATION, and ReceivedToneOption.CUSTOM along with RingtoneManager/custom URI playback; retained strictly the 6 built-in .wav outgoing tones and 6 built-in .wav incoming tones; added safe migration of removed legacy tone IDs to DEFAULT; switched audio attributes to USAGE_ASSISTANCE_SONIFICATION / CONTENT_TYPE_SONIFICATION; added 10-second eventKey duplicate suppression alongside burst cooldown.
+
+4. app/src/main/java/com/example/telephony/NotificationHelper.kt
+   Purpose: Removed MessageTonePlayer / ReceivedToneOption coupling and removed manual in-app MessageTonePlayer playback from postIncomingSmsNotification so Android OS SMS/MMS notifications rely purely on NotificationChannels.
+
+5. app/src/main/java/com/example/telephony/SmsDeliverReceiver.kt
+   Purpose: Passed appContext to ActiveChatTracker.emitIncomingSms, checked ActiveChatTracker.isConversationVisibleToUser, and decoupled OS notification soundEnabled strictly to prefs.notificationsEnabled instead of in-chat sound settings.
+
+6. app/src/main/java/com/example/telephony/MmsWapPushReceiver.kt
+   Purpose: Decoupled MMS OS notification soundEnabled to prefs.notificationsEnabled without mixing in-chat tone state.
+
+7. app/src/main/java/com/example/MainActivity.kt
+   Purpose: Stopped active chat tone playback and cleared foreground state on Lifecycle.Event.ON_PAUSE / ON_STOP; re-verified ActiveChatTracker.isConversationVisibleToUser before playing incoming in-chat sound; passed deduplication eventKey; guarded edge lighting on foreground state; removed legacy onSelectMessageToneStyle wiring.
+
+8. app/src/main/java/com/example/ui/screens/ConversationScreen.kt
+   Purpose: Bound active chat session registration to lifecycle ON_RESUME / ON_PAUSE / ON_STOP / onDispose with token-guarded cleanup; gated outgoing chat sent tone playback on Lifecycle.State.RESUMED and ActiveChatTracker.isConversationVisibleToUser.
+
+9. app/src/main/java/com/example/ui/screens/GroupScreens.kt
+   Purpose: Bound active group chat registration to lifecycle ON_RESUME / ON_PAUSE / ON_STOP / onDispose with token-guarded cleanup; gated outgoing group chat sent tone playback on Lifecycle.State.RESUMED and ActiveChatTracker.isGroupVisibleToUser.
+
+10. app/src/main/java/com/example/ui/screens/SecondarySettingsScreens.kt
+    Purpose: Removed custom audio OpenDocument launchers, "Choose Custom Audio" UI buttons, and custom audio warning text; fixed the bug where selecting an outgoing tone invoked onSelectMessageToneStyle and overwrote the incoming tone selection; added key(option.id) stability and clarified in-app active-conversation switch subtitles.
+
+11. app/src/main/java/com/example/data/local/PreferencesRepository.kt
+    Purpose: Isolated updateSentTone and updateReceivedTone strictly to their own DataStore keys, cleared obsolete custom URI fields on selection, and normalized legacy removed IDs safely in applyRestoredSettings.
+
+12. app/src/test/java/com/example/MasterPromptFeatureTest.kt
+    Purpose: Updated tone option tests to assert the 6 distinct built-in outgoing tones, 6 distinct built-in incoming tones, and safe legacy ID fallback behavior.
+
+13. app/src/test/java/com/example/PdDeepRepairRegressionTest.kt
+    Purpose: Updated tone and notification regression assertions to match removal of system/custom tone options and in-app/OS notification separation.
+
+14. app/src/test/java/com/example/SoundAndQuickReplyRegressionTest.kt
+    Purpose: Updated asset/tone mapping assertions for the 12 built-in .wav resources and independent incoming/outgoing preview & playback checks.
+
+[DELETED FILES] (0 files)
+None.
+
+--------------------------------------------------------------------------------
+4. EXECUTED VERIFICATION & ACTUAL TEST RESULTS
+--------------------------------------------------------------------------------
+Executed on this exact v1.2.1 workspace state via Gradle 9.3.1:
+
+1) :app:testDebugUnitTest -> PASSED (92 total: 91 passed, 0 failed, 1 skipped)
+   - ContactAvatarAuditTest:          7/7 passed
+   - ExampleRobolectricTest:          1/1 passed
+   - ExampleUnitTest:                 1/1 passed
+   - GroupAndBulkFeatureTest:        11/11 passed
+   - MasterPromptFeatureTest:        10/10 passed
+   - PdCoreUnitTest:                  5/5 passed
+   - PdDeepRepairRegressionTest:     15/15 passed
+   - PdMessagesTest:                  6/6 passed
+   - RepairEnhancementVerificationTest: 8/8 passed
+   - SmartUpdateAndPulseRegressionTest: 6/7 passed, 1 skipped (liveGitHubReleaseApksV111AndV120VerifyAgainstPinnedPdMessagesCertificate skipped because /tmp/audit_apks not downloaded locally)
+   - SmartUpdateVerificationTest:     7/7 passed
+   - SmsEngineAndSimAuditTest:        4/4 passed
+   - SoundAndQuickReplyRegressionTest: 4/4 passed
+   - V121UpdateAndSoundRegressionTest: 6/6 passed
+
+2) :app:lintDebug -> PASSED (0 fatal lint errors)
+3) compile_applet -> PASSED
+4) :app:assembleDebug -> PASSED
+   - aapt2 dump badging verified:
+     package: name='com.aistudio.pdmessages.pdxsmq' versionCode='5' versionName='1.2.1' minSdkVersion:'24' targetSdkVersion:'36'
+   - apksigner verify passed on debug APK (debug certificate only — NOT for production release).
+
+5) :app:assembleRelease -> COMPILATION & LINT PASSED / PACKAGING BLOCKED LOCALLY
+   - Kotlin compilation, R8 minification, mergeDexRelease, and lintVitalRelease succeeded.
+   - :app:packageRelease stopped because production keystore my-upload-key.jks is stored in GitHub Actions Secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS) and is absent from this local container.
+
+--------------------------------------------------------------------------------
+5. SAFE INTEGRATION INSTRUCTIONS
+--------------------------------------------------------------------------------
+1. Clone https://github.com/philipo618/PD-MESSAGES-NEW on branch main:
+     git clone https://github.com/philipo618/PD-MESSAGES-NEW.git
+     cd PD-MESSAGES-NEW
+2. Verify current origin/main HEAD (observed at 54e20bee3960bd3feeaf4528e480362ed82caaa9) and check existing CI run:
+     https://github.com/philipo618/PD-MESSAGES-NEW/actions/runs/47313511255
+3. If applying manually into an earlier local clone (e.g., bcc4d2e), unzip PD-MESSAGES-v1.2.1-source-export.zip without deleting existing tracked repository files (do NOT use `git clean -fdx` or delete `public/` or backup archives unless intended), then inspect `git status` and `git diff` carefully before committing and pushing to `main`.
+4. Do NOT commit any keystore files, passwords, or `.env` files. Let `.github/workflows/android-build.yml` produce the production-signed `PD-MESSAGES-v1.2.1.apk` and `PD-MESSAGES-v1.2.1.apk.sha256` using existing repository secrets.
