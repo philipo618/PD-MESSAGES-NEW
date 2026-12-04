@@ -18,7 +18,6 @@ import android.os.VibratorManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.annotation.RawRes
-import com.example.R
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,37 +34,37 @@ enum class SentToneOption(
     id = "soft_digital_tap",
     label = "Soft Digital Tap",
     description = "Gentle, clean modern tap confirmation (Default)",
-    rawResId = R.raw.pd_out_soft_digital_tap,
+    rawResId = null,
   ),
   GENTLE_MESSAGE_POP(
     id = "gentle_message_pop",
     label = "Gentle Message Pop",
     description = "Warm, rounded soft acoustic pop",
-    rawResId = R.raw.pd_out_gentle_message_pop,
+    rawResId = null,
   ),
   PREMIUM_GLASS_CLICK(
     id = "premium_glass_click",
     label = "Premium Glass Click",
     description = "Crisp, delicate glassy tactile click",
-    rawResId = R.raw.pd_out_premium_glass_click,
+    rawResId = null,
   ),
   SMOOTH_CONFIRMATION(
     id = "smooth_confirmation",
     label = "Smooth Confirmation",
     description = "Soft two-note upward confirmation chime",
-    rawResId = R.raw.pd_out_smooth_confirmation,
+    rawResId = null,
   ),
   SUBTLE_MESSENGER_TONE(
     id = "subtle_messenger_tone",
     label = "Subtle Messenger Tone",
     description = "Light, low-volume modern send whisper",
-    rawResId = R.raw.pd_out_subtle_messenger_tone,
+    rawResId = null,
   ),
   MODERN_BUBBLE_POP(
     id = "modern_bubble_pop",
     label = "Modern Bubble Pop",
     description = "Smooth, polished bubble pop release",
-    rawResId = R.raw.pd_out_modern_bubble_pop,
+    rawResId = null,
   ),
   SYSTEM_DEFAULT(
     id = "system_default",
@@ -107,37 +106,37 @@ enum class ReceivedToneOption(
     id = "soft_incoming_chime",
     label = "Soft Incoming Chime",
     description = "Warm, gentle two-note incoming chime (Default)",
-    rawResId = R.raw.pd_in_soft_incoming_chime,
+    rawResId = null,
   ),
   GENTLE_GLASS_NOTIFICATION(
     id = "gentle_glass_notification",
     label = "Gentle Glass Alert",
     description = "Airy, sparkling crystal message alert",
-    rawResId = R.raw.pd_in_gentle_glass_notification,
+    rawResId = null,
   ),
   WARM_MESSAGE_ARRIVAL(
     id = "warm_message_arrival",
     label = "Warm Message Arrival",
     description = "Cozy ascending triad for calm arrivals",
-    rawResId = R.raw.pd_in_warm_message_arrival,
+    rawResId = null,
   ),
   MINIMAL_DIGITAL_BELL(
     id = "minimal_digital_bell",
     label = "Minimal Digital Bell",
     description = "Refined soft bell shimmer with low fatigue",
-    rawResId = R.raw.pd_in_minimal_digital_bell,
+    rawResId = null,
   ),
   MODERN_MESSENGER_ALERT(
     id = "modern_messenger_alert",
     label = "Modern Messenger Alert",
     description = "Polished two-tone modern messenger chime",
-    rawResId = R.raw.pd_in_modern_messenger_alert,
+    rawResId = null,
   ),
   ELEGANT_SHORT_NOTIFICATION(
     id = "elegant_short_notification",
     label = "Elegant Short Alert",
     description = "Short, polite harmonic message chime",
-    rawResId = R.raw.pd_in_elegant_short_notification,
+    rawResId = null,
   ),
   SYSTEM_NOTIFICATION(
     id = "system_notification",
@@ -444,36 +443,43 @@ object MessageTonePlayer {
     when (option) {
       SentToneOption.CUSTOM -> {
         if (!playUriRingtone(appContext, customUri, maxDurationMs = 1500L, previewKey = previewKey)) {
-          playRawAsset(
-            context = appContext,
-            resId = SentToneOption.DEFAULT.rawResId!!,
-            gain = 0.72f,
-            maxDurationMs = 450L,
-            previewKey = previewKey,
-          )
+          playFallbackSent(appContext, previewKey)
         }
       }
       SentToneOption.SYSTEM_DEFAULT -> {
-        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString().orEmpty()
-        if (!playUriRingtone(appContext, defaultUri, maxDurationMs = 1500L, previewKey = previewKey)) {
+        playFallbackSent(appContext, previewKey)
+      }
+      else -> {
+        val resId = option.rawResId ?: SentToneOption.DEFAULT.rawResId
+        if (resId != null) {
           playRawAsset(
             context = appContext,
-            resId = SentToneOption.DEFAULT.rawResId!!,
+            resId = resId,
             gain = 0.72f,
             maxDurationMs = 450L,
             previewKey = previewKey,
           )
+        } else {
+          playFallbackSent(appContext, previewKey)
         }
       }
-      else -> {
-        val resId = option.rawResId ?: SentToneOption.DEFAULT.rawResId!!
+    }
+  }
+
+  private fun playFallbackSent(context: Context, previewKey: String?) {
+    val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString().orEmpty()
+    if (!playUriRingtone(context, defaultUri, maxDurationMs = 1500L, previewKey = previewKey)) {
+      val resId = SentToneOption.DEFAULT.rawResId
+      if (resId != null) {
         playRawAsset(
-          context = appContext,
+          context = context,
           resId = resId,
           gain = 0.72f,
           maxDurationMs = 450L,
           previewKey = previewKey,
         )
+      } else {
+        if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
       }
     }
   }
@@ -500,14 +506,18 @@ object MessageTonePlayer {
         playFallbackReceivedDefault(appContext, previewKey)
       }
       else -> {
-        val resId = option.rawResId ?: ReceivedToneOption.DEFAULT.rawResId!!
-        playRawAsset(
-          context = appContext,
-          resId = resId,
-          gain = 0.88f,
-          maxDurationMs = 900L,
-          previewKey = previewKey,
-        )
+        val resId = option.rawResId ?: ReceivedToneOption.DEFAULT.rawResId
+        if (resId != null) {
+          playRawAsset(
+            context = appContext,
+            resId = resId,
+            gain = 0.88f,
+            maxDurationMs = 900L,
+            previewKey = previewKey,
+          )
+        } else {
+          playFallbackReceivedDefault(appContext, previewKey)
+        }
       }
     }
   }
@@ -515,13 +525,18 @@ object MessageTonePlayer {
   private fun playFallbackReceivedDefault(context: Context, previewKey: String?) {
     val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString().orEmpty()
     if (!playUriRingtone(context, uri, maxDurationMs = 2600L, previewKey = previewKey)) {
-      playRawAsset(
-        context = context,
-        resId = ReceivedToneOption.DEFAULT.rawResId!!,
-        gain = 0.88f,
-        maxDurationMs = 900L,
-        previewKey = previewKey,
-      )
+      val resId = ReceivedToneOption.DEFAULT.rawResId
+      if (resId != null) {
+        playRawAsset(
+          context = context,
+          resId = resId,
+          gain = 0.88f,
+          maxDurationMs = 900L,
+          previewKey = previewKey,
+        )
+      } else {
+        if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+      }
     }
   }
 
