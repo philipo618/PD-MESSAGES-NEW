@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.telephony.SubscriptionManager
@@ -187,15 +188,50 @@ class SoundAndQuickReplyRegressionTest {
     val allRawIds = (builtInOut.mapNotNull { it.rawResId } + builtInIn.mapNotNull { it.rawResId }).toSet()
     assertEquals("All 12 sound options must point to unique raw resources", 12, allRawIds.size)
 
-    allRawIds.forEach { resId ->
-      context.resources.openRawResource(resId).use { stream ->
-        val header = ByteArray(12)
-        val read = stream.read(header)
-        assertEquals(12, read)
-        assertEquals("RIFF", String(header, 0, 4))
-        assertEquals("WAVE", String(header, 8, 4))
+    fun parseAndValidateWav(resId: Int): Pair<Int, Int> {
+      val bytes = context.resources.openRawResource(resId).use { it.readBytes() }
+      assertTrue("WAV file must be larger than header + 1000 bytes", bytes.size > 1044)
+      assertEquals("RIFF", String(bytes, 0, 4))
+      assertEquals("WAVE", String(bytes, 8, 4))
+      assertEquals("fmt ", String(bytes, 12, 4))
+      fun leShort(offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+      fun leInt(offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+          ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+          ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+          ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+      assertEquals("Must be uncompressed PCM", 1, leShort(20))
+      assertEquals("Must be mono", 1, leShort(22))
+      assertEquals("Sample rate must be 48000 Hz", 48000, leInt(24))
+      assertEquals("Bits per sample must be 16", 16, leShort(34))
+      assertEquals("data", String(bytes, 36, 4))
+      val dataSize = leInt(40)
+      assertTrue("Data chunk size must match file", dataSize >= 4800 && 44 + dataSize <= bytes.size)
+      var maxAmp = 0
+      var i = 44
+      while (i + 1 < 44 + dataSize) {
+        val sample = (bytes[i].toInt() and 0xFF) or (bytes[i + 1].toInt() shl 8)
+        val absSample = kotlin.math.abs(sample)
+        if (absSample > maxAmp) maxAmp = absSample
+        i += 2
       }
+      assertTrue("Sound asset must not be silent placeholder", maxAmp > 1000)
+      val durationMs = (dataSize / 2) * 1000 / 48000
+      return durationMs to maxAmp
     }
+
+    val outDurations = builtInOut.map { parseAndValidateWav(it.rawResId!!).first }
+    val inDurations = builtInIn.map { parseAndValidateWav(it.rawResId!!).first }
+    assertTrue("Outgoing confirmations should stay brief (<= 250 ms)", outDurations.all { it in 50..250 })
+    assertTrue("Incoming alerts should be longer & distinct (>= 300 ms)", inDurations.all { it >= 300 })
+
+    // Warm up SoundPool and verify preview/stop lifecycle for both categories without error
+    MessageTonePlayer.warmUp(context)
+    MessageTonePlayer.previewSentTone(context, SentToneOption.SOFT_DIGITAL_TAP.id)
+    MessageTonePlayer.previewReceivedTone(context, ReceivedToneOption.SOFT_INCOMING_CHIME.id)
+    MessageTonePlayer.stopPlayback()
+    assertNull(MessageTonePlayer.activePreviewKey.value)
   }
 
   @Test
@@ -204,7 +240,11 @@ class SoundAndQuickReplyRegressionTest {
     val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
     shadowOf(vibrator).setHasVibrator(true)
 
+    // Ensure any prior test's 80ms haptic debounce window has elapsed
+    Thread.sleep(95)
+
     var asyncCallbackToCompleteLater: ((Boolean) -> Unit)? = null
+    var effectAtDispatchInvocation = -1
 
     composeRule.setContent {
       PdMessagesTheme {
@@ -220,7 +260,11 @@ class SoundAndQuickReplyRegressionTest {
           isDefaultSmsApp = true,
           hasSmsPermissions = true,
           onBack = {},
-          onSendMessage = { _, _, onSent -> asyncCallbackToCompleteLater = onSent },
+          onSendMessage = { _, _, onSent ->
+            // Capture vibrator state right when async SMS dispatch begins (before callback completes)
+            effectAtDispatchInvocation = shadowOf(vibrator).effectId
+            asyncCallbackToCompleteLater = onSent
+          },
           onSelectSim = {},
           onDeleteMessage = {},
           onBlockContact = {},
@@ -236,14 +280,28 @@ class SoundAndQuickReplyRegressionTest {
 
     // Async callback has NOT completed yet, yet synchronous haptic must have fired immediately!
     assertNotNull(asyncCallbackToCompleteLater)
-    assertTrue(
-      "Vibrator should fire synchronously on send tap before async SMS dispatch callback finishes",
-      shadowOf(vibrator).isVibrating,
+    assertEquals(
+      "Vibrator EFFECT_CLICK must fire synchronously on send tap before async SMS dispatch callback begins",
+      VibrationEffect.EFFECT_CLICK,
+      effectAtDispatchInvocation,
+    )
+    assertEquals(
+      "ShadowVibrator must record EFFECT_CLICK from synchronous send tap",
+      VibrationEffect.EFFECT_CLICK,
+      shadowOf(vibrator).effectId,
     )
 
     // Complete async rejection: draft must remain intact
     asyncCallbackToCompleteLater?.invoke(false)
     composeRule.waitForIdle()
+
+    // Verify disabled preference does not invoke vibrator even after debounce window
+    Thread.sleep(95)
+    @Suppress("DEPRECATION")
+    vibrator.vibrate(VibrationEffect.createOneShot(10L, 50))
+    assertEquals(10L, shadowOf(vibrator).milliseconds)
+    MessageTonePlayer.triggerSendHaptic(context, enabled = false)
+    assertEquals("Disabled outgoing haptic must not override vibrator state", 10L, shadowOf(vibrator).milliseconds)
   }
 
   @Test

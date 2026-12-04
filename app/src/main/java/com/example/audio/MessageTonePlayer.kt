@@ -18,6 +18,7 @@ import android.os.VibratorManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.annotation.RawRes
+import com.example.R
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,37 +35,37 @@ enum class SentToneOption(
     id = "soft_digital_tap",
     label = "Soft Digital Tap",
     description = "Gentle, clean modern tap confirmation (Default)",
-    rawResId = null,
+    rawResId = R.raw.pd_out_soft_digital_tap,
   ),
   GENTLE_MESSAGE_POP(
     id = "gentle_message_pop",
     label = "Gentle Message Pop",
     description = "Warm, rounded soft acoustic pop",
-    rawResId = null,
+    rawResId = R.raw.pd_out_gentle_message_pop,
   ),
   PREMIUM_GLASS_CLICK(
     id = "premium_glass_click",
     label = "Premium Glass Click",
     description = "Crisp, delicate glassy tactile click",
-    rawResId = null,
+    rawResId = R.raw.pd_out_premium_glass_click,
   ),
   SMOOTH_CONFIRMATION(
     id = "smooth_confirmation",
     label = "Smooth Confirmation",
     description = "Soft two-note upward confirmation chime",
-    rawResId = null,
+    rawResId = R.raw.pd_out_smooth_confirmation,
   ),
   SUBTLE_MESSENGER_TONE(
     id = "subtle_messenger_tone",
     label = "Subtle Messenger Tone",
     description = "Light, low-volume modern send whisper",
-    rawResId = null,
+    rawResId = R.raw.pd_out_subtle_messenger_tone,
   ),
   MODERN_BUBBLE_POP(
     id = "modern_bubble_pop",
     label = "Modern Bubble Pop",
     description = "Smooth, polished bubble pop release",
-    rawResId = null,
+    rawResId = R.raw.pd_out_modern_bubble_pop,
   ),
   SYSTEM_DEFAULT(
     id = "system_default",
@@ -106,37 +107,37 @@ enum class ReceivedToneOption(
     id = "soft_incoming_chime",
     label = "Soft Incoming Chime",
     description = "Warm, gentle two-note incoming chime (Default)",
-    rawResId = null,
+    rawResId = R.raw.pd_in_soft_incoming_chime,
   ),
   GENTLE_GLASS_NOTIFICATION(
     id = "gentle_glass_notification",
     label = "Gentle Glass Alert",
     description = "Airy, sparkling crystal message alert",
-    rawResId = null,
+    rawResId = R.raw.pd_in_gentle_glass_notification,
   ),
   WARM_MESSAGE_ARRIVAL(
     id = "warm_message_arrival",
     label = "Warm Message Arrival",
     description = "Cozy ascending triad for calm arrivals",
-    rawResId = null,
+    rawResId = R.raw.pd_in_warm_message_arrival,
   ),
   MINIMAL_DIGITAL_BELL(
     id = "minimal_digital_bell",
     label = "Minimal Digital Bell",
     description = "Refined soft bell shimmer with low fatigue",
-    rawResId = null,
+    rawResId = R.raw.pd_in_minimal_digital_bell,
   ),
   MODERN_MESSENGER_ALERT(
     id = "modern_messenger_alert",
     label = "Modern Messenger Alert",
     description = "Polished two-tone modern messenger chime",
-    rawResId = null,
+    rawResId = R.raw.pd_in_modern_messenger_alert,
   ),
   ELEGANT_SHORT_NOTIFICATION(
     id = "elegant_short_notification",
     label = "Elegant Short Alert",
     description = "Short, polite harmonic message chime",
-    rawResId = null,
+    rawResId = R.raw.pd_in_elegant_short_notification,
   ),
   SYSTEM_NOTIFICATION(
     id = "system_notification",
