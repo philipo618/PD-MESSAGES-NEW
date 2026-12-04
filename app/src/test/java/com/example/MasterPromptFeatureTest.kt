@@ -216,11 +216,13 @@ class MasterPromptFeatureTest {
 
   @Test
   fun sentAndReceivedTonesAreDistinctAndMissingCustomUriFailsSafely() {
-    assertTrue(SentToneOption.entries.size >= 5)
-    assertTrue(ReceivedToneOption.entries.size >= 5)
-    assertNotEquals(SentToneOption.CHIME.id, ReceivedToneOption.BELL_DROP.id)
-    assertEquals(SentToneOption.SOFT_POP, SentToneOption.fromId("soft"))
-    assertEquals(ReceivedToneOption.CLASSIC_NOTE, ReceivedToneOption.fromId("classic"))
+    assertEquals(8, SentToneOption.entries.size)
+    assertEquals(8, ReceivedToneOption.entries.size)
+    assertNotEquals(SentToneOption.DEFAULT.id, ReceivedToneOption.DEFAULT.id)
+    assertEquals(SentToneOption.GENTLE_MESSAGE_POP, SentToneOption.fromId("soft"))
+    assertEquals(SentToneOption.SMOOTH_CONFIRMATION, SentToneOption.fromId("classic"))
+    assertEquals(ReceivedToneOption.WARM_MESSAGE_ARRIVAL, ReceivedToneOption.fromId("classic"))
+    assertEquals(ReceivedToneOption.MODERN_MESSENGER_ALERT, ReceivedToneOption.fromId("digital_ping"))
     assertFalse(MessageTonePlayer.isCustomUriAccessible(context, ""))
     assertFalse(MessageTonePlayer.isCustomUriAccessible(context, "content://nonexistent.provider/audio/999"))
 
@@ -248,13 +250,15 @@ class MasterPromptFeatureTest {
     }
 
     composeRule.onNodeWithTag("preview_sent_tone_btn").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("sent_tone_chip_${SentToneOption.DIGITAL_BLIP.id}").performScrollTo().performClick()
+    composeRule.onNodeWithTag("preview_sent_tone_${SentToneOption.PREMIUM_GLASS_CLICK.id}").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("sent_tone_chip_${SentToneOption.SUBTLE_MESSENGER_TONE.id}").performScrollTo().performClick()
     composeRule.onNodeWithTag("preview_received_tone_btn").performScrollTo().assertIsDisplayed()
-    composeRule.onNodeWithTag("received_tone_chip_${ReceivedToneOption.SOFT_CHIME.id}").performScrollTo().performClick()
+    composeRule.onNodeWithTag("preview_received_tone_${ReceivedToneOption.GENTLE_GLASS_NOTIFICATION.id}").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("received_tone_chip_${ReceivedToneOption.GENTLE_GLASS_NOTIFICATION.id}").performScrollTo().performClick()
     composeRule.onNodeWithTag("preview_edge_lighting_btn").performScrollTo().performClick()
 
-    assertEquals(SentToneOption.DIGITAL_BLIP.id, updatedSentId)
-    assertEquals(ReceivedToneOption.SOFT_CHIME.id, updatedReceivedId)
+    assertEquals(SentToneOption.SUBTLE_MESSENGER_TONE.id, updatedSentId)
+    assertEquals(ReceivedToneOption.GENTLE_GLASS_NOTIFICATION.id, updatedReceivedId)
     assertTrue(previewEdgeTriggered)
   }
 

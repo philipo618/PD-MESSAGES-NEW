@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class NotificationActionReceiver : BroadcastReceiver() {
 
@@ -23,7 +24,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        handleAction(appContext, intent)
+        withTimeoutOrNull(8_500L) {
+          handleAction(appContext, intent)
+        }
       } finally {
         pending.finish()
       }
@@ -40,12 +43,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
     val incomingSubId = intent.getIntExtra(SmsEngine.EXTRA_SUBSCRIPTION_ID, -1)
     val action = intent.action ?: return
 
+    val appInstance = appContext as? PdMessagesApp
+    val prefsRepo = appInstance?.preferencesRepository ?: PreferencesRepository(appContext)
+
     try {
       when (action) {
         NotificationHelper.ACTION_MARK_READ -> {
           markThreadRead(appContext, address, threadId)
           NotificationHelper.cancelConversationNotification(appContext, address)
-          (appContext as? PdMessagesApp)?.let { app ->
+          appInstance?.let { app ->
             runCatching { app.smsRepository.refreshFromProvider() }
           }
         }
@@ -55,7 +61,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
               ?.getCharSequence(NotificationHelper.KEY_QUICK_REPLY)
               ?.toString()
           val replyText = rawReply?.trim().orEmpty()
-          val prefs = PreferencesRepository(appContext).preferencesFlow.first()
+          val prefs = prefsRepo.preferencesFlow.first()
 
           if (replyText.isEmpty()) {
             // Re-post the notification silently (onlyAlertOnce=true) so Android clears the stuck
@@ -75,17 +81,17 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return
           }
 
-          val db = PdDatabase.getInstance(appContext)
-          val simManager = SimManager(appContext)
+          val db = appInstance?.database ?: PdDatabase.getInstance(appContext)
           val effectiveSubId =
             if (incomingSubId > 0) incomingSubId else prefs.defaultSubscriptionId
           val engine =
-            SmsEngine(
-              context = appContext,
-              simManager = simManager,
-              localStatusDao = db.localMessageStatusDao(),
-              replyMetaDao = db.messageReplyMetaDao(),
-            )
+            appInstance?.smsEngine
+              ?: SmsEngine(
+                context = appContext,
+                simManager = SimManager(appContext),
+                localStatusDao = db.localMessageStatusDao(),
+                replyMetaDao = db.messageReplyMetaDao(),
+              )
 
           when (
             val result =

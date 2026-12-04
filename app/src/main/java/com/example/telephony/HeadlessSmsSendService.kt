@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.telephony.TelephonyManager
+import com.example.PdMessagesApp
 import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import kotlinx.coroutines.CoroutineScope
@@ -32,16 +33,17 @@ class HeadlessSmsSendService : Service() {
     if (recipient.isNotBlank() && body.isNotBlank()) {
       CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
         try {
-          val db = PdDatabase.getInstance(applicationContext)
-          val simManager = SimManager(applicationContext)
-          val prefs = PreferencesRepository(applicationContext).preferencesFlow.first()
+          val app = applicationContext as? PdMessagesApp
+          val db = app?.database ?: PdDatabase.getInstance(applicationContext)
+          val prefs = (app?.preferencesRepository ?: PreferencesRepository(applicationContext)).preferencesFlow.first()
           val engine =
-            SmsEngine(
-              context = applicationContext,
-              simManager = simManager,
-              localStatusDao = db.localMessageStatusDao(),
-              replyMetaDao = db.messageReplyMetaDao(),
-            )
+            app?.smsEngine
+              ?: SmsEngine(
+                context = applicationContext,
+                simManager = SimManager(applicationContext),
+                localStatusDao = db.localMessageStatusDao(),
+                replyMetaDao = db.messageReplyMetaDao(),
+              )
           engine.sendSms(
             recipient = recipient,
             rawBody = body,

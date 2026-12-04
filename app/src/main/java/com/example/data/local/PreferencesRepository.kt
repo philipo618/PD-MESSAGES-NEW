@@ -52,9 +52,9 @@ data class UserPreferences(
   val outgoingHapticEnabled: Boolean = true,
   val inChatIncomingSoundEnabled: Boolean = true,
   val messageToneStyle: String = "classic",
-  val sentToneId: String = SentToneOption.CHIME.id,
+  val sentToneId: String = SentToneOption.DEFAULT.id,
   val sentToneCustomUri: String = "",
-  val receivedToneId: String = ReceivedToneOption.BELL_DROP.id,
+  val receivedToneId: String = ReceivedToneOption.DEFAULT.id,
   val receivedToneCustomUri: String = "",
   val edgeLightingEnabled: Boolean = true,
   val edgeLightingStyle: String = "theme",
@@ -157,12 +157,12 @@ class PreferencesRepository(private val context: Context) {
             sentToneId =
               p[Keys.SENT_TONE_ID]?.let { SentToneOption.fromId(it).id }
                 ?: p[Keys.MESSAGE_TONE_STYLE]?.let { SentToneOption.fromId(it).id }
-                ?: SentToneOption.CHIME.id,
+                ?: SentToneOption.DEFAULT.id,
             sentToneCustomUri = p[Keys.SENT_TONE_CUSTOM_URI] ?: "",
             receivedToneId =
               p[Keys.RECEIVED_TONE_ID]?.let { ReceivedToneOption.fromId(it).id }
                 ?: p[Keys.MESSAGE_TONE_STYLE]?.let { ReceivedToneOption.fromId(it).id }
-                ?: ReceivedToneOption.BELL_DROP.id,
+                ?: ReceivedToneOption.DEFAULT.id,
             receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
             edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
@@ -325,7 +325,7 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun restoreDefaultSentTone() {
     context.pdDataStore.edit {
-      it[Keys.SENT_TONE_ID] = SentToneOption.CHIME.id
+      it[Keys.SENT_TONE_ID] = SentToneOption.DEFAULT.id
       it[Keys.SENT_TONE_CUSTOM_URI] = ""
     }
   }
@@ -342,7 +342,7 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun restoreDefaultReceivedTone() {
     context.pdDataStore.edit {
-      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.BELL_DROP.id
+      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.DEFAULT.id
       it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
     }
   }

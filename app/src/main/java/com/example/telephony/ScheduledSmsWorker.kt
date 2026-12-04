@@ -12,6 +12,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.PdMessagesApp
 import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import java.util.concurrent.TimeUnit
@@ -91,22 +92,23 @@ class ScheduledSmsWorker(
     val scheduleId = inputData.getLong(KEY_SCHEDULE_ID, -1L)
     if (scheduleId <= 0) return Result.failure()
 
-    val db = PdDatabase.getInstance(applicationContext)
+    val app = applicationContext as? PdMessagesApp
+    val db = app?.database ?: PdDatabase.getInstance(applicationContext)
     val dao = db.scheduledSmsDao()
     val entry = dao.getById(scheduleId) ?: return Result.success()
 
     // Verify it has not already been cancelled or executed
     if (entry.status != "SCHEDULED") return Result.success()
 
-    val simManager = SimManager(applicationContext)
-    val prefs = PreferencesRepository(applicationContext).preferencesFlow.first()
+    val prefs = (app?.preferencesRepository ?: PreferencesRepository(applicationContext)).preferencesFlow.first()
     val engine =
-      SmsEngine(
-        context = applicationContext,
-        simManager = simManager,
-        localStatusDao = db.localMessageStatusDao(),
-        replyMetaDao = db.messageReplyMetaDao(),
-      )
+      app?.smsEngine
+        ?: SmsEngine(
+          context = applicationContext,
+          simManager = SimManager(applicationContext),
+          localStatusDao = db.localMessageStatusDao(),
+          replyMetaDao = db.messageReplyMetaDao(),
+        )
 
     val subId =
       if (entry.subscriptionId > 0) entry.subscriptionId else prefs.defaultSubscriptionId

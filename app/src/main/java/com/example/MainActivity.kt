@@ -168,6 +168,9 @@ private fun PdMessagesRoot(
         Lifecycle.Event.ON_PAUSE -> {
           ActiveChatTracker.setAppForeground(false)
         }
+        Lifecycle.Event.ON_STOP -> {
+          MessageTonePlayer.stopPlayback()
+        }
         else -> {}
       }
     }
@@ -789,6 +792,7 @@ private fun PdMessagesRoot(
               simEnvironmentState = simEnvironmentState,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
               isDefaultSmsApp = isDefaultSmsApp,
+              hasSmsPermissions = hasSmsPermissions,
               contacts = contacts,
               hasContactsPermission = hasContactsPermission,
               onRequestContactsPermission = {

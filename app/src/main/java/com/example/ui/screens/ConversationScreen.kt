@@ -187,6 +187,7 @@ fun ConversationScreen(
   simEnvironmentState: SimEnvironmentState = SimEnvironmentState(),
   selectedSubId: Int,
   isDefaultSmsApp: Boolean,
+  hasSmsPermissions: Boolean = true,
   contacts: List<ContactInfo> = emptyList(),
   hasContactsPermission: Boolean = false,
   onRequestContactsPermission: () -> Unit = {},
@@ -347,18 +348,22 @@ fun ConversationScreen(
     }
   }
 
+  fun fireInstantSendHaptic() {
+    if (!hasSmsPermissions || simEnvironmentState.isAirplaneModeOn) return
+    MessageTonePlayer.triggerSendHaptic(
+      context = context,
+      enabled = preferences.outgoingHapticEnabled,
+    ) {
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+  }
+
   fun executeDispatch(textToSend: String, reply: ReplyTarget?, clearDraft: Boolean = true) {
     if (isSendingDispatch || textToSend.isBlank()) return
     isSendingDispatch = true
     onSendMessage(textToSend, reply) { accepted ->
       isSendingDispatch = false
       if (accepted) {
-        MessageTonePlayer.triggerSendHaptic(
-          context = context,
-          enabled = preferences.outgoingHapticEnabled,
-        ) {
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
         MessageTonePlayer.playSentIfEnabled(
           context = context,
           enabled = preferences.sentMessageSoundEnabled,
@@ -382,6 +387,7 @@ fun ConversationScreen(
       showConfirmReplyDialog = true
       return
     }
+    fireInstantSendHaptic()
     executeDispatch(textToSend, reply, clearDraft = true)
   }
 
@@ -1113,6 +1119,7 @@ fun ConversationScreen(
       onSendImmediately = { selection ->
         val formatted = selection.toFormattedSmsText()
         showContactAttachmentDialog = false
+        fireInstantSendHaptic()
         executeDispatch(formatted, activeReplyTarget, clearDraft = false)
       },
     )
@@ -1139,7 +1146,10 @@ fun ConversationScreen(
       },
       confirmButton = {
         Button(
-          onClick = { executeDispatch(draftText.trim(), target, clearDraft = true) },
+          onClick = {
+            fireInstantSendHaptic()
+            executeDispatch(draftText.trim(), target, clearDraft = true)
+          },
           colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
         ) {
           Text("Send Reply", color = Color.White)

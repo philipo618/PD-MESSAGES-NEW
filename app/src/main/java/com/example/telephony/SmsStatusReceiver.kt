@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class SmsStatusReceiver : BroadcastReceiver() {
 
@@ -41,18 +42,20 @@ class SmsStatusReceiver : BroadcastReceiver() {
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        processStatusCallback(
-          appContext = appContext,
-          action = action,
-          trackingKey = trackingKey,
-          providerUriStr = providerUriStr,
-          recipient = recipient,
-          partIndex = partIndex,
-          totalParts = totalParts,
-          resultCode = result,
-          radioErrorCode = radioErrorCode,
-          intent = intent,
-        )
+        withTimeoutOrNull(8_500L) {
+          processStatusCallback(
+            appContext = appContext,
+            action = action,
+            trackingKey = trackingKey,
+            providerUriStr = providerUriStr,
+            recipient = recipient,
+            partIndex = partIndex,
+            totalParts = totalParts,
+            resultCode = result,
+            radioErrorCode = radioErrorCode,
+            intent = intent,
+          )
+        }
       } finally {
         pendingResult.finish()
       }

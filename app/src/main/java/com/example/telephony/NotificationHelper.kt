@@ -340,8 +340,23 @@ object NotificationHelper {
     }
 
     try {
-      NotificationManagerCompat.from(context).notify(notificationId, builder.build())
-      if (!onlyAlertOnce && soundEnabled && !isSystemToneSelected) {
+      val compatMgr = NotificationManagerCompat.from(context)
+      compatMgr.notify(notificationId, builder.build())
+      val channelAllowsSound =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          val sysMgr = context.getSystemService(NotificationManager::class.java)
+          val channel = sysMgr?.getNotificationChannel(channelId)
+          (channel?.importance ?: NotificationManager.IMPORTANCE_HIGH) >=
+            NotificationManager.IMPORTANCE_DEFAULT
+        } else {
+          true
+        }
+      if (!onlyAlertOnce &&
+        soundEnabled &&
+        !isSystemToneSelected &&
+        compatMgr.areNotificationsEnabled() &&
+        channelAllowsSound
+      ) {
         MessageTonePlayer.playReceivedIfEnabled(
           context = context,
           enabled = true,

@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import com.example.audio.MessageTonePlayer
 import com.example.data.contacts.ContactsRepository
 import com.example.data.local.ContactAvatarRepository
 import com.example.data.local.GroupAndBulkRepository
@@ -55,6 +56,7 @@ class PdMessagesApp : Application() {
   override fun onCreate() {
     super.onCreate()
     NotificationHelper.ensureChannels(this)
+    MessageTonePlayer.warmUp(this)
     database = PdDatabase.getInstance(this)
     preferencesRepository = PreferencesRepository(this)
     contactsRepository = ContactsRepository(this)

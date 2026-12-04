@@ -362,8 +362,8 @@ jobs:
             exit 1
           fi
 
-          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 2 ]; then
-            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 2." >&2
+          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 4 ]; then
+            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 4." >&2
             exit 1
           fi
 
@@ -512,11 +512,11 @@ jobs:
 
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           printf '%s\n' \
-            "- Repaired notification quick reply, lock-screen visibility, and Samsung Edge Lighting guidance" \
-            "- Direct notification and Phone/Contacts navigation into the target conversation" \
-            "- Complete incoming/outgoing sound, custom tone, restore default, and outgoing haptic controls" \
-            "- Persistent Smart Auto Update discovery, background update notifications, and mandatory SHA-256 verification" \
-            "- Consolidated fixes for bulk recipient list scrolling, inbox bulk actions, OTP copy links, and SMS draft safety" \
+            "- Fixed Android 10 (Galaxy S9+) Notification Quick Reply crash caused by off-main SubscriptionManager listener initialization" \
+            "- Added instant synchronous tactile haptic feedback on Send button tap with duplicate/permission guards" \
+            "- Replaced DTMF beeps with 12 custom-engineered CC0 WAV sound effects via low-latency SoundPool (6 Outgoing + 6 Incoming)" \
+            "- Redesigned Sound Settings with per-tone preview/stop buttons, active indicators, custom audio picker, and Restore Default" \
+            "- Hardened broadcast timeout guards, OS notification channel importance checks, and lifecycle audio cleanup" \
             "" \
             "versionCode: ${VER_CODE}" \
             "sha256: ${APK_SHA256}" > "$NOTES_FILE"

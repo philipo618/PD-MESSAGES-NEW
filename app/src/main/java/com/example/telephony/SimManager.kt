@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
@@ -58,13 +60,8 @@ class SimManager(private val context: Context) {
 
   private var subListenerRegistered = false
   private var broadcastReceiverRegistered = false
-
-  private val subscriptionsListener =
-    object : SubscriptionManager.OnSubscriptionsChangedListener() {
-      override fun onSubscriptionsChanged() {
-        refreshSims()
-      }
-    }
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var subscriptionsListener: SubscriptionManager.OnSubscriptionsChangedListener? = null
 
   private val simStateBroadcastReceiver =
     object : BroadcastReceiver() {
@@ -100,19 +97,10 @@ class SimManager(private val context: Context) {
   fun startListening() {
     refreshSims()
     if (!subListenerRegistered && subscriptionManager != null && hasPhoneStatePermission()) {
-      try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          subscriptionManager.addOnSubscriptionsChangedListener(
-            ContextCompat.getMainExecutor(context),
-            subscriptionsListener,
-          )
-        } else {
-          @Suppress("DEPRECATION")
-          subscriptionManager.addOnSubscriptionsChangedListener(subscriptionsListener)
-        }
-        subListenerRegistered = true
-      } catch (_: SecurityException) {
-        // Permission revoked dynamically
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        registerSubscriptionsListenerOnMain()
+      } else {
+        mainHandler.post { registerSubscriptionsListenerOnMain() }
       }
     }
     if (!broadcastReceiverRegistered) {
@@ -136,11 +124,43 @@ class SimManager(private val context: Context) {
     }
   }
 
+  private fun registerSubscriptionsListenerOnMain() {
+    if (subListenerRegistered || subscriptionManager == null || !hasPhoneStatePermission()) return
+    try {
+      val listener =
+        subscriptionsListener
+          ?: object : SubscriptionManager.OnSubscriptionsChangedListener() {
+            override fun onSubscriptionsChanged() {
+              refreshSims()
+            }
+          }.also { subscriptionsListener = it }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        subscriptionManager.addOnSubscriptionsChangedListener(
+          ContextCompat.getMainExecutor(context),
+          listener,
+        )
+      } else {
+        @Suppress("DEPRECATION")
+        subscriptionManager.addOnSubscriptionsChangedListener(listener)
+      }
+      subListenerRegistered = true
+    } catch (_: SecurityException) {
+      // Permission revoked dynamically
+    } catch (_: Throwable) {
+      // Ignore OEM/test subscription listener errors
+    }
+  }
+
   fun stopListening() {
     if (subListenerRegistered && subscriptionManager != null) {
-      try {
-        subscriptionManager.removeOnSubscriptionsChangedListener(subscriptionsListener)
-      } catch (_: Throwable) {}
+      val listener = subscriptionsListener
+      if (listener != null) {
+        try {
+          subscriptionManager.removeOnSubscriptionsChangedListener(listener)
+        } catch (_: Throwable) {}
+      }
+      subscriptionsListener = null
       subListenerRegistered = false
     }
     if (broadcastReceiverRegistered) {

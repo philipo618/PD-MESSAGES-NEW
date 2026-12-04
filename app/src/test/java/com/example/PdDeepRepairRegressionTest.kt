@@ -536,8 +536,8 @@ class PdDeepRepairRegressionTest {
     assertFalse(saved.inChatIncomingSoundEnabled)
 
     // Disabled audio/haptic calls return cleanly without crashing
-    MessageTonePlayer.playSentIfEnabled(context, enabled = false, toneId = SentToneOption.CHIME.id)
-    MessageTonePlayer.playReceivedIfEnabled(context, enabled = false, toneId = ReceivedToneOption.BELL_DROP.id)
+    MessageTonePlayer.playSentIfEnabled(context, enabled = false, toneId = SentToneOption.DEFAULT.id)
+    MessageTonePlayer.playReceivedIfEnabled(context, enabled = false, toneId = ReceivedToneOption.DEFAULT.id)
     MessageTonePlayer.triggerSendHaptic(context, enabled = false)
     MessageTonePlayer.stopPlayback()
 
@@ -564,9 +564,9 @@ class PdDeepRepairRegressionTest {
     prefsRepo.restoreDefaultSentTone()
     prefsRepo.restoreDefaultReceivedTone()
     val restored = prefsRepo.preferencesFlow.first()
-    assertEquals(SentToneOption.CHIME.id, restored.sentToneId)
+    assertEquals(SentToneOption.DEFAULT.id, restored.sentToneId)
     assertEquals("", restored.sentToneCustomUri)
-    assertEquals(ReceivedToneOption.BELL_DROP.id, restored.receivedToneId)
+    assertEquals(ReceivedToneOption.DEFAULT.id, restored.receivedToneId)
     assertEquals("", restored.receivedToneCustomUri)
   }.let { }
 

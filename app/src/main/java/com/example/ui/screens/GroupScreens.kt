@@ -83,7 +83,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.audio.MessageTonePlayer
 import com.example.data.local.GroupConversationEntity
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.GroupMessageEntity
@@ -625,6 +629,8 @@ fun GroupConversationScreen(
 ) {
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
+  val context = LocalContext.current
+  val haptics = LocalHapticFeedback.current
   var draftText by remember { mutableStateOf("") }
   var pendingAttachmentUri by remember { mutableStateOf<Uri?>(null) }
   var pendingAttachmentMime by remember { mutableStateOf<String?>(null) }
@@ -1059,11 +1065,23 @@ fun GroupConversationScreen(
             if (isSubmitting) return@Button
             isSubmitting = true
             showConfirmSendDialog = false
+            MessageTonePlayer.triggerSendHaptic(
+              context = context,
+              enabled = preferences.outgoingHapticEnabled,
+            ) {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
             val bodyToSend = draftText.trim()
             if (mode == GroupDeliveryMode.GROUP_SMS) {
               onSendGroupSms(bodyToSend) { accepted ->
                 isSubmitting = false
                 if (accepted) {
+                  MessageTonePlayer.playSentIfEnabled(
+                    context = context,
+                    enabled = preferences.sentMessageSoundEnabled,
+                    toneId = preferences.sentToneId,
+                    customUri = preferences.sentToneCustomUri,
+                  )
                   draftText = ""
                 }
               }

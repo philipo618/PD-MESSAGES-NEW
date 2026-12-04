@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class SmsDeliverReceiver : BroadcastReceiver() {
 
@@ -49,14 +50,19 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        val groupedBySender = LinkedHashMap<String, MutableList<android.telephony.SmsMessage>>()
-        for (part in smsParts) {
-          val sender = part.displayOriginatingAddress ?: part.originatingAddress ?: "Unknown"
-          groupedBySender.getOrPut(sender) { mutableListOf() }.add(part)
-        }
+        withTimeoutOrNull(8_500L) {
+          val groupedBySender = LinkedHashMap<String, MutableList<android.telephony.SmsMessage>>()
+          for (part in smsParts) {
+            val sender = part.displayOriginatingAddress ?: part.originatingAddress ?: "Unknown"
+            groupedBySender.getOrPut(sender) { mutableListOf() }.add(part)
+          }
 
-        val db = PdDatabase.getInstance(appContext)
-        val prefs = PreferencesRepository(appContext).preferencesFlow.first()
+          val appInstance = appContext as? PdMessagesApp
+          val db = appInstance?.database ?: PdDatabase.getInstance(appContext)
+          val prefs =
+            (appInstance?.preferencesRepository ?: PreferencesRepository(appContext))
+              .preferencesFlow
+              .first()
 
         for ((sender, parts) in groupedBySender) {
           val fullBody = parts.joinToString(separator = "") { it.displayMessageBody ?: it.messageBody ?: "" }
@@ -174,6 +180,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               subscriptionId = subId,
             )
           }
+        }
         }
       } finally {
         pendingResult.finish()
