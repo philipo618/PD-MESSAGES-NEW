@@ -38,11 +38,11 @@ jobs:
     steps:
       # 1. Checkout repository directly at root
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # 2. Install Java 21 (required for AGP 9 / Robolectric SDK 36)
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -115,7 +115,9 @@ jobs:
 
       # 7. Enable Gradle caching while using the repository's own Gradle wrapper (9.3.1)
       - name: Configure Gradle wrapper caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       # 8. Prepare permanent Release keystore from GitHub Secret
       - name: Prepare Release keystore
@@ -450,7 +452,7 @@ jobs:
 
       # 16. Upload Debug APK artifact
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: PD-MESSAGES-Debug-APK
           path: |
@@ -461,7 +463,7 @@ jobs:
 
       # 17. Upload signed Release APK artifact
       - name: Upload Signed Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: PD-MESSAGES-Release-APK
           path: |
@@ -490,7 +492,7 @@ jobs:
       contents: write
     steps:
       - name: Download signed release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: PD-MESSAGES-Release-APK
           path: release-artifacts
