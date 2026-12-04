@@ -44,36 +44,37 @@ class GitHubReleaseClient(
   override suspend fun fetchLatestRelease(installedVersion: String): ReleaseFetchResult =
     withContext(Dispatchers.IO) {
       try {
-        val latestUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
-        val (code, body) = executeGet(latestUrl)
-        when (code) {
+        val listUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=20"
+        val (listCode, listBody) = executeGet(listUrl)
+        when (listCode) {
           in 200..299 -> {
-            val dto = json.decodeFromString<GitHubReleaseDto>(body)
-            val mapped = ReleaseAssetMapper.mapRelease(dto)
-              ?: return@withContext ReleaseFetchResult.NoPublishedRelease
-            ReleaseFetchResult.Found(mapped)
+            val releases = json.decodeFromString<List<GitHubReleaseDto>>(listBody)
+            val mapped =
+              releases
+                .asSequence()
+                .filter { !it.draft && !it.prerelease }
+                .mapNotNull(ReleaseAssetMapper::mapRelease)
+                .maxWithOrNull { a, b -> VersionComparator.compare(a.versionDisplay, b.versionDisplay) }
+            if (mapped != null) ReleaseFetchResult.Found(mapped)
+            else ReleaseFetchResult.NoPublishedRelease
           }
           404 -> {
-            val listUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
-            val (listCode, listBody) = executeGet(listUrl)
-            if (listCode in 200..299) {
-              val releases = json.decodeFromString<List<GitHubReleaseDto>>(listBody)
-              val mapped =
-                releases
-                  .asSequence()
-                  .filter { !it.draft && !it.prerelease }
-                  .mapNotNull(ReleaseAssetMapper::mapRelease)
-                  .maxWithOrNull { a, b -> VersionComparator.compare(a.versionDisplay, b.versionDisplay) }
-              if (mapped != null) ReleaseFetchResult.Found(mapped)
-              else ReleaseFetchResult.NoPublishedRelease
-            } else if (listCode == 403 || listCode == 429) {
-              ReleaseFetchResult.Error("GitHub update check rate limit reached. Try again later.")
-            } else {
-              ReleaseFetchResult.NoPublishedRelease
+            val latestUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
+            val (code, body) = executeGet(latestUrl)
+            when (code) {
+              in 200..299 -> {
+                val dto = json.decodeFromString<GitHubReleaseDto>(body)
+                val mapped = ReleaseAssetMapper.mapRelease(dto)
+                  ?: return@withContext ReleaseFetchResult.NoPublishedRelease
+                ReleaseFetchResult.Found(mapped)
+              }
+              404 -> ReleaseFetchResult.NoPublishedRelease
+              403, 429 -> ReleaseFetchResult.Error("GitHub rate limit reached. Please try again shortly.")
+              else -> ReleaseFetchResult.Error("Unable to reach update server (HTTP $code).")
             }
           }
           403, 429 -> ReleaseFetchResult.Error("GitHub rate limit reached. Please try again shortly.")
-          else -> ReleaseFetchResult.Error("Unable to reach update server (HTTP $code).")
+          else -> ReleaseFetchResult.Error("Unable to reach update server (HTTP $listCode).")
         }
       } catch (e: Throwable) {
         ReleaseFetchResult.Error(e.localizedMessage ?: "Network unavailable while checking updates.")

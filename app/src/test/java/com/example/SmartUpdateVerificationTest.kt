@@ -401,9 +401,10 @@ class SmartUpdateVerificationTest {
       )
     errorManager.checkForUpdates(manual = true)
     waitUntil { errorManager.uiState.value.status is UpdateStatus.Failed }
+    assertEquals(com.example.update.UpdatePhase.CHECK_FAILED, errorManager.uiState.value.phase)
     assertFalse(errorManager.uiState.value.showPulseIndicator)
 
-    // (b) Verification failure deletes file & hides pulse indicator
+    // (b) Verification failure deletes file & preserves Green Pulse indicator while blocking install
     val stubApk = createValidApkStubFile("verified_fail.apk")
     val badVerifierManager =
       UpdateManager(
@@ -445,8 +446,10 @@ class SmartUpdateVerificationTest {
 
     badVerifierManager.startDownloadAndVerify()
     waitUntil { badVerifierManager.uiState.value.status is UpdateStatus.Failed }
-    assertFalse(
-      "Pulse indicator must be cleared when verification fails",
+    assertEquals(com.example.update.UpdatePhase.VERIFICATION_FAILED, badVerifierManager.uiState.value.phase)
+    assertEquals(release, badVerifierManager.uiState.value.availableRelease)
+    assertTrue(
+      "Green Pulse availability badge must remain visible across verification failure",
       badVerifierManager.uiState.value.showPulseIndicator,
     )
     val expectedCacheApk = File(context.cacheDir, "updates/pd_messages_9.9.apk")

@@ -120,7 +120,7 @@ object ReleaseAssetMapper {
   fun mapRelease(dto: GitHubReleaseDto): AvailableReleaseInfo? {
     if (dto.draft || dto.prerelease) return null
     val tag = dto.tagName.trim()
-    if (tag.isBlank()) return null
+    if (tag.isBlank() || VersionComparator.parse(tag).isPreRelease) return null
 
     // Strictly select signed release .apk assets over HTTPS and ignore debug, unsigned, test, or unrelated files.
     val apkCandidates =
@@ -142,8 +142,8 @@ object ReleaseAssetMapper {
       apkCandidates.sortedByDescending { asset ->
         val lower = asset.name.lowercase(Locale.ROOT)
         var score = 0
+        if ("pd-messages" in lower || ("pd" in lower && "messages" in lower)) score += 6
         if ("release" in lower) score += 4
-        if ("pd" in lower || "messages" in lower) score += 2
         if ("aligned" in lower || "signed" in lower) score += 1
         score
       }.first()

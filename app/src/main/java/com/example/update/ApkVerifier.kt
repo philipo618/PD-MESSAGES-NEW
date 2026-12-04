@@ -34,12 +34,28 @@ interface PackageArchiveInspector {
 object DefaultPackageArchiveInspector : PackageArchiveInspector {
   override fun getArchiveInfo(context: Context, apkFile: File, flags: Int): PackageInfo? {
     val pm = context.packageManager
+    val primary =
+      try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+          @Suppress("DEPRECATION")
+          pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        }
+      } catch (_: Throwable) {
+        null
+      }
+    if (primary != null) return primary
+    // Defensive fallback on OEM ROMs if combined flags fail
+    @Suppress("DEPRECATION")
+    val legacyFlags = PackageManager.GET_SIGNATURES
+    if (flags == legacyFlags) return null
     return try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(legacyFlags.toLong()))
       } else {
         @Suppress("DEPRECATION")
-        pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+        pm.getPackageArchiveInfo(apkFile.absolutePath, legacyFlags)
       }
     } catch (_: Throwable) {
       null
@@ -89,6 +105,7 @@ object DefaultApkVerifier : ApkVerifierDelegate {
       requireSha256 = requireSha256,
       expectedSigningCertSha256 = expectedSigningCertSha256,
       inspector = DefaultPackageArchiveInspector,
+      verifySignatureBlock = true,
     )
 
   internal fun verifyWithInspector(
@@ -99,6 +116,7 @@ object DefaultApkVerifier : ApkVerifierDelegate {
     requireSha256: Boolean,
     expectedSigningCertSha256: String?,
     inspector: PackageArchiveInspector,
+    verifySignatureBlock: Boolean = false,
   ): ApkVerificationResult {
     if (!apkFile.exists() || apkFile.length() < 1024L) {
       return ApkVerificationResult.Failed("Downloaded APK is missing or incomplete.")
@@ -109,7 +127,11 @@ object DefaultApkVerifier : ApkVerifierDelegate {
       runCatching {
         FileInputStream(apkFile).use { fis ->
           val head = ByteArray(4)
-          fis.read(head) == 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte()
+          fis.read(head) == 4 &&
+            head[0] == 0x50.toByte() &&
+            head[1] == 0x4B.toByte() &&
+            head[2] == 0x03.toByte() &&
+            head[3] == 0x04.toByte()
         }
       }.getOrDefault(false)
     if (!magicOk) {
@@ -126,10 +148,32 @@ object DefaultApkVerifier : ApkVerifierDelegate {
       return ApkVerificationResult.Failed("Security checksum mismatch (SHA-256 verification failed). Download discarded.")
     }
 
-    // 3. Parse archive package info & verify package ID, versionCode, and signing certificate
+    // 3. Direct cryptographic APK Signature Scheme v2/v3 (and v1 fallback) verification
+    var cryptoActiveCerts = emptySet<String>()
+    var cryptoPastCerts = emptySet<String>()
+    if (verifySignatureBlock) {
+      when (val cryptoResult = ApkSigningBlockVerifier.verify(apkFile)) {
+        is ApkCryptoVerificationResult.Unsigned ->
+          return ApkVerificationResult.Failed(cryptoResult.reason)
+        is ApkCryptoVerificationResult.Failed ->
+          return ApkVerificationResult.Failed(cryptoResult.reason)
+        is ApkCryptoVerificationResult.Verified -> {
+          cryptoActiveCerts = cryptoResult.signerCertSha256Digests
+          cryptoPastCerts = cryptoResult.pastSignerCertSha256Digests
+        }
+      }
+    }
+
+    // 4. Parse archive package info & verify package ID and monotonic versionCode.
+    // Always combine GET_SIGNING_CERTIFICATES with GET_SIGNATURES on API 28+ (Android 9/10 AOSP
+    // getPackageArchiveInfo omits collectCertificates() when only GET_SIGNING_CERTIFICATES is passed).
+    @Suppress("DEPRECATION")
     val flags =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
-      else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+      } else {
+        PackageManager.GET_SIGNATURES
+      }
 
     val archiveInfo =
       inspector.getArchiveInfo(context, apkFile, flags)
@@ -152,15 +196,21 @@ object DefaultApkVerifier : ApkVerifierDelegate {
       )
     }
 
-    val archiveCerts = extractSignatureDigests(archiveInfo)
-    if (archiveCerts.isEmpty()) {
-      return ApkVerificationResult.Failed("Downloaded APK is unsigned or has no readable signing certificate.")
+    // 5. Combine OS-reported certificates with cryptographically verified v2/v3 block certificates
+    val (osActiveCerts, osPastCerts) = extractSignatureAndHistoryDigests(archiveInfo)
+    if (cryptoActiveCerts.isNotEmpty() && osActiveCerts.isNotEmpty() && osActiveCerts.none { it in cryptoActiveCerts }) {
+      return ApkVerificationResult.Failed("APK signing certificate does not match verified package signature.")
     }
 
-    val installedInfo = inspector.getInstalledInfo(context, flags)
+    val activeCerts = if (osActiveCerts.isNotEmpty()) osActiveCerts else cryptoActiveCerts
+    if (activeCerts.isEmpty()) {
+      return ApkVerificationResult.Failed("Downloaded APK is unsigned or has no readable signing certificate.")
+    }
+    val lineageCerts = activeCerts + osPastCerts + cryptoPastCerts
 
+    val installedInfo = inspector.getInstalledInfo(context, flags)
     val installedCerts = installedInfo?.let(::extractSignatureDigests).orEmpty()
-    if (installedCerts.isNotEmpty() && installedCerts.none { it in archiveCerts }) {
+    if (installedCerts.isNotEmpty() && installedCerts.none { it in lineageCerts }) {
       return ApkVerificationResult.Failed(
         "APK signing certificate does not match the installed PD MESSAGES app."
       )
@@ -168,7 +218,7 @@ object DefaultApkVerifier : ApkVerifierDelegate {
 
     if (!expectedSigningCertSha256.isNullOrBlank()) {
       val normalizedExpectedCert = normalizeFingerprint(expectedSigningCertSha256)
-      if (normalizedExpectedCert !in archiveCerts) {
+      if (normalizedExpectedCert !in lineageCerts) {
         return ApkVerificationResult.Failed(
           "APK signing certificate does not match the authorized PD MESSAGES release certificate."
         )
@@ -195,20 +245,34 @@ object DefaultApkVerifier : ApkVerifierDelegate {
     return digest.digest().joinToString("") { "%02x".format(it) }
   }
 
-  private fun extractSignatureDigests(info: PackageInfo): Set<String> {
-    val sigs: Array<out Signature> =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val signingInfo = info.signingInfo ?: return emptySet()
-        val current = signingInfo.apkContentsSigners.orEmpty()
-        if (current.isNotEmpty()) current else signingInfo.signingCertificateHistory.orEmpty()
-      } else {
-        @Suppress("DEPRECATION")
-        info.signatures.orEmpty()
+  private fun extractSignatureDigests(info: PackageInfo): Set<String> =
+    extractSignatureAndHistoryDigests(info).first
+
+  private fun extractSignatureAndHistoryDigests(info: PackageInfo): Pair<Set<String>, Set<String>> {
+    val activeSigs = linkedSetOf<Signature>()
+    val historySigs = linkedSetOf<Signature>()
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val signingInfo = info.signingInfo
+      if (signingInfo != null) {
+        activeSigs += signingInfo.apkContentsSigners.orEmpty()
+        historySigs += signingInfo.signingCertificateHistory.orEmpty()
       }
+    }
+
+    @Suppress("DEPRECATION")
+    val legacySigs = info.signatures.orEmpty()
+    if (activeSigs.isEmpty() && legacySigs.isNotEmpty()) {
+      activeSigs += legacySigs
+    }
+
     val md = MessageDigest.getInstance("SHA-256")
-    return sigs.map { sig ->
-      md.reset()
-      md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
-    }.toSet()
+    fun digestSet(sigs: Collection<Signature>): Set<String> =
+      sigs.map { sig ->
+        md.reset()
+        md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+      }.toSet()
+
+    return digestSet(activeSigs) to digestSet(historySigs)
   }
 }

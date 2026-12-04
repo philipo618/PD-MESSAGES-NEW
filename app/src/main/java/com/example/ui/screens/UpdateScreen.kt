@@ -79,7 +79,10 @@ fun UpdateScreen(
       actions = {
         IconButton(
           onClick = onCheckNow,
-          enabled = status !is UpdateStatus.Checking && status !is UpdateStatus.Downloading,
+          enabled =
+            status !is UpdateStatus.Checking &&
+              status !is UpdateStatus.Downloading &&
+              status !is UpdateStatus.Verifying,
           modifier = Modifier.testTag("update_refresh_button"),
         ) {
           Icon(
@@ -401,6 +404,38 @@ fun UpdateScreen(
           }
         }
 
+        is UpdateStatus.Verifying -> {
+          Surface(
+            color = theme.surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .border(1.dp, PdSuccessGreen.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .testTag("update_verifying_card"),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "Verifying APK signature & SHA-256…",
+                fontWeight = FontWeight.Bold,
+                color = theme.textPrimary,
+              )
+              LinearProgressIndicator(
+                color = PdSuccessGreen,
+                trackColor = theme.cardBorder,
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+              )
+              Text(
+                text = "Checking release checksum, package ID, and authorized signing certificate.",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+          }
+        }
+
         is UpdateStatus.ReadyToInstall -> {
           Surface(
             color = PdSuccessGreen.copy(alpha = 0.10f),
@@ -457,6 +492,24 @@ fun UpdateScreen(
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("cancel_update_download_btn"),
           ) {
             Text("Cancel Download", color = PdDangerRed, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+          }
+        }
+
+        is UpdateStatus.Verifying -> {
+          Button(
+            onClick = {},
+            enabled = false,
+            colors = ButtonDefaults.buttonColors(containerColor = PdSuccessGreen.copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(26.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("verifying_update_button"),
+          ) {
+            CircularProgressIndicator(
+              color = Color.White,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text("Verifying Signature…", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
           }
         }
 

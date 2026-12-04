@@ -423,7 +423,7 @@ private fun PdMessagesRoot(
                   showUpdateBadge = updateState.showPulseIndicator,
                   onOpenUpdate = {
                     vm.clearAppUpdateNotification()
-                    vm.checkForUpdates(manual = false)
+                    vm.checkForUpdates(manual = true)
                     navController.navigate(PdRoute.ApplicationUpdate)
                   },
                 )

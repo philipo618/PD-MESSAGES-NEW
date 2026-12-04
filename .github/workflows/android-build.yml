@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      release_notes:
+        description: "Optional changelog notes for GitHub Release (auto-generated from commits if blank)"
+        required: false
+        default: ""
+        type: string
   push:
     branches:
       - main
@@ -305,8 +310,8 @@ jobs:
             assembleDebug \
             assembleRelease
 
-      # 14. Verify generated APK files, package ID, version info, and SHA-256 checksums
-      - name: Verify APK metadata and compute SHA-256 checksums
+      # 14. Verify Release APK metadata & signature BEFORE packaging or computing checksums
+      - name: Verify Release APK metadata and signature
         id: apk_meta
         shell: bash
         run: |
@@ -335,6 +340,17 @@ jobs:
 
           if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
             echo "ERROR: Android SDK aapt2 not found." >&2
+            exit 1
+          fi
+
+          APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+              -type f -name apksigner | sort -V | tail -n 1 || true)
+          fi
+
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: Android SDK apksigner not found." >&2
             exit 1
           fi
 
@@ -374,13 +390,67 @@ jobs:
             exit 1
           fi
 
-          RELEASE_ASSET_APK="app/build/outputs/apk/release/PD-MESSAGES-v${VER_NAME}.apk"
-          cp "$RELEASE_APK" "$RELEASE_ASSET_APK"
+          EXPECTED_SHA256="46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c"
+          EXPECTED_SHA1="0603dfaa7e79a554069298ea9b12acc072a20e45"
 
-          sha256sum "$DEBUG_APK" > "${DEBUG_APK}.sha256"
-          sha256sum "$RELEASE_APK" > "${RELEASE_APK}.sha256"
-          sha256sum "$RELEASE_ASSET_APK" > "${RELEASE_ASSET_APK}.sha256"
+          verify_signed_apk() {
+            local target_apk="$1"
+            local out
+            out=$("$APKSIGNER" verify --min-sdk-version 24 --verbose --print-certs "$target_apk")
+            printf '%s\n' "$out"
+
+            local raw_sha256 raw_sha1 actual_sha256 actual_sha1
+            raw_sha256=$(printf '%s\n' "$out" \
+              | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
+              | head -n 1 || true)
+            raw_sha1=$(printf '%s\n' "$out" \
+              | sed -n 's/.*certificate SHA-1 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
+              | head -n 1 || true)
+
+            actual_sha256=$(printf '%s' "$raw_sha256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+            actual_sha1=$(printf '%s' "$raw_sha1" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+
+            if [ -z "$actual_sha256" ] || [ -z "$actual_sha1" ]; then
+              echo "ERROR: Could not extract certificate SHA-256 or SHA-1 fingerprint from apksigner output." >&2
+              exit 1
+            fi
+
+            if [ "$actual_sha256" != "$EXPECTED_SHA256" ] || [ "$actual_sha1" != "$EXPECTED_SHA1" ]; then
+              echo "ERROR: APK certificate ($actual_sha256 / $actual_sha1) does not match authorized PD MESSAGES certificate ($EXPECTED_SHA256 / $EXPECTED_SHA1)." >&2
+              exit 1
+            fi
+          }
+
+          # 1. Verify signed release APK BEFORE packaging or hashing
+          verify_signed_apk "$RELEASE_APK"
+
+          # 2. Package canonical versioned release APK & re-verify signature
+          RELEASE_ASSET_NAME="PD-MESSAGES-v${VER_NAME}.apk"
+          RELEASE_ASSET_APK="app/build/outputs/apk/release/${RELEASE_ASSET_NAME}"
+          cp "$RELEASE_APK" "$RELEASE_ASSET_APK"
+          verify_signed_apk "$RELEASE_ASSET_APK"
+
+          # 3. Compute SHA-256 checksums AFTER signing & verification
+          (cd app/build/outputs/apk/debug && sha256sum "app-debug.apk" > "app-debug.apk.sha256")
+          (cd app/build/outputs/apk/release && sha256sum "${RELEASE_ASSET_NAME}" > "${RELEASE_ASSET_NAME}.sha256")
+          (cd app/build/outputs/apk/release && sha256sum -c "${RELEASE_ASSET_NAME}.sha256")
+
           RELEASE_SHA256=$(cut -d' ' -f1 "${RELEASE_ASSET_APK}.sha256")
+
+          # Build dynamic release notes from optional input or commit history since previous tag
+          RELEASE_NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          if [ -n "${CUSTOM_RELEASE_NOTES:-}" ]; then
+            printf '%s\n' "$CUSTOM_RELEASE_NOTES" > "$RELEASE_NOTES_FILE"
+          else
+            PREV_TAG=$(git describe --tags --abbrev=0 --exclude "v${VER_NAME}" 2>/dev/null || true)
+            if [ -n "$PREV_TAG" ]; then
+              git log --no-merges --pretty=format:'- %s' "${PREV_TAG}..HEAD" | head -n 20 > "$RELEASE_NOTES_FILE" || true
+            fi
+            if [ ! -s "$RELEASE_NOTES_FILE" ]; then
+              printf '%s\n' "- Reliability, security, and messaging improvements for PD MESSAGES v${VER_NAME}" > "$RELEASE_NOTES_FILE"
+            fi
+          fi
+          printf '\nversionCode: %s\nsha256: %s\n' "${VER_CODE}" "${RELEASE_SHA256}" >> "$RELEASE_NOTES_FILE"
 
           {
             echo "version_name=${VER_NAME}"
@@ -389,68 +459,13 @@ jobs:
             echo "release_sha256=${RELEASE_SHA256}"
           } >> "$GITHUB_OUTPUT"
 
-          cat "${DEBUG_APK}.sha256"
           cat "${RELEASE_ASSET_APK}.sha256"
-          ls -lh "$DEBUG_APK" "$RELEASE_APK" "$RELEASE_ASSET_APK"
-          echo "APK metadata verification passed."
+          ls -lh "$DEBUG_APK" "$RELEASE_ASSET_APK"
+          echo "Release APK signature, certificate fingerprint, metadata, and SHA-256 verified."
+        env:
+          CUSTOM_RELEASE_NOTES: ${{ inputs.release_notes || '' }}
 
-      # 15. Verify Release APK signature and enforce expected PD MESSAGES v1.0.0 certificate
-      - name: Verify Release APK signature and enforce expected fingerprint
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
-          EXPECTED_SHA256="46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c"
-          EXPECTED_SHA1="0603dfaa7e79a554069298ea9b12acc072a20e45"
-
-          APKSIGNER="$ANDROID_HOME/build-tools/36.1.0/apksigner"
-          if [ ! -x "$APKSIGNER" ]; then
-            APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
-              -type f -name apksigner | sort -V | tail -n 1 || true)
-          fi
-
-          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
-            echo "ERROR: Android SDK apksigner not found." >&2
-            exit 1
-          fi
-
-          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
-          printf '%s\n' "$VERIFY_OUTPUT"
-
-          RAW_SHA256=$(printf '%s\n' "$VERIFY_OUTPUT" \
-            | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
-            | head -n 1 || true)
-          RAW_SHA1=$(printf '%s\n' "$VERIFY_OUTPUT" \
-            | sed -n 's/.*certificate SHA-1 digest:[[:space:]]*\([0-9a-fA-F:]*\).*/\1/p' \
-            | head -n 1 || true)
-
-          ACTUAL_SHA256=$(printf '%s' "$RAW_SHA256" \
-            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          ACTUAL_SHA1=$(printf '%s' "$RAW_SHA1" \
-            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          NORMALIZED_EXPECTED_SHA256=$(printf '%s' "$EXPECTED_SHA256" \
-            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          NORMALIZED_EXPECTED_SHA1=$(printf '%s' "$EXPECTED_SHA1" \
-            | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-
-          if [ -z "$ACTUAL_SHA256" ] || [ -z "$ACTUAL_SHA1" ]; then
-            echo "ERROR: Could not extract certificate SHA-256 or SHA-1 fingerprint from apksigner output." >&2
-            exit 1
-          fi
-
-          echo "Actual certificate SHA-256: $ACTUAL_SHA256"
-          echo "Actual certificate SHA-1:   $ACTUAL_SHA1"
-
-          if [ "$ACTUAL_SHA256" != "$NORMALIZED_EXPECTED_SHA256" ] || \
-             [ "$ACTUAL_SHA1" != "$NORMALIZED_EXPECTED_SHA1" ]; then
-            echo "ERROR: APK certificate ($ACTUAL_SHA256) does not match original PD MESSAGES certificate ($NORMALIZED_EXPECTED_SHA256)." >&2
-            exit 1
-          fi
-
-          echo "Release APK signature verified and matched original PD MESSAGES certificate."
-
-      # 16. Upload Debug APK artifact
+      # 15. Upload Debug APK artifact
       - name: Upload Debug APK
         uses: actions/upload-artifact@v6
         with:
@@ -461,16 +476,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 17. Upload signed Release APK artifact
+      # 16. Upload verified canonical signed Release APK artifact and generated notes
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v6
         with:
           name: PD-MESSAGES-Release-APK
           path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/apk/release/app-release.apk.sha256
             app/build/outputs/apk/release/PD-MESSAGES-v*.apk
             app/build/outputs/apk/release/PD-MESSAGES-v*.apk.sha256
+            ${{ runner.temp }}/release-notes.md
           if-no-files-found: error
           retention-days: 30
 
@@ -509,19 +523,25 @@ jobs:
           set -euo pipefail
           APK_FILE=$(find release-artifacts -type f -name "PD-MESSAGES-v${VER_NAME}.apk" | head -n 1 || true)
           SHA_FILE=$(find release-artifacts -type f -name "PD-MESSAGES-v${VER_NAME}.apk.sha256" | head -n 1 || true)
+          NOTES_FILE=$(find release-artifacts -type f -name "release-notes.md" | head -n 1 || true)
           test -n "$APK_FILE" && test -f "$APK_FILE"
           test -n "$SHA_FILE" && test -f "$SHA_FILE"
 
-          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          printf '%s\n' \
-            "- Fixed Android 10 (Galaxy S9+) Notification Quick Reply crash caused by off-main SubscriptionManager listener initialization" \
-            "- Added instant synchronous tactile haptic feedback on Send button tap with duplicate/permission guards" \
-            "- Replaced DTMF beeps with 12 custom-engineered CC0 WAV sound effects via low-latency SoundPool (6 Outgoing + 6 Incoming)" \
-            "- Redesigned Sound Settings with per-tone preview/stop buttons, active indicators, custom audio picker, and Restore Default" \
-            "- Hardened broadcast timeout guards, OS notification channel importance checks, and lifecycle audio cleanup" \
-            "" \
-            "versionCode: ${VER_CODE}" \
-            "sha256: ${APK_SHA256}" > "$NOTES_FILE"
+          COMPUTED_SHA256=$(sha256sum "$APK_FILE" | awk '{print $1}')
+          RECORDED_SHA256=$(awk '{print $1}' "$SHA_FILE")
+          if [ "$COMPUTED_SHA256" != "$APK_SHA256" ] || [ "$COMPUTED_SHA256" != "$RECORDED_SHA256" ]; then
+            echo "ERROR: Release APK checksum mismatch before publishing ($COMPUTED_SHA256 vs $RECORDED_SHA256 vs $APK_SHA256)." >&2
+            exit 1
+          fi
+
+          if [ -z "$NOTES_FILE" ] || [ ! -f "$NOTES_FILE" ]; then
+            NOTES_FILE="$RUNNER_TEMP/release-notes-fallback.md"
+            printf '%s\n' \
+              "- Verified release build for PD MESSAGES v${VER_NAME}" \
+              "" \
+              "versionCode: ${VER_CODE}" \
+              "sha256: ${APK_SHA256}" > "$NOTES_FILE"
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_FILE" "$SHA_FILE" --clobber

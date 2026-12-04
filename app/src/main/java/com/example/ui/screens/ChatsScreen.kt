@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,11 +92,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.filled.AccountCircle
 import com.example.R
 import com.example.domain.AvatarTarget
@@ -318,10 +322,10 @@ fun ChatsScreen(
                 modifier = Modifier.weight(1f, fill = false),
               )
               if (showUpdateBadge) {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 HeaderUpdatePulseBadge(
                   onClick = onOpenUpdate,
-                  modifier = Modifier.padding(end = 2.dp),
+                  modifier = Modifier.zIndex(1f),
                 )
               }
             }
@@ -1058,42 +1062,56 @@ private fun HeaderUpdatePulseBadge(
     label = "pulse_scale",
   )
 
-  Row(
+  Box(
     modifier =
       modifier
+        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
         .clip(RoundedCornerShape(50))
-        .background(Color(0xFF16A34A))
-        .border(1.dp, Color(0xFF86EFAC).copy(alpha = 0.7f), RoundedCornerShape(50))
         .clickable(onClick = onClick)
-        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .semantics(mergeDescendants = true) {
+          contentDescription = "Update available. Tap to open Application Update."
+        }
+        .padding(horizontal = 2.dp, vertical = 6.dp)
         .testTag("header_update_pill"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    contentAlignment = Alignment.Center,
   ) {
-    Box(
-      modifier = Modifier.size(14.dp),
-      contentAlignment = Alignment.Center,
+    Row(
+      modifier =
+        Modifier
+          .clip(RoundedCornerShape(50))
+          .background(Color(0xFF15803D))
+          .border(1.2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(50))
+          .padding(horizontal = 8.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       Box(
-        modifier =
-          Modifier.size(12.dp)
-            .scale(pulseScale)
-            .clip(CircleShape)
-            .background(Color(0xFF86EFAC).copy(alpha = 0.45f))
-      )
-      Box(
-        modifier =
-          Modifier.size(7.dp)
-            .clip(CircleShape)
-            .background(Color(0xFFDCFCE7))
+        modifier = Modifier.size(14.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          modifier =
+            Modifier.size(12.dp)
+              .scale(pulseScale)
+              .clip(CircleShape)
+              .background(Color(0xFF86EFAC).copy(alpha = 0.55f))
+        )
+        Box(
+          modifier =
+            Modifier.size(7.dp)
+              .clip(CircleShape)
+              .background(Color(0xFFDCFCE7))
+        )
+      }
+      Text(
+        text = "UPDATE",
+        color = Color.White,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 0.4.sp,
+        maxLines = 1,
+        softWrap = false,
       )
     }
-    Text(
-      text = "UPDATE",
-      color = Color.White,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.ExtraBold,
-      letterSpacing = 0.4.sp,
-    )
   }
 }
