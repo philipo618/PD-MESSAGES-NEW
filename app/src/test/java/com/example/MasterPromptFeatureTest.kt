@@ -215,16 +215,18 @@ class MasterPromptFeatureTest {
   // =========================================================================
 
   @Test
-  fun sentAndReceivedTonesAreDistinctAndMissingCustomUriFailsSafely() {
-    assertEquals(8, SentToneOption.entries.size)
-    assertEquals(8, ReceivedToneOption.entries.size)
+  fun sentAndReceivedTonesAreDistinctAndLegacyRemovedIdsFallbackSafely() {
+    assertEquals(6, SentToneOption.entries.size)
+    assertEquals(6, ReceivedToneOption.entries.size)
     assertNotEquals(SentToneOption.DEFAULT.id, ReceivedToneOption.DEFAULT.id)
     assertEquals(SentToneOption.GENTLE_MESSAGE_POP, SentToneOption.fromId("soft"))
     assertEquals(SentToneOption.SMOOTH_CONFIRMATION, SentToneOption.fromId("classic"))
+    assertEquals(SentToneOption.DEFAULT, SentToneOption.fromId("system_default"))
+    assertEquals(SentToneOption.DEFAULT, SentToneOption.fromId("custom"))
     assertEquals(ReceivedToneOption.WARM_MESSAGE_ARRIVAL, ReceivedToneOption.fromId("classic"))
     assertEquals(ReceivedToneOption.MODERN_MESSENGER_ALERT, ReceivedToneOption.fromId("digital_ping"))
-    assertFalse(MessageTonePlayer.isCustomUriAccessible(context, ""))
-    assertFalse(MessageTonePlayer.isCustomUriAccessible(context, "content://nonexistent.provider/audio/999"))
+    assertEquals(ReceivedToneOption.DEFAULT, ReceivedToneOption.fromId("system_notification"))
+    assertEquals(ReceivedToneOption.DEFAULT, ReceivedToneOption.fromId("custom"))
 
     var previewEdgeTriggered = false
     var updatedSentId = ""

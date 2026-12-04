@@ -47,9 +47,7 @@ class MmsWapPushReceiver : BroadcastReceiver() {
               threadId = -1L,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
-              soundEnabled = prefs.inChatIncomingSoundEnabled,
-              toneId = prefs.receivedToneId,
-              customToneUri = prefs.receivedToneCustomUri,
+              soundEnabled = prefs.notificationsEnabled,
             )
           }
           // Touch DB safely to ensure instance stays initialized if needed

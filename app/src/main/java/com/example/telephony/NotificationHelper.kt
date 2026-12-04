@@ -19,8 +19,6 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.audio.MessageTonePlayer
-import com.example.audio.ReceivedToneOption
 import com.example.domain.Categorizer
 
 object NotificationHelper {
@@ -236,7 +234,7 @@ object NotificationHelper {
     showPreview: Boolean,
     vibrate: Boolean,
     soundEnabled: Boolean = true,
-    toneId: String = ReceivedToneOption.SYSTEM_NOTIFICATION.id,
+    toneId: String = "",
     customToneUri: String = "",
     subscriptionId: Int = -1,
     onlyAlertOnce: Boolean = false,
@@ -274,9 +272,8 @@ object NotificationHelper {
         subscriptionId = subscriptionId,
       )
 
-    val isSystemToneSelected =
-      ReceivedToneOption.fromId(toneId) == ReceivedToneOption.SYSTEM_NOTIFICATION
-    val useSystemChannelSound = !onlyAlertOnce && soundEnabled && isSystemToneSelected
+    // System SMS notifications use Android's NotificationChannel audio independently from in-app chat sounds.
+    val useSystemChannelSound = !onlyAlertOnce && soundEnabled
     val channelId = resolveIncomingChannelId(useSystemChannelSound = useSystemChannelSound, vibrate = vibrate)
 
     val displayTitle = if (showPreview) senderTitle else "PD MESSAGES"
@@ -335,35 +332,12 @@ object NotificationHelper {
     if (!vibrate || onlyAlertOnce) {
       builder.setVibrate(longArrayOf(0L))
     }
-    if (onlyAlertOnce || !soundEnabled || !isSystemToneSelected) {
+    if (onlyAlertOnce || !soundEnabled) {
       builder.setSound(null)
     }
 
     try {
-      val compatMgr = NotificationManagerCompat.from(context)
-      compatMgr.notify(notificationId, builder.build())
-      val channelAllowsSound =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          val sysMgr = context.getSystemService(NotificationManager::class.java)
-          val channel = sysMgr?.getNotificationChannel(channelId)
-          (channel?.importance ?: NotificationManager.IMPORTANCE_HIGH) >=
-            NotificationManager.IMPORTANCE_DEFAULT
-        } else {
-          true
-        }
-      if (!onlyAlertOnce &&
-        soundEnabled &&
-        !isSystemToneSelected &&
-        compatMgr.areNotificationsEnabled() &&
-        channelAllowsSound
-      ) {
-        MessageTonePlayer.playReceivedIfEnabled(
-          context = context,
-          enabled = true,
-          toneId = toneId,
-          customUri = customToneUri,
-        )
-      }
+      NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     } catch (_: SecurityException) {
       // User revoked notification permission
     }

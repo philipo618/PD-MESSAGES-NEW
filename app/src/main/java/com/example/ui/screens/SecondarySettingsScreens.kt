@@ -3,8 +3,6 @@ package com.example.ui.screens
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +34,6 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -60,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,54 +133,6 @@ fun NotificationSettingsScreen(
     remember(preferences.receivedToneId) { ReceivedToneOption.fromId(preferences.receivedToneId) }
   val currentEdgeStyle =
     remember(preferences.edgeLightingStyle) { EdgeLightingStyle.fromId(preferences.edgeLightingStyle) }
-
-  val sentCustomName =
-    remember(preferences.sentToneCustomUri) {
-      MessageTonePlayer.resolveAudioDisplayName(context, preferences.sentToneCustomUri)
-    }
-  val sentCustomAccessible =
-    remember(preferences.sentToneCustomUri) {
-      preferences.sentToneCustomUri.isNotBlank() &&
-        MessageTonePlayer.isCustomUriAccessible(context, preferences.sentToneCustomUri)
-    }
-
-  val receivedCustomName =
-    remember(preferences.receivedToneCustomUri) {
-      MessageTonePlayer.resolveAudioDisplayName(context, preferences.receivedToneCustomUri)
-    }
-  val receivedCustomAccessible =
-    remember(preferences.receivedToneCustomUri) {
-      preferences.receivedToneCustomUri.isNotBlank() &&
-        MessageTonePlayer.isCustomUriAccessible(context, preferences.receivedToneCustomUri)
-    }
-
-  val pickSentCustomLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      if (uri != null) {
-        runCatching {
-          context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-          )
-        }
-        onSelectSentTone(SentToneOption.CUSTOM.id, uri.toString())
-        MessageTonePlayer.previewSentTone(context, SentToneOption.CUSTOM.id, uri.toString())
-      }
-    }
-
-  val pickReceivedCustomLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      if (uri != null) {
-        runCatching {
-          context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-          )
-        }
-        onSelectReceivedTone(ReceivedToneOption.CUSTOM.id, uri.toString())
-        MessageTonePlayer.previewReceivedTone(context, ReceivedToneOption.CUSTOM.id, uri.toString())
-      }
-    }
 
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(title = "Notifications & Tones", onBack = onBack)
@@ -268,7 +218,7 @@ fun NotificationSettingsScreen(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SettingsSwitchRow(
             title = "Outgoing / Sent Message Sound",
-            subtitle = "Soft confirmation tone when your SMS dispatches (subtle and shorter than incoming alerts)",
+            subtitle = "Soft in-app confirmation tone when sending inside an open chat (subtle and shorter than incoming alerts)",
             checked = preferences.sentMessageSoundEnabled,
             onCheckedChange = onToggleSentSound,
             tag = "notif_sent_sound_switch",
@@ -305,8 +255,7 @@ fun NotificationSettingsScreen(
               onClick = {
                 MessageTonePlayer.previewSentTone(
                   context = context,
-                  toneId = preferences.sentToneId,
-                  customUri = preferences.sentToneCustomUri,
+                  toneId = currentSentOption.id,
                 )
               },
               shape = RoundedCornerShape(12.dp),
@@ -326,65 +275,34 @@ fun NotificationSettingsScreen(
 
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SentToneOption.entries.forEach { option ->
-              val isSelected = currentSentOption == option
-              val isPlaying = activePreviewKey == "sent:${option.id}"
-              val subtitleText =
-                if (option == SentToneOption.CUSTOM) {
-                  sentCustomName ?: "Pick an audio file or ringtone from device"
-                } else {
-                  option.description
-                }
-              ToneOptionSelectorRow(
-                label = option.label,
-                description = subtitleText,
-                selected = isSelected,
-                isPlaying = isPlaying,
-                onSelect = {
-                  if (option == SentToneOption.CUSTOM && preferences.sentToneCustomUri.isBlank()) {
-                    pickSentCustomLauncher.launch(arrayOf("audio/*"))
-                  } else {
+              key(option.id) {
+                val isSelected = currentSentOption == option
+                val isPlaying = activePreviewKey == "sent:${option.id}"
+                ToneOptionSelectorRow(
+                  label = option.label,
+                  description = option.description,
+                  selected = isSelected,
+                  isPlaying = isPlaying,
+                  onSelect = {
                     onSelectSentTone(option.id, null)
-                    onSelectMessageToneStyle(option.id)
-                  }
-                },
-                onPreviewClick = {
-                  if (option == SentToneOption.CUSTOM && preferences.sentToneCustomUri.isBlank()) {
-                    pickSentCustomLauncher.launch(arrayOf("audio/*"))
-                  } else {
+                  },
+                  onPreviewClick = {
                     MessageTonePlayer.previewSentTone(
                       context = context,
                       toneId = option.id,
-                      customUri = preferences.sentToneCustomUri,
                     )
-                  }
-                },
-                rowTag = "sent_tone_chip_${option.id}",
-                previewTag = "preview_sent_tone_${option.id}",
-              )
+                  },
+                  rowTag = "sent_tone_chip_${option.id}",
+                  previewTag = "preview_sent_tone_${option.id}",
+                )
+              }
             }
           }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.End,
           ) {
-            OutlinedButton(
-              onClick = { pickSentCustomLauncher.launch(arrayOf("audio/*")) },
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f).testTag("choose_sent_custom_audio_btn"),
-            ) {
-              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text =
-                  if (sentCustomName != null) "Custom ($sentCustomName)"
-                  else "Choose Custom Audio",
-                color = theme.primary,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
             OutlinedButton(
               onClick = {
                 MessageTonePlayer.stopPlayback()
@@ -395,15 +313,6 @@ fun NotificationSettingsScreen(
             ) {
               Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
             }
-          }
-
-          if (currentSentOption == SentToneOption.CUSTOM && !sentCustomAccessible) {
-            Text(
-              text =
-                "Selected custom outgoing audio file is unavailable or inaccessible; default soft confirmation tone will play gracefully.",
-              fontSize = 11.5.sp,
-              color = PdDangerRed,
-            )
           }
         }
       }
@@ -417,7 +326,7 @@ fun NotificationSettingsScreen(
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SettingsSwitchRow(
             title = "Incoming / Received Message Sound",
-            subtitle = "Play your chosen incoming SMS alert tone on arrival (respects Ringer & DND)",
+            subtitle = "Play your chosen incoming chat sound while actively viewing a conversation (separate from Android SMS notifications)",
             checked = preferences.inChatIncomingSoundEnabled,
             onCheckedChange = onToggleInChatIncomingSound,
             tag = "notif_chat_incoming_sound_switch",
@@ -446,8 +355,7 @@ fun NotificationSettingsScreen(
               onClick = {
                 MessageTonePlayer.previewReceivedTone(
                   context = context,
-                  toneId = preferences.receivedToneId,
-                  customUri = preferences.receivedToneCustomUri,
+                  toneId = currentReceivedOption.id,
                 )
               },
               shape = RoundedCornerShape(12.dp),
@@ -467,64 +375,34 @@ fun NotificationSettingsScreen(
 
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReceivedToneOption.entries.forEach { option ->
-              val isSelected = currentReceivedOption == option
-              val isPlaying = activePreviewKey == "received:${option.id}"
-              val subtitleText =
-                if (option == ReceivedToneOption.CUSTOM) {
-                  receivedCustomName ?: "Pick an audio file or ringtone from device"
-                } else {
-                  option.description
-                }
-              ToneOptionSelectorRow(
-                label = option.label,
-                description = subtitleText,
-                selected = isSelected,
-                isPlaying = isPlaying,
-                onSelect = {
-                  if (option == ReceivedToneOption.CUSTOM && preferences.receivedToneCustomUri.isBlank()) {
-                    pickReceivedCustomLauncher.launch(arrayOf("audio/*"))
-                  } else {
+              key(option.id) {
+                val isSelected = currentReceivedOption == option
+                val isPlaying = activePreviewKey == "received:${option.id}"
+                ToneOptionSelectorRow(
+                  label = option.label,
+                  description = option.description,
+                  selected = isSelected,
+                  isPlaying = isPlaying,
+                  onSelect = {
                     onSelectReceivedTone(option.id, null)
-                  }
-                },
-                onPreviewClick = {
-                  if (option == ReceivedToneOption.CUSTOM && preferences.receivedToneCustomUri.isBlank()) {
-                    pickReceivedCustomLauncher.launch(arrayOf("audio/*"))
-                  } else {
+                  },
+                  onPreviewClick = {
                     MessageTonePlayer.previewReceivedTone(
                       context = context,
                       toneId = option.id,
-                      customUri = preferences.receivedToneCustomUri,
                     )
-                  }
-                },
-                rowTag = "received_tone_chip_${option.id}",
-                previewTag = "preview_received_tone_${option.id}",
-              )
+                  },
+                  rowTag = "received_tone_chip_${option.id}",
+                  previewTag = "preview_received_tone_${option.id}",
+                )
+              }
             }
           }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.End,
           ) {
-            OutlinedButton(
-              onClick = { pickReceivedCustomLauncher.launch(arrayOf("audio/*")) },
-              shape = RoundedCornerShape(12.dp),
-              modifier = Modifier.weight(1f).testTag("choose_received_custom_audio_btn"),
-            ) {
-              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text =
-                  if (receivedCustomName != null) "Custom ($receivedCustomName)"
-                  else "Choose Custom Audio",
-                color = theme.primary,
-                fontSize = 12.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
             OutlinedButton(
               onClick = {
                 MessageTonePlayer.stopPlayback()
@@ -535,15 +413,6 @@ fun NotificationSettingsScreen(
             ) {
               Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
             }
-          }
-
-          if (currentReceivedOption == ReceivedToneOption.CUSTOM && !receivedCustomAccessible) {
-            Text(
-              text =
-                "Selected custom incoming audio file is unavailable or inaccessible; default incoming chime will play gracefully.",
-              fontSize = 11.5.sp,
-              color = PdDangerRed,
-            )
           }
         }
       }

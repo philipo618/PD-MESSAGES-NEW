@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.audio.MessageTonePlayer
 import com.example.data.local.GroupConversationEntity
@@ -107,6 +111,7 @@ import com.example.domain.MessageStatus
 import com.example.domain.ReplyProtocol
 import com.example.domain.ResolvedWallpaper
 import com.example.domain.SimCardInfo
+import com.example.telephony.ActiveChatTracker
 import com.example.telephony.CarrierMmsCapability
 import com.example.ui.components.ChatWallpaperContainer
 import com.example.ui.components.ContactAvatar
@@ -630,7 +635,38 @@ fun GroupConversationScreen(
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val haptics = LocalHapticFeedback.current
+  val trackedGroupId = group?.groupId.orEmpty()
+
+  DisposableEffect(trackedGroupId, lifecycleOwner) {
+    var sessionToken =
+      if (trackedGroupId.isNotBlank() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        ActiveChatTracker.setActiveGroupId(trackedGroupId)
+      } else {
+        0L
+      }
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          if (trackedGroupId.isNotBlank()) {
+            sessionToken = ActiveChatTracker.setActiveGroupId(trackedGroupId)
+          }
+        }
+        Lifecycle.Event.ON_PAUSE,
+        Lifecycle.Event.ON_STOP -> {
+          ActiveChatTracker.clearActiveGroupIfMatches(trackedGroupId, sessionToken)
+          sessionToken = 0L
+        }
+        else -> {}
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      ActiveChatTracker.clearActiveGroupIfMatches(trackedGroupId, sessionToken)
+    }
+  }
   var draftText by remember { mutableStateOf("") }
   var pendingAttachmentUri by remember { mutableStateOf<Uri?>(null) }
   var pendingAttachmentMime by remember { mutableStateOf<String?>(null) }
@@ -1076,12 +1112,17 @@ fun GroupConversationScreen(
               onSendGroupSms(bodyToSend) { accepted ->
                 isSubmitting = false
                 if (accepted) {
-                  MessageTonePlayer.playSentIfEnabled(
-                    context = context,
-                    enabled = preferences.sentMessageSoundEnabled,
-                    toneId = preferences.sentToneId,
-                    customUri = preferences.sentToneCustomUri,
-                  )
+                  val visibleInGroup =
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                      trackedGroupId.isNotBlank() &&
+                      ActiveChatTracker.isGroupVisibleToUser(context, trackedGroupId)
+                  if (visibleInGroup) {
+                    MessageTonePlayer.playSentIfEnabled(
+                      context = context,
+                      enabled = preferences.sentMessageSoundEnabled,
+                      toneId = preferences.sentToneId,
+                    )
+                  }
                   draftText = ""
                 }
               }

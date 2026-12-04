@@ -120,6 +120,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.audio.MessageTonePlayer
 import com.example.data.local.UserPreferences
 import com.example.domain.AvatarTarget
@@ -208,6 +211,7 @@ fun ConversationScreen(
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val listState = rememberLazyListState()
   val haptics = LocalHapticFeedback.current
 
@@ -229,9 +233,31 @@ fun ConversationScreen(
   var pendingMmsHandoffUri by remember { mutableStateOf<Pair<Uri, String>?>(null) }
   var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
-  DisposableEffect(address) {
-    ActiveChatTracker.setActiveChatAddress(address)
-    onDispose { ActiveChatTracker.clearActiveChat() }
+  DisposableEffect(address, lifecycleOwner) {
+    var sessionToken =
+      if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        ActiveChatTracker.setActiveChatAddress(address)
+      } else {
+        0L
+      }
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          sessionToken = ActiveChatTracker.setActiveChatAddress(address)
+        }
+        Lifecycle.Event.ON_PAUSE,
+        Lifecycle.Event.ON_STOP -> {
+          ActiveChatTracker.clearActiveChatIfMatches(address, sessionToken)
+          sessionToken = 0L
+        }
+        else -> {}
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      ActiveChatTracker.clearActiveChatIfMatches(address, sessionToken)
+    }
   }
 
   val displayTitle = contactName?.takeIf { it.isNotBlank() } ?: address
@@ -364,12 +390,16 @@ fun ConversationScreen(
     onSendMessage(textToSend, reply) { accepted ->
       isSendingDispatch = false
       if (accepted) {
-        MessageTonePlayer.playSentIfEnabled(
-          context = context,
-          enabled = preferences.sentMessageSoundEnabled,
-          toneId = preferences.sentToneId,
-          customUri = preferences.sentToneCustomUri,
-        )
+        val isVisibleActiveChat =
+          lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            ActiveChatTracker.isConversationVisibleToUser(context, address)
+        if (isVisibleActiveChat) {
+          MessageTonePlayer.playSentIfEnabled(
+            context = context,
+            enabled = preferences.sentMessageSoundEnabled,
+            toneId = preferences.sentToneId,
+          )
+        }
         if (clearDraft) {
           draftText = ""
           activeReplyTarget = null

@@ -167,8 +167,10 @@ private fun PdMessagesRoot(
         }
         Lifecycle.Event.ON_PAUSE -> {
           ActiveChatTracker.setAppForeground(false)
+          MessageTonePlayer.stopPlayback()
         }
         Lifecycle.Event.ON_STOP -> {
+          ActiveChatTracker.setAppForeground(false)
           MessageTonePlayer.stopPlayback()
         }
         else -> {}
@@ -177,6 +179,7 @@ private fun PdMessagesRoot(
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose {
       ActiveChatTracker.setAppForeground(false)
+      MessageTonePlayer.stopPlayback()
       lifecycleOwner.lifecycle.removeObserver(observer)
     }
   }
@@ -185,15 +188,18 @@ private fun PdMessagesRoot(
     ActiveChatTracker.incomingEvents.collect { event ->
       val p = latestPrefs
       if (!event.isMuted) {
-        if (event.isActiveChat && p.inChatIncomingSoundEnabled) {
+        val visibleInActiveChat =
+          event.isActiveChat &&
+            ActiveChatTracker.isConversationVisibleToUser(context, event.senderAddress)
+        if (visibleInActiveChat && p.inChatIncomingSoundEnabled) {
           MessageTonePlayer.playReceivedIfEnabled(
             context = context,
             enabled = true,
             toneId = p.receivedToneId,
-            customUri = p.receivedToneCustomUri,
+            eventKey = "${event.normalizedKey}|${event.timestamp}",
           )
         }
-        if (p.edgeLightingEnabled) {
+        if (p.edgeLightingEnabled && ActiveChatTracker.isAppInForeground()) {
           isPreviewEdgeLighting = false
           edgeLightingTriggerKey = System.currentTimeMillis()
         }
@@ -915,7 +921,6 @@ private fun PdMessagesRoot(
               onToggleSentSound = vm::updateSentMessageSound,
               onToggleOutgoingHaptic = vm::updateOutgoingHapticEnabled,
               onToggleInChatIncomingSound = vm::updateInChatIncomingSound,
-              onSelectMessageToneStyle = vm::updateMessageToneStyle,
               onSelectSentTone = vm::updateSentTone,
               onSelectReceivedTone = vm::updateReceivedTone,
               onRestoreDefaultSentTone = vm::restoreDefaultSentTone,

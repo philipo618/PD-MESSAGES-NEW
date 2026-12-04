@@ -158,12 +158,13 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             senderAddress = sender,
             timestamp = timestamp,
             isMuted = isMuted,
+            context = appContext,
           )
           (appContext as? PdMessagesApp)?.let { app ->
             runCatching { app.smsRepository.refreshFromProvider() }
           }
 
-          val isActiveChat = ActiveChatTracker.isChatActive(sender)
+          val isActiveChat = ActiveChatTracker.isConversationVisibleToUser(appContext, sender)
           if (prefs.notificationsEnabled && !isMuted && !isActiveChat) {
             val contactName = lookupContactName(appContext, sender) ?: sender
             NotificationHelper.postIncomingSmsNotification(
@@ -174,9 +175,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               threadId = threadId,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
-              soundEnabled = prefs.inChatIncomingSoundEnabled,
-              toneId = prefs.receivedToneId,
-              customToneUri = prefs.receivedToneCustomUri,
+              soundEnabled = prefs.notificationsEnabled,
               subscriptionId = subId,
             )
           }

@@ -5,17 +5,13 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.media.SoundPool
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.annotation.RawRes
 import com.example.R
@@ -29,7 +25,7 @@ enum class SentToneOption(
   val id: String,
   val label: String,
   val description: String,
-  @RawRes val rawResId: Int? = null,
+  @RawRes val rawResId: Int,
 ) {
   SOFT_DIGITAL_TAP(
     id = "soft_digital_tap",
@@ -67,18 +63,6 @@ enum class SentToneOption(
     description = "Smooth, polished bubble pop release",
     rawResId = R.raw.pd_out_modern_bubble_pop,
   ),
-  SYSTEM_DEFAULT(
-    id = "system_default",
-    label = "System Default",
-    description = "Device default notification sound",
-    rawResId = null,
-  ),
-  CUSTOM(
-    id = "custom",
-    label = "Custom Audio",
-    description = "Selected device ringtone or audio file",
-    rawResId = null,
-  ),
   ;
 
   companion object {
@@ -87,7 +71,7 @@ enum class SentToneOption(
     fun fromId(id: String?): SentToneOption {
       val clean = id?.trim()?.lowercase().orEmpty()
       return when (clean) {
-        "", "chime" -> DEFAULT
+        "", "chime", "system_default", "custom" -> DEFAULT
         "soft", "soft_pop" -> GENTLE_MESSAGE_POP
         "classic", "classic_tick" -> SMOOTH_CONFIRMATION
         "digital", "digital_blip" -> SUBTLE_MESSENGER_TONE
@@ -101,7 +85,7 @@ enum class ReceivedToneOption(
   val id: String,
   val label: String,
   val description: String,
-  @RawRes val rawResId: Int? = null,
+  @RawRes val rawResId: Int,
 ) {
   SOFT_INCOMING_CHIME(
     id = "soft_incoming_chime",
@@ -139,18 +123,6 @@ enum class ReceivedToneOption(
     description = "Short, polite harmonic message chime",
     rawResId = R.raw.pd_in_elegant_short_notification,
   ),
-  SYSTEM_NOTIFICATION(
-    id = "system_notification",
-    label = "System Notification",
-    description = "Device default SMS/notification tone",
-    rawResId = null,
-  ),
-  CUSTOM(
-    id = "custom",
-    label = "Custom Audio",
-    description = "Selected device ringtone or audio file",
-    rawResId = null,
-  ),
   ;
 
   companion object {
@@ -159,7 +131,7 @@ enum class ReceivedToneOption(
     fun fromId(id: String?): ReceivedToneOption {
       val clean = id?.trim()?.lowercase().orEmpty()
       return when (clean) {
-        "", "bell_drop" -> DEFAULT
+        "", "bell_drop", "system_notification", "custom" -> DEFAULT
         "soft", "soft_chime" -> GENTLE_GLASS_NOTIFICATION
         "classic", "classic_note" -> WARM_MESSAGE_ARRIVAL
         "digital", "digital_ping" -> MODERN_MESSENGER_ALERT
@@ -172,10 +144,12 @@ enum class ReceivedToneOption(
 object MessageTonePlayer {
 
   private const val BURST_COOLDOWN_MS = 450L
+  private const val EVENT_DEDUP_WINDOW_MS = 10_000L
   private const val HAPTIC_DEBOUNCE_MS = 80L
   private val lastSentToneMs = AtomicLong(0L)
   private val lastReceivedToneMs = AtomicLong(0L)
   private val lastHapticMs = AtomicLong(0L)
+  private val recentPlayedEventKeys = ConcurrentHashMap<String, Long>()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val playbackLock = Any()
   private val soundPoolLock = Any()
@@ -187,14 +161,13 @@ object MessageTonePlayer {
 
   private var activeStreamId: Int = 0
   private var activeMediaPlayer: MediaPlayer? = null
-  private var activeRingtone: Ringtone? = null
 
   private val _activePreviewKey = MutableStateFlow<String?>(null)
   val activePreviewKey: StateFlow<String?> = _activePreviewKey.asStateFlow()
 
-  private val notificationAudioAttrs: AudioAttributes by lazy {
+  private val inAppChatAudioAttrs: AudioAttributes by lazy {
     AudioAttributes.Builder()
-      .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+      .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
       .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
       .build()
   }
@@ -207,7 +180,7 @@ object MessageTonePlayer {
         val pool =
           SoundPool.Builder()
             .setMaxStreams(2)
-            .setAudioAttributes(notificationAudioAttrs)
+            .setAudioAttributes(inAppChatAudioAttrs)
             .build()
         pool.setOnLoadCompleteListener { _, sampleId, status ->
           if (status == 0 && sampleId > 0) {
@@ -216,8 +189,8 @@ object MessageTonePlayer {
         }
         soundPool = pool
         val allResIds =
-          (SentToneOption.entries.mapNotNull { it.rawResId } +
-            ReceivedToneOption.entries.mapNotNull { it.rawResId })
+          (SentToneOption.entries.map { it.rawResId } +
+            ReceivedToneOption.entries.map { it.rawResId })
             .distinct()
         allResIds.forEach { resId ->
           runCatching {
@@ -231,6 +204,7 @@ object MessageTonePlayer {
 
   fun releaseAll() {
     stopPlayback()
+    recentPlayedEventKeys.clear()
     synchronized(soundPoolLock) {
       runCatching { soundPool?.release() }
       soundPool = null
@@ -254,8 +228,6 @@ object MessageTonePlayer {
         runCatching { mp.release() }
       }
       activeMediaPlayer = null
-      runCatching { activeRingtone?.stop() }
-      activeRingtone = null
       _activePreviewKey.value = null
     }
   }
@@ -265,13 +237,15 @@ object MessageTonePlayer {
     enabled: Boolean,
     toneId: String,
     customUri: String = "",
+    eventKey: String? = null,
   ) {
     if (!enabled) return
     val now = System.currentTimeMillis()
+    if (!claimDedupKey("sent:$eventKey", now)) return
     val prev = lastSentToneMs.get()
     if (now - prev < BURST_COOLDOWN_MS) return
     if (!lastSentToneMs.compareAndSet(prev, now)) return
-    playSentToneInternal(context, SentToneOption.fromId(toneId), customUri, previewKey = null)
+    playSentToneInternal(context, SentToneOption.fromId(toneId), previewKey = null)
   }
 
   fun previewSentTone(
@@ -285,7 +259,7 @@ object MessageTonePlayer {
       stopPlayback()
       return
     }
-    playSentToneInternal(context, option, customUri, previewKey = key)
+    playSentToneInternal(context, option, previewKey = key)
   }
 
   fun playReceivedIfEnabled(
@@ -293,13 +267,15 @@ object MessageTonePlayer {
     enabled: Boolean,
     toneId: String,
     customUri: String = "",
+    eventKey: String? = null,
   ) {
     if (!enabled) return
     val now = System.currentTimeMillis()
+    if (!claimDedupKey("rx:$eventKey", now)) return
     val prev = lastReceivedToneMs.get()
     if (now - prev < BURST_COOLDOWN_MS) return
     if (!lastReceivedToneMs.compareAndSet(prev, now)) return
-    playReceivedToneInternal(context, ReceivedToneOption.fromId(toneId), customUri, previewKey = null)
+    playReceivedToneInternal(context, ReceivedToneOption.fromId(toneId), previewKey = null)
   }
 
   fun previewReceivedTone(
@@ -313,7 +289,13 @@ object MessageTonePlayer {
       stopPlayback()
       return
     }
-    playReceivedToneInternal(context, option, customUri, previewKey = key)
+    playReceivedToneInternal(context, option, previewKey = key)
+  }
+
+  private fun claimDedupKey(key: String, nowMs: Long): Boolean {
+    if (key.endsWith(":null")) return true
+    recentPlayedEventKeys.entries.removeIf { nowMs - it.value > EVENT_DEDUP_WINDOW_MS }
+    return recentPlayedEventKeys.putIfAbsent(key, nowMs) == null
   }
 
   fun triggerSendHaptic(
@@ -385,37 +367,10 @@ object MessageTonePlayer {
       context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
-  fun resolveAudioDisplayName(context: Context, uriString: String): String? {
-    if (uriString.isBlank()) return null
-    return runCatching {
-      val uri = Uri.parse(uriString)
-      val ringtone = RingtoneManager.getRingtone(context, uri)
-      val title = ringtone?.getTitle(context)?.takeIf { it.isNotBlank() }
-      if (title != null) return@runCatching title
-      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
-      }
-    }.getOrNull()
-  }
-
-  fun isCustomUriAccessible(context: Context, uriString: String): Boolean {
-    if (uriString.isBlank()) return false
-    return runCatching {
-      val uri = Uri.parse(uriString)
-      if (uri.scheme == "content" && uri.authority?.contains("settings") == true) {
-        RingtoneManager.getRingtone(context, uri) != null
-      } else {
-        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true }
-          ?: (RingtoneManager.getRingtone(context, uri) != null)
-      }
-    }.getOrDefault(false)
-  }
-
   private fun isAudioMutedBySystem(context: Context): Boolean {
     val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     if (am != null) {
       if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return true
-      if (am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) return true
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -432,7 +387,6 @@ object MessageTonePlayer {
   private fun playSentToneInternal(
     context: Context,
     option: SentToneOption,
-    customUri: String,
     previewKey: String?,
   ) {
     if (previewKey == null && isAudioMutedBySystem(context)) return
@@ -441,54 +395,18 @@ object MessageTonePlayer {
     stopPlayback()
     _activePreviewKey.value = previewKey
 
-    when (option) {
-      SentToneOption.CUSTOM -> {
-        if (!playUriRingtone(appContext, customUri, maxDurationMs = 1500L, previewKey = previewKey)) {
-          playFallbackSent(appContext, previewKey)
-        }
-      }
-      SentToneOption.SYSTEM_DEFAULT -> {
-        playFallbackSent(appContext, previewKey)
-      }
-      else -> {
-        val resId = option.rawResId ?: SentToneOption.DEFAULT.rawResId
-        if (resId != null) {
-          playRawAsset(
-            context = appContext,
-            resId = resId,
-            gain = 0.72f,
-            maxDurationMs = 450L,
-            previewKey = previewKey,
-          )
-        } else {
-          playFallbackSent(appContext, previewKey)
-        }
-      }
-    }
-  }
-
-  private fun playFallbackSent(context: Context, previewKey: String?) {
-    val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString().orEmpty()
-    if (!playUriRingtone(context, defaultUri, maxDurationMs = 1500L, previewKey = previewKey)) {
-      val resId = SentToneOption.DEFAULT.rawResId
-      if (resId != null) {
-        playRawAsset(
-          context = context,
-          resId = resId,
-          gain = 0.72f,
-          maxDurationMs = 450L,
-          previewKey = previewKey,
-        )
-      } else {
-        if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
-      }
-    }
+    playRawAsset(
+      context = appContext,
+      resId = option.rawResId,
+      gain = 0.72f,
+      maxDurationMs = 450L,
+      previewKey = previewKey,
+    )
   }
 
   private fun playReceivedToneInternal(
     context: Context,
     option: ReceivedToneOption,
-    customUri: String,
     previewKey: String?,
   ) {
     if (previewKey == null && isAudioMutedBySystem(context)) return
@@ -497,48 +415,13 @@ object MessageTonePlayer {
     stopPlayback()
     _activePreviewKey.value = previewKey
 
-    when (option) {
-      ReceivedToneOption.CUSTOM -> {
-        if (!playUriRingtone(appContext, customUri, maxDurationMs = 2600L, previewKey = previewKey)) {
-          playFallbackReceivedDefault(appContext, previewKey)
-        }
-      }
-      ReceivedToneOption.SYSTEM_NOTIFICATION -> {
-        playFallbackReceivedDefault(appContext, previewKey)
-      }
-      else -> {
-        val resId = option.rawResId ?: ReceivedToneOption.DEFAULT.rawResId
-        if (resId != null) {
-          playRawAsset(
-            context = appContext,
-            resId = resId,
-            gain = 0.88f,
-            maxDurationMs = 900L,
-            previewKey = previewKey,
-          )
-        } else {
-          playFallbackReceivedDefault(appContext, previewKey)
-        }
-      }
-    }
-  }
-
-  private fun playFallbackReceivedDefault(context: Context, previewKey: String?) {
-    val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.toString().orEmpty()
-    if (!playUriRingtone(context, uri, maxDurationMs = 2600L, previewKey = previewKey)) {
-      val resId = ReceivedToneOption.DEFAULT.rawResId
-      if (resId != null) {
-        playRawAsset(
-          context = context,
-          resId = resId,
-          gain = 0.88f,
-          maxDurationMs = 900L,
-          previewKey = previewKey,
-        )
-      } else {
-        if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
-      }
-    }
+    playRawAsset(
+      context = appContext,
+      resId = option.rawResId,
+      gain = 0.88f,
+      maxDurationMs = 900L,
+      previewKey = previewKey,
+    )
   }
 
   private fun playRawAsset(
@@ -568,14 +451,13 @@ object MessageTonePlayer {
       }
     }
 
-    // Fallback when SoundPool has not completed async decode yet or in non-native environments:
-    // Create & play MediaPlayer safely on Main Looper so background BroadcastReceivers never throw Looper errors.
+    // Fallback when SoundPool has not completed async decode yet or in non-native environments.
     runOnMainThread {
       runCatching {
         val afd = context.resources.openRawResourceFd(resId) ?: return@runCatching
         val mp = MediaPlayer()
         try {
-          mp.setAudioAttributes(notificationAudioAttrs)
+          mp.setAudioAttributes(inAppChatAudioAttrs)
           mp.setVolume(gain, gain)
           mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
         } finally {
@@ -625,47 +507,6 @@ object MessageTonePlayer {
         }
       }
     }
-  }
-
-  private fun playUriRingtone(
-    context: Context,
-    uriString: String,
-    maxDurationMs: Long,
-    previewKey: String?,
-  ): Boolean {
-    if (uriString.isBlank()) return false
-    val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
-    val canAccess = isCustomUriAccessible(context, uriString)
-    if (!canAccess) return false
-
-    runOnMainThread {
-      runCatching {
-        val ringtone: Ringtone = RingtoneManager.getRingtone(context, uri) ?: return@runCatching
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-          ringtone.isLooping = false
-        }
-        ringtone.audioAttributes = notificationAudioAttrs
-        synchronized(playbackLock) {
-          runCatching { activeRingtone?.stop() }
-          activeRingtone = ringtone
-        }
-        ringtone.play()
-        postDelayedToken(maxDurationMs) {
-          synchronized(playbackLock) {
-            if (activeRingtone === ringtone) {
-              runCatching { ringtone.stop() }
-              activeRingtone = null
-              if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
-            }
-          }
-        }
-      }.onFailure {
-        synchronized(playbackLock) {
-          if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
-        }
-      }
-    }
-    return true
   }
 
   private fun runOnMainThread(action: () -> Unit) {

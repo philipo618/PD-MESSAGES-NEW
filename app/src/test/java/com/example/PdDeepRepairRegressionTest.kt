@@ -521,16 +521,24 @@ class PdDeepRepairRegressionTest {
 
   @Test
   fun toneAndHapticPreferencesPersistRestoreDefaultsAndBackupRoundTrip(): Unit = runBlocking {
-    prefsRepo.updateSentTone(SentToneOption.CUSTOM.id, "content://media/custom_sent")
-    prefsRepo.updateReceivedTone(ReceivedToneOption.CUSTOM.id, "content://media/custom_rx")
+    prefsRepo.updateSentTone("custom", "content://media/custom_sent")
+    prefsRepo.updateReceivedTone("system_notification", "content://media/custom_rx")
+    val legacySanitized = prefsRepo.preferencesFlow.first()
+    assertEquals(SentToneOption.DEFAULT.id, legacySanitized.sentToneId)
+    assertEquals("", legacySanitized.sentToneCustomUri)
+    assertEquals(ReceivedToneOption.DEFAULT.id, legacySanitized.receivedToneId)
+    assertEquals("", legacySanitized.receivedToneCustomUri)
+
+    prefsRepo.updateSentTone(SentToneOption.MODERN_BUBBLE_POP.id)
+    prefsRepo.updateReceivedTone(ReceivedToneOption.MINIMAL_DIGITAL_BELL.id)
     prefsRepo.updateOutgoingHapticEnabled(false)
     prefsRepo.updateSentMessageSound(false)
     prefsRepo.updateInChatIncomingSound(false)
 
     val saved = prefsRepo.preferencesFlow.first()
-    assertEquals(SentToneOption.CUSTOM.id, saved.sentToneId)
-    assertEquals("content://media/custom_sent", saved.sentToneCustomUri)
-    assertEquals(ReceivedToneOption.CUSTOM.id, saved.receivedToneId)
+    assertEquals(SentToneOption.MODERN_BUBBLE_POP.id, saved.sentToneId)
+    assertEquals("", saved.sentToneCustomUri)
+    assertEquals(ReceivedToneOption.MINIMAL_DIGITAL_BELL.id, saved.receivedToneId)
     assertFalse(saved.outgoingHapticEnabled)
     assertFalse(saved.sentMessageSoundEnabled)
     assertFalse(saved.inChatIncomingSoundEnabled)

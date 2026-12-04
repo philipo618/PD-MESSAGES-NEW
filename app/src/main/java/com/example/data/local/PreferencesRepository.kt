@@ -158,12 +158,12 @@ class PreferencesRepository(private val context: Context) {
               p[Keys.SENT_TONE_ID]?.let { SentToneOption.fromId(it).id }
                 ?: p[Keys.MESSAGE_TONE_STYLE]?.let { SentToneOption.fromId(it).id }
                 ?: SentToneOption.DEFAULT.id,
-            sentToneCustomUri = p[Keys.SENT_TONE_CUSTOM_URI] ?: "",
+            sentToneCustomUri = "",
             receivedToneId =
               p[Keys.RECEIVED_TONE_ID]?.let { ReceivedToneOption.fromId(it).id }
                 ?: p[Keys.MESSAGE_TONE_STYLE]?.let { ReceivedToneOption.fromId(it).id }
                 ?: ReceivedToneOption.DEFAULT.id,
-            receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
+            receivedToneCustomUri = "",
             edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
@@ -317,9 +317,7 @@ class PreferencesRepository(private val context: Context) {
     val safe = SentToneOption.fromId(toneId)
     context.pdDataStore.edit {
       it[Keys.SENT_TONE_ID] = safe.id
-      if (customUri != null) {
-        it[Keys.SENT_TONE_CUSTOM_URI] = customUri
-      }
+      it[Keys.SENT_TONE_CUSTOM_URI] = ""
     }
   }
 
@@ -334,9 +332,7 @@ class PreferencesRepository(private val context: Context) {
     val safe = ReceivedToneOption.fromId(toneId)
     context.pdDataStore.edit {
       it[Keys.RECEIVED_TONE_ID] = safe.id
-      if (customUri != null) {
-        it[Keys.RECEIVED_TONE_CUSTOM_URI] = customUri
-      }
+      it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
     }
   }
 
@@ -426,8 +422,10 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.OUTGOING_HAPTIC] = restored.outgoingHapticEnabled
       it[Keys.IN_CHAT_INCOMING_SOUND] = restored.inChatIncomingSoundEnabled
       it[Keys.MESSAGE_TONE_STYLE] = restored.messageToneStyle
-      it[Keys.SENT_TONE_ID] = restored.sentToneId
-      it[Keys.RECEIVED_TONE_ID] = restored.receivedToneId
+      it[Keys.SENT_TONE_ID] = SentToneOption.fromId(restored.sentToneId).id
+      it[Keys.SENT_TONE_CUSTOM_URI] = ""
+      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.fromId(restored.receivedToneId).id
+      it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
       it[Keys.EDGE_LIGHTING_ENABLED] = restored.edgeLightingEnabled
       it[Keys.EDGE_LIGHTING_STYLE] = restored.edgeLightingStyle
       it[Keys.AUTO_RETRIEVE_MMS] = restored.autoRetrieveMms

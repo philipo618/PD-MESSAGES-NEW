@@ -15,6 +15,7 @@ import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -180,12 +181,12 @@ class SoundAndQuickReplyRegressionTest {
 
   @Test
   fun all12SoundAssetsExistWithValidWavHeadersAndDistinctCategories() {
-    val builtInOut = SentToneOption.entries.filter { it.rawResId != null }
-    val builtInIn = ReceivedToneOption.entries.filter { it.rawResId != null }
+    val builtInOut = SentToneOption.entries
+    val builtInIn = ReceivedToneOption.entries
     assertEquals(6, builtInOut.size)
     assertEquals(6, builtInIn.size)
 
-    val allRawIds = (builtInOut.mapNotNull { it.rawResId } + builtInIn.mapNotNull { it.rawResId }).toSet()
+    val allRawIds = (builtInOut.map { it.rawResId } + builtInIn.map { it.rawResId }).toSet()
     assertEquals("All 12 sound options must point to unique raw resources", 12, allRawIds.size)
 
     fun parseAndValidateWav(resId: Int): Pair<Int, Int> {
@@ -221,8 +222,8 @@ class SoundAndQuickReplyRegressionTest {
       return durationMs to maxAmp
     }
 
-    val outDurations = builtInOut.map { parseAndValidateWav(it.rawResId!!).first }
-    val inDurations = builtInIn.map { parseAndValidateWav(it.rawResId!!).first }
+    val outDurations = builtInOut.map { parseAndValidateWav(it.rawResId).first }
+    val inDurations = builtInIn.map { parseAndValidateWav(it.rawResId).first }
     assertTrue("Outgoing confirmations should stay brief (<= 250 ms)", outDurations.all { it in 50..250 })
     assertTrue("Incoming alerts should be longer & distinct (>= 300 ms)", inDurations.all { it >= 300 })
 
@@ -339,6 +340,13 @@ class SoundAndQuickReplyRegressionTest {
     composeRule.onNodeWithTag("preview_sent_tone_${SentToneOption.MODERN_BUBBLE_POP.id}").performScrollTo().performClick()
     composeRule.onNodeWithTag("sent_tone_chip_${SentToneOption.MODERN_BUBBLE_POP.id}").performScrollTo().performClick()
     composeRule.onNodeWithTag("received_tone_chip_${ReceivedToneOption.MINIMAL_DIGITAL_BELL.id}").performScrollTo().performClick()
+
+    composeRule.onAllNodesWithTag("choose_sent_custom_audio_btn").let {
+      assertEquals(0, it.fetchSemanticsNodes().size)
+    }
+    composeRule.onAllNodesWithTag("choose_received_custom_audio_btn").let {
+      assertEquals(0, it.fetchSemanticsNodes().size)
+    }
 
     assertEquals(SentToneOption.MODERN_BUBBLE_POP.id, selectedSent)
     assertEquals(ReceivedToneOption.MINIMAL_DIGITAL_BELL.id, selectedReceived)
