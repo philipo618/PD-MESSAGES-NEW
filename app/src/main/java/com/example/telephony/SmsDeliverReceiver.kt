@@ -333,16 +333,17 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val addr = if (addrIdx >= 0) c.getString(addrIdx).orEmpty() else ""
             if (Categorizer.matchKey(addr) != normalizedKey) continue
             val rawId = if (idIdx >= 0) c.getLong(idIdx) else -1L
+            val ts = if (dateIdx >= 0) c.getLong(dateIdx) else 0L
             val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
             val body = ReplyProtocol.decodeIncomingBody(if (bodyIdx >= 0) c.getString(bodyIdx).orEmpty() else "").displayBody
             result.add(
               com.example.domain.ChatMessage(
                 id = rawId,
-                trackingKey = if (rawId > 0) "sms_$rawId" else "rx_${normalizedKey}_$dateIdx",
+                trackingKey = if (rawId > 0) "sms_$rawId" else "rx_${normalizedKey}_$ts",
                 threadId = if (threadIdx >= 0) c.getLong(threadIdx) else -1L,
                 address = addr,
                 body = body,
-                timestamp = if (dateIdx >= 0) c.getLong(dateIdx) else 0L,
+                timestamp = ts,
                 isOutgoing = type != Telephony.Sms.MESSAGE_TYPE_INBOX,
                 isRead = true,
                 status = if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) com.example.domain.MessageStatus.RECEIVED else com.example.domain.MessageStatus.SENT,

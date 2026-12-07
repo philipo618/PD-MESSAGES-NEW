@@ -93,6 +93,7 @@ jobs:
             --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-36" \
+            "platforms;android-36.1" \
             "build-tools;36.1.0"
 
       # 6. Verify repository-root Android project files and enable Gradle wrapper
@@ -380,8 +381,8 @@ jobs:
             exit 1
           fi
 
-          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 4 ]; then
-            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 4." >&2
+          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 7 ]; then
+            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 7." >&2
             exit 1
           fi
 

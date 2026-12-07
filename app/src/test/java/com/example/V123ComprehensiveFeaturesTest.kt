@@ -1,6 +1,8 @@
 package com.example
 
+import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -423,6 +425,338 @@ class V123ComprehensiveFeaturesTest {
     context.deleteDatabase(dbName)
   }.let { }
 
+  @Test
+  fun roomMigration6To7PreservesDataAndAddsReactionCompatAndDeliveryColumns(): Unit = runBlocking {
+    val dbName = "pd_migration_6_7_test.db"
+    context.deleteDatabase(dbName)
+
+    val v6Callback =
+      object : SupportSQLiteOpenHelper.Callback(6) {
+        override fun onCreate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS thread_preferences (
+              addressKey TEXT NOT NULL PRIMARY KEY,
+              threadId INTEGER NOT NULL,
+              isPinned INTEGER NOT NULL,
+              isMuted INTEGER NOT NULL,
+              isArchived INTEGER NOT NULL,
+              customNotificationSoundUri TEXT,
+              wallpaperId TEXT,
+              customWallpaperPath TEXT,
+              wallpaperDimAlpha REAL,
+              wallpaperFitMode TEXT
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS message_reply_meta (
+              messageKey TEXT NOT NULL PRIMARY KEY,
+              threadId INTEGER NOT NULL,
+              replyToMessageId INTEGER NOT NULL,
+              replyToSender TEXT NOT NULL,
+              replyToSnippet TEXT NOT NULL,
+              isPdProtocolReply INTEGER NOT NULL,
+              createdAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS local_message_status (
+              trackingKey TEXT NOT NULL PRIMARY KEY,
+              smsProviderId INTEGER NOT NULL,
+              threadId INTEGER NOT NULL,
+              address TEXT NOT NULL,
+              displayBody TEXT NOT NULL,
+              wireBody TEXT NOT NULL,
+              timestamp INTEGER NOT NULL,
+              isOutgoing INTEGER NOT NULL,
+              status TEXT NOT NULL,
+              subscriptionId INTEGER NOT NULL,
+              errorDetail TEXT,
+              deliveryTimestamp INTEGER,
+              attachmentUri TEXT,
+              attachmentMimeType TEXT,
+              isMms INTEGER NOT NULL,
+              totalParts INTEGER NOT NULL,
+              sentPartsMask INTEGER NOT NULL,
+              deliveredPartsMask INTEGER NOT NULL,
+              isEmulatorSimulated INTEGER NOT NULL,
+              simSlotIndex INTEGER NOT NULL,
+              simDisplayLabel TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS blocked_numbers (
+              normalizedKey TEXT NOT NULL PRIMARY KEY,
+              displayNumber TEXT NOT NULL,
+              label TEXT NOT NULL,
+              addedAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS filtered_messages (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              senderAddress TEXT NOT NULL,
+              normalizedKey TEXT NOT NULL,
+              body TEXT NOT NULL,
+              timestamp INTEGER NOT NULL,
+              reason TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS scheduled_sms (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              recipientNumber TEXT NOT NULL,
+              recipientName TEXT NOT NULL,
+              body TEXT NOT NULL,
+              scheduledAtMillis INTEGER NOT NULL,
+              subscriptionId INTEGER NOT NULL,
+              status TEXT NOT NULL,
+              errorMessage TEXT,
+              createdAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS contact_avatars (
+              identityKey TEXT NOT NULL PRIMARY KEY,
+              normalizedPhoneKey TEXT NOT NULL,
+              contactLookupKey TEXT NOT NULL,
+              contactId INTEGER NOT NULL,
+              avatarType TEXT NOT NULL,
+              builtinAvatarId TEXT,
+              customImagePath TEXT,
+              updatedAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS group_conversations (
+              groupId TEXT NOT NULL PRIMARY KEY,
+              name TEXT NOT NULL,
+              avatarPath TEXT,
+              deliveryMode TEXT NOT NULL,
+              preferredSubId INTEGER NOT NULL,
+              isPinned INTEGER NOT NULL,
+              isMuted INTEGER NOT NULL,
+              wallpaperId TEXT,
+              customWallpaperPath TEXT,
+              wallpaperDimAlpha REAL,
+              wallpaperFitMode TEXT,
+              carrierThreadId INTEGER NOT NULL,
+              lastMessagePreview TEXT NOT NULL,
+              lastMessageTimestamp INTEGER NOT NULL,
+              unreadCount INTEGER NOT NULL,
+              createdAt INTEGER NOT NULL,
+              updatedAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS group_members (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              groupId TEXT NOT NULL,
+              normalizedPhoneKey TEXT NOT NULL,
+              phoneNumber TEXT NOT NULL,
+              displayNameSnapshot TEXT NOT NULL,
+              contactId INTEGER NOT NULL,
+              contactLookupKey TEXT NOT NULL,
+              addedAt INTEGER NOT NULL,
+              FOREIGN KEY(groupId) REFERENCES group_conversations(groupId) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS group_messages (
+              messageId TEXT NOT NULL PRIMARY KEY,
+              groupId TEXT NOT NULL,
+              body TEXT NOT NULL,
+              deliveryMode TEXT NOT NULL,
+              isOutgoing INTEGER NOT NULL,
+              senderAddress TEXT NOT NULL,
+              senderName TEXT NOT NULL,
+              timestamp INTEGER NOT NULL,
+              subscriptionId INTEGER NOT NULL,
+              simDisplayLabel TEXT NOT NULL,
+              attachmentUri TEXT,
+              attachmentMimeType TEXT,
+              totalRecipients INTEGER NOT NULL,
+              overallStatus TEXT NOT NULL,
+              note TEXT,
+              FOREIGN KEY(groupId) REFERENCES group_conversations(groupId) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS group_message_recipients (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              messageId TEXT NOT NULL,
+              groupId TEXT NOT NULL,
+              normalizedPhoneKey TEXT NOT NULL,
+              recipientNumber TEXT NOT NULL,
+              recipientName TEXT NOT NULL,
+              trackingKey TEXT NOT NULL,
+              status TEXT NOT NULL,
+              errorDetail TEXT,
+              deliveryTimestamp INTEGER,
+              retryCount INTEGER NOT NULL,
+              FOREIGN KEY(messageId) REFERENCES group_messages(messageId) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS multiple_text_operations (
+              operationId TEXT NOT NULL PRIMARY KEY,
+              body TEXT NOT NULL,
+              subscriptionId INTEGER NOT NULL,
+              simDisplayLabel TEXT NOT NULL,
+              requestDeliveryReport INTEGER NOT NULL,
+              createdAt INTEGER NOT NULL,
+              totalRecipients INTEGER NOT NULL,
+              isCancelled INTEGER NOT NULL,
+              isCompleted INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS multiple_text_recipients (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              operationId TEXT NOT NULL,
+              normalizedPhoneKey TEXT NOT NULL,
+              recipientNumber TEXT NOT NULL,
+              recipientName TEXT NOT NULL,
+              trackingKey TEXT NOT NULL,
+              status TEXT NOT NULL,
+              errorDetail TEXT,
+              deliveryTimestamp INTEGER,
+              retryCount INTEGER NOT NULL,
+              FOREIGN KEY(operationId) REFERENCES multiple_text_operations(operationId) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS message_reactions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              eventId TEXT NOT NULL,
+              messageTrackingKey TEXT NOT NULL,
+              messageProviderId INTEGER NOT NULL,
+              threadId INTEGER NOT NULL,
+              addressKey TEXT NOT NULL,
+              reactorKey TEXT NOT NULL,
+              reactorName TEXT NOT NULL,
+              emoji TEXT NOT NULL,
+              isFromMe INTEGER NOT NULL,
+              targetPreview TEXT NOT NULL,
+              timestamp INTEGER NOT NULL,
+              sourceProtocol TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_group_members_groupId_normalizedPhoneKey ON group_members (groupId, normalizedPhoneKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_group_members_normalizedPhoneKey ON group_members (normalizedPhoneKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_group_messages_groupId_timestamp ON group_messages (groupId, timestamp)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_group_message_recipients_messageId_normalizedPhoneKey ON group_message_recipients (messageId, normalizedPhoneKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_group_message_recipients_trackingKey ON group_message_recipients (trackingKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_group_message_recipients_groupId ON group_message_recipients (groupId)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_multiple_text_recipients_operationId_normalizedPhoneKey ON multiple_text_recipients (operationId, normalizedPhoneKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_multiple_text_recipients_trackingKey ON multiple_text_recipients (trackingKey)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_message_reactions_addressKey_messageTrackingKey ON message_reactions (addressKey, messageTrackingKey)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_message_reactions_eventId ON message_reactions (eventId)"
+          )
+          db.execSQL(
+            """
+            INSERT INTO thread_preferences VALUES ('712345678', 12, 1, 0, 0, NULL, 'aurora', NULL, 0.3, 'CROP')
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            INSERT INTO message_reactions (eventId, messageTrackingKey, messageProviderId, threadId, addressKey, reactorKey, reactorName, emoji, isFromMe, targetPreview, timestamp, sourceProtocol)
+            VALUES ('evt_v6_keep', 'tx_v6_keep', 88, 12, '712345678', 'me', 'You', '👍', 1, 'Hi v6', 1700001500, 'LOCAL')
+            """.trimIndent()
+          )
+        }
+
+        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+      }
+
+    val helper =
+      FrameworkSQLiteOpenHelperFactory()
+        .create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(v6Callback)
+            .build()
+        )
+    helper.writableDatabase.close()
+    helper.close()
+
+    val migratedDb =
+      Room.databaseBuilder(context, PdDatabase::class.java, dbName)
+        .addMigrations(
+          PdDatabase.MIGRATION_1_2,
+          PdDatabase.MIGRATION_2_3,
+          PdDatabase.MIGRATION_3_4,
+          PdDatabase.MIGRATION_4_5,
+          PdDatabase.MIGRATION_5_6,
+          PdDatabase.MIGRATION_6_7,
+        )
+        .allowMainThreadQueries()
+        .build()
+
+    val pref = migratedDb.threadPreferenceDao().getByKey("712345678")
+    assertNotNull(pref)
+    assertFalse(pref!!.isPdReactionCompatible)
+    assertTrue(pref.isPinned)
+    assertEquals("aurora", pref.wallpaperId)
+
+    val keptReaction = migratedDb.messageReactionDao().getByEventId("evt_v6_keep")
+    assertNotNull(keptReaction)
+    assertEquals("LOCAL", keptReaction!!.deliveryState)
+    assertEquals("👍", keptReaction.emoji)
+
+    migratedDb.threadPreferenceDao().setPdReactionCompatible("712345678", 12L, true)
+    assertTrue(migratedDb.threadPreferenceDao().getByKey("712345678")!!.isPdReactionCompatible)
+
+    migratedDb.close()
+    context.deleteDatabase(dbName)
+  }.let { }
+
   // =========================================================================
   // 2. Android System Share Menu (Manifest, vCard/Text Parsing & Explicit Confirmation UI)
   // =========================================================================
@@ -817,10 +1151,61 @@ class V123ComprehensiveFeaturesTest {
     }
 
     // Ensure Quick Reply & Mark as Read actions are still attached to incoming SMS notification
-    val incomingNotif = posted.first { it.category == android.app.Notification.CATEGORY_MESSAGE }
+    val incomingNotif = posted.first { it.category == Notification.CATEGORY_MESSAGE }
     val actionTitles = incomingNotif.actions?.map { it.title?.toString() }.orEmpty()
     assertTrue(actionTitles.contains("Mark as read"))
     assertTrue(actionTitles.contains("Reply"))
+  }
+
+  @Test
+  fun incomingNotificationsGroupMultipleSendersAndCleanUpSummaryOnDismiss() {
+    Shadows.shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    nm.cancelAll()
+
+    NotificationHelper.postIncomingSmsNotification(
+      context = context,
+      address = "+255712000111",
+      senderTitle = "Amina",
+      messagePreview = "First incoming SMS",
+      threadId = 10L,
+      showPreview = true,
+      vibrate = false,
+      soundEnabled = false,
+    )
+
+    // Single conversation must carry the group key without an orphan summary notification
+    assertEquals(1, nm.activeNotifications.size)
+    val firstChild = nm.activeNotifications.first().notification
+    assertEquals(NotificationHelper.GROUP_KEY_INCOMING_SMS, firstChild.group)
+    assertEquals(0, firstChild.flags and Notification.FLAG_GROUP_SUMMARY)
+
+    NotificationHelper.postIncomingSmsNotification(
+      context = context,
+      address = "+255712000222",
+      senderTitle = "Hassan",
+      messagePreview = "Second incoming SMS",
+      threadId = 20L,
+      showPreview = true,
+      vibrate = false,
+      soundEnabled = false,
+    )
+
+    // Two active conversations produce 2 child notifications + 1 group summary notification
+    val afterSecond = nm.activeNotifications.toList()
+    assertEquals(3, afterSecond.size)
+    val summaries = afterSecond.filter { (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0 }
+    assertEquals(1, summaries.size)
+    assertEquals(NotificationHelper.GROUP_KEY_INCOMING_SMS, summaries.first().notification.group)
+    assertEquals(R.drawable.ic_notification_pd, summaries.first().notification.smallIcon.resId)
+    assertEquals(Notification.GROUP_ALERT_CHILDREN, summaries.first().notification.groupAlertBehavior)
+
+    // Cancelling one conversation drops active count to 1 -> summary must be auto-cancelled
+    NotificationHelper.cancelConversationNotification(context, "+255712000111")
+    val afterCancel = nm.activeNotifications.toList()
+    assertEquals(1, afterCancel.size)
+    assertEquals(0, afterCancel.first().notification.flags and Notification.FLAG_GROUP_SUMMARY)
+    nm.cancelAll()
   }
 
   // =========================================================================

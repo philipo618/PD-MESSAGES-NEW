@@ -42,7 +42,10 @@ object NotificationHelper {
   const val ACTION_MARK_READ = "com.example.ACTION_MARK_READ"
   const val ACTION_QUICK_REPLY = "com.example.ACTION_QUICK_REPLY"
 
+  const val GROUP_KEY_INCOMING_SMS = "com.example.pdmessages.INCOMING_SMS_GROUP"
+
   private const val APP_UPDATE_NOTIFICATION_ID = 9001
+  private const val SUMMARY_NOTIFICATION_ID_INCOMING_SMS = 9002
 
   internal fun notificationIdForAddress(address: String): Int {
     val key = Categorizer.matchKey(address).ifBlank { address.trim() }.ifBlank { "unknown" }
@@ -317,6 +320,8 @@ object NotificationHelper {
           else NotificationCompat.VISIBILITY_PRIVATE
         )
         .setPublicVersion(publicSummary)
+        .setGroup(GROUP_KEY_INCOMING_SMS)
+        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         .setAutoCancel(true)
         .setOnlyAlertOnce(onlyAlertOnce)
         .setShowWhen(true)
@@ -338,6 +343,7 @@ object NotificationHelper {
 
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+      syncIncomingSummaryNotification(context, showPreview = showPreview)
     } catch (_: SecurityException) {
       // User revoked notification permission
     }
@@ -391,6 +397,8 @@ object NotificationHelper {
         .setStyle(style)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setGroup(GROUP_KEY_INCOMING_SMS)
+        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         .setOnlyAlertOnce(true)
         .setSilent(true)
         .setAutoCancel(true)
@@ -398,6 +406,7 @@ object NotificationHelper {
         .addAction(replyAction)
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+      syncIncomingSummaryNotification(context, showPreview = true)
     } catch (_: SecurityException) {}
   }
 
@@ -439,6 +448,8 @@ object NotificationHelper {
         .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_ERROR)
+        .setGroup(GROUP_KEY_INCOMING_SMS)
+        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         .setOnlyAlertOnce(true)
         .setAutoCancel(true)
         .setContentIntent(openPendingIntent)
@@ -446,6 +457,7 @@ object NotificationHelper {
     if (!vibrate) builder.setVibrate(longArrayOf(0L))
     try {
       NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+      syncIncomingSummaryNotification(context, showPreview = showPreview)
     } catch (_: SecurityException) {}
   }
 
@@ -533,5 +545,77 @@ object NotificationHelper {
 
   fun cancelConversationNotification(context: Context, address: String) {
     NotificationManagerCompat.from(context).cancel(notificationIdForAddress(address))
+    syncIncomingSummaryNotification(context)
+  }
+
+  private fun syncIncomingSummaryNotification(context: Context, showPreview: Boolean = true) {
+    val systemManager = context.getSystemService(NotificationManager::class.java) ?: return
+    val childNotifications =
+      systemManager.activeNotifications.filter { sbn ->
+        sbn.id != SUMMARY_NOTIFICATION_ID_INCOMING_SMS &&
+          sbn.notification.group == GROUP_KEY_INCOMING_SMS
+      }
+
+    if (childNotifications.size < 2) {
+      NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID_INCOMING_SMS)
+      return
+    }
+
+    val openInboxIntent =
+      Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_MAIN
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+      }
+    val openInboxPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        SUMMARY_NOTIFICATION_ID_INCOMING_SMS,
+        openInboxIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val allowPreviewInSummary =
+      showPreview &&
+        childNotifications.none { it.notification.visibility == Notification.VISIBILITY_PRIVATE }
+
+    val inboxStyle =
+      NotificationCompat.InboxStyle()
+        .setBigContentTitle("${childNotifications.size} active conversations")
+        .setSummaryText("PD MESSAGES")
+
+    childNotifications.sortedByDescending { it.postTime }.take(5).forEach { sbn ->
+      val extras = sbn.notification.extras
+      val title = extras?.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString().orEmpty()
+      val text = extras?.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString().orEmpty()
+      val line =
+        if (allowPreviewInSummary && title.isNotBlank() && text.isNotBlank() && title != "PD MESSAGES") {
+          "$title: $text"
+        } else {
+          "New SMS message received"
+        }
+      inboxStyle.addLine(line)
+    }
+
+    val summaryBuilder =
+      NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS_MUTED)
+        .setSmallIcon(R.drawable.ic_notification_pd)
+        .setColor(android.graphics.Color.CYAN)
+        .setContentTitle("PD MESSAGES")
+        .setContentText("${childNotifications.size} conversations with unread activity")
+        .setStyle(inboxStyle)
+        .setNumber(childNotifications.size)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setGroup(GROUP_KEY_INCOMING_SMS)
+        .setGroupSummary(true)
+        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+        .setSilent(true)
+        .setOnlyAlertOnce(true)
+        .setAutoCancel(true)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setContentIntent(openInboxPendingIntent)
+
+    try {
+      NotificationManagerCompat.from(context).notify(SUMMARY_NOTIFICATION_ID_INCOMING_SMS, summaryBuilder.build())
+    } catch (_: SecurityException) {}
   }
 }

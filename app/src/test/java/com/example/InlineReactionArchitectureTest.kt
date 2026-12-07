@@ -9,13 +9,13 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Looper
 import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -272,13 +272,49 @@ class InlineReactionArchitectureTest {
     val dao = app.database.messageReactionDao()
     val addressKey = com.example.domain.Categorizer.matchKey(address)
     dao.applyReactionEvent(
-      MessageReactionEntity("e1", "sms_301", 301L, 30L, addressKey, "alice", "Alice", "❤️", false, "Team lunch tomorrow!", 100L)
+      MessageReactionEntity(
+        eventId = "e1",
+        messageTrackingKey = "sms_301",
+        messageProviderId = 301L,
+        threadId = 30L,
+        addressKey = addressKey,
+        reactorKey = "alice",
+        reactorName = "Alice",
+        emoji = "❤️",
+        isFromMe = false,
+        targetPreview = "Team lunch tomorrow!",
+        timestamp = 100L,
+      )
     )
     dao.applyReactionEvent(
-      MessageReactionEntity("e2", "sms_301", 301L, 30L, addressKey, "bob", "Bob", "❤️", false, "Team lunch tomorrow!", 101L)
+      MessageReactionEntity(
+        eventId = "e2",
+        messageTrackingKey = "sms_301",
+        messageProviderId = 301L,
+        threadId = 30L,
+        addressKey = addressKey,
+        reactorKey = "bob",
+        reactorName = "Bob",
+        emoji = "❤️",
+        isFromMe = false,
+        targetPreview = "Team lunch tomorrow!",
+        timestamp = 101L,
+      )
     )
     dao.applyReactionEvent(
-      MessageReactionEntity("e3", "sms_301", 301L, 30L, addressKey, "me", "You", "👍", true, "Team lunch tomorrow!", 102L)
+      MessageReactionEntity(
+        eventId = "e3",
+        messageTrackingKey = "sms_301",
+        messageProviderId = 301L,
+        threadId = 30L,
+        addressKey = addressKey,
+        reactorKey = "me",
+        reactorName = "You",
+        emoji = "👍",
+        isFromMe = true,
+        targetPreview = "Team lunch tomorrow!",
+        timestamp = 102L,
+      )
     )
 
     val msgs = app.smsRepository.observeMessagesForAddress(address).first()
@@ -379,8 +415,18 @@ class InlineReactionArchitectureTest {
     )
     app.database.groupMemberDao().insertAll(
       listOf(
-        GroupMemberEntity(groupId, "712000111", "+255712000111", "Mom"),
-        GroupMemberEntity(groupId, "712000222", "+255712000222", "Dad"),
+        GroupMemberEntity(
+          groupId = groupId,
+          normalizedPhoneKey = "712000111",
+          phoneNumber = "+255712000111",
+          displayNameSnapshot = "Mom",
+        ),
+        GroupMemberEntity(
+          groupId = groupId,
+          normalizedPhoneKey = "712000222",
+          phoneNumber = "+255712000222",
+          displayNameSnapshot = "Dad",
+        ),
       )
     )
     val groupMsg =
@@ -394,7 +440,7 @@ class InlineReactionArchitectureTest {
         deliveryMode = GroupDeliveryMode.GROUP_SMS.id,
         overallStatus = MessageStatus.SENT.name,
       )
-    app.database.groupMessageDao().insert(groupMsg)
+    app.database.groupMessageDao().upsert(groupMsg)
 
     val vm = MainViewModel(app)
     vm.toggleOrSetGroupMessageReaction(groupId, groupMsg, "🔥")
@@ -408,17 +454,19 @@ class InlineReactionArchitectureTest {
     val convos = app.smsRepository.conversationsFlow.first()
     assertTrue("No 1-on-1 conversations should be created", convos.none { it.groupId == null })
 
+    val loadedGroup = app.database.groupConversationDao().getById(groupId)
+    val loadedMembers = app.database.groupMemberDao().observeForGroup(groupId).first()
     var reactedInUi: String? = null
     composeRule.setContent {
       PdMessagesTheme {
         GroupConversationScreen(
-          group = app.database.groupConversationDao().getById(groupId),
-          members = app.database.groupMemberDao().observeForGroup(groupId).first(),
+          group = loadedGroup,
+          members = loadedMembers,
           messages = listOf(groupMsg),
           recipientStatuses = emptyList(),
           groupReactions = reactionsMap,
           preferences = UserPreferences(),
-          resolvedWallpaper = ResolvedWallpaper("default", null, 0f, "FILL", false),
+          resolvedWallpaper = ResolvedWallpaper("default", "", 0f, "FILL", false),
           activeSims = emptyList(),
           selectedSubId = -1,
           onInspectMmsCapability = vm::inspectCarrierMmsCapability,
@@ -468,18 +516,19 @@ class InlineReactionArchitectureTest {
       type = Telephony.Sms.MESSAGE_TYPE_INBOX,
     )
     app.smsRepository.refreshFromProvider()
-    app.preferencesRepository.setSendReactionsAsSms(true)
+    app.preferencesRepository.updateSendReactionsAsSms(true)
 
     val vm = MainViewModel(app)
     vm.refreshEnvironmentState()
-    val shadowSmsMgr = Shadows.shadowOf(app.getSystemService(SmsManager::class.java))
+    @Suppress("DEPRECATION")
+    val shadowSmsMgr = Shadows.shadowOf(SmsManager.getSmsManagerForSubscriptionId(7))
     shadowSmsMgr.clearLastSentTextMessageParams()
 
     // 1. Recipient is unverified (default false): MUST send ONLY readable SMS fallback, NEVER PD packet
     val targetMsg = app.smsRepository.observeMessagesForAddress(address).first().first()
     vm.toggleOrSetMessageReaction(address, targetMsg, "❤️")
-    waitUntil { shadowSmsMgr.lastTextMessage != null }
-    val firstSentText = shadowSmsMgr.lastTextMessage.text
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
+    val firstSentText = shadowSmsMgr.lastSentTextMessageParams.text
     assertFalse("Unverified recipient must NOT receive raw PD packet", ReactionProtocol.isRawPdReactionPayload(firstSentText))
     assertEquals("Reacted ❤️ to: \"Hello, how are you?\"", firstSentText)
     assertEquals("No local chat bubble for outgoing reaction", 1, app.smsRepository.observeMessagesForAddress(address).first().size)
@@ -542,8 +591,8 @@ class InlineReactionArchitectureTest {
     // 4. Now that thread is PD-compatible, reacting locally sends ONLY PD_REACT_V1 (not readable SMS)
     shadowSmsMgr.clearLastSentTextMessageParams()
     vm.toggleOrSetMessageReaction(address, afterPd.first(), "😮")
-    waitUntil { shadowSmsMgr.lastTextMessage != null }
-    val secondSentText = shadowSmsMgr.lastTextMessage.text
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
+    val secondSentText = shadowSmsMgr.lastSentTextMessageParams.text
     assertTrue("Verified PD thread must send PD_REACT_V1 packet", ReactionProtocol.isRawPdReactionPayload(secondSentText))
     val parsedSentPd = ReactionProtocol.parsePdReactionPacket(secondSentText)
     assertNotNull(parsedSentPd)
@@ -554,8 +603,8 @@ class InlineReactionArchitectureTest {
     shadowSmsMgr.clearLastSentTextMessageParams()
     val latestTarget = app.smsRepository.observeMessagesForAddress(address).first().first()
     vm.toggleOrSetMessageReaction(address, latestTarget, "😮")
-    waitUntil { shadowSmsMgr.lastTextMessage != null }
-    val rmPacket = ReactionProtocol.parsePdReactionPacket(shadowSmsMgr.lastTextMessage.text)
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
+    val rmPacket = ReactionProtocol.parsePdReactionPacket(shadowSmsMgr.lastSentTextMessageParams.text)
     assertNotNull(rmPacket)
     assertEquals(ReactionProtocol.ReactionOp.REMOVE, rmPacket!!.op)
     assertEquals("😮", rmPacket.emoji)
@@ -578,46 +627,56 @@ class InlineReactionArchitectureTest {
               `threadId` INTEGER NOT NULL,
               `isPinned` INTEGER NOT NULL,
               `isMuted` INTEGER NOT NULL,
-              `customTitle` TEXT,
+              `isArchived` INTEGER NOT NULL,
+              `customNotificationSoundUri` TEXT,
               `wallpaperId` TEXT,
               `customWallpaperPath` TEXT,
-              `wallpaperDimAlpha` REAL NOT NULL,
+              `wallpaperDimAlpha` REAL,
               `wallpaperFitMode` TEXT
             )"""
           )
-          db.execSQL("CREATE TABLE IF NOT EXISTS `message_reply_meta` (`messageKey` TEXT NOT NULL PRIMARY KEY, `threadId` INTEGER NOT NULL, `replyToMessageId` INTEGER NOT NULL, `replyToSender` TEXT NOT NULL, `replyToSnippet` TEXT NOT NULL, `isPdProtocolReply` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `local_message_status` (`trackingKey` TEXT NOT NULL PRIMARY KEY, `address` TEXT NOT NULL, `displayBody` TEXT NOT NULL, `wireBody` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `status` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `providerUri` TEXT, `errorDetail` TEXT, `deliveryTimestamp` INTEGER, `totalParts` INTEGER NOT NULL, `sentPartsMask` INTEGER NOT NULL, `deliveredPartsMask` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `blocked_numbers` (`normalizedKey` TEXT NOT NULL PRIMARY KEY, `displayAddress` TEXT NOT NULL, `displayName` TEXT NOT NULL, `blockedAt` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `message_reply_meta` (`messageKey` TEXT NOT NULL PRIMARY KEY, `threadId` INTEGER NOT NULL, `replyToMessageId` INTEGER NOT NULL, `replyToSender` TEXT NOT NULL, `replyToSnippet` TEXT NOT NULL, `isPdProtocolReply` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `local_message_status` (`trackingKey` TEXT NOT NULL PRIMARY KEY, `smsProviderId` INTEGER NOT NULL, `threadId` INTEGER NOT NULL, `address` TEXT NOT NULL, `displayBody` TEXT NOT NULL, `wireBody` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isOutgoing` INTEGER NOT NULL, `status` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `errorDetail` TEXT, `deliveryTimestamp` INTEGER, `attachmentUri` TEXT, `attachmentMimeType` TEXT, `isMms` INTEGER NOT NULL, `totalParts` INTEGER NOT NULL, `sentPartsMask` INTEGER NOT NULL, `deliveredPartsMask` INTEGER NOT NULL, `isEmulatorSimulated` INTEGER NOT NULL, `simSlotIndex` INTEGER NOT NULL, `simDisplayLabel` TEXT NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `blocked_numbers` (`normalizedKey` TEXT NOT NULL PRIMARY KEY, `displayNumber` TEXT NOT NULL, `label` TEXT NOT NULL, `addedAt` INTEGER NOT NULL)")
           db.execSQL("CREATE TABLE IF NOT EXISTS `filtered_messages` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `senderAddress` TEXT NOT NULL, `normalizedKey` TEXT NOT NULL, `body` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `reason` TEXT NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `scheduled_sms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `address` TEXT NOT NULL, `displayName` TEXT NOT NULL, `body` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `scheduledAt` INTEGER NOT NULL, `status` TEXT NOT NULL, `errorDetail` TEXT, `createdAt` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `contact_avatars` (`identityKey` TEXT NOT NULL PRIMARY KEY, `normalizedPhone` TEXT NOT NULL, `contactId` INTEGER NOT NULL, `contactLookupKey` TEXT NOT NULL, `mode` TEXT NOT NULL, `builtInStyleId` TEXT NOT NULL, `customImagePath` TEXT, `tintColorHex` TEXT, `updatedAt` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `group_conversations` (`groupId` TEXT NOT NULL PRIMARY KEY, `name` TEXT NOT NULL, `avatarPath` TEXT, `deliveryMode` TEXT NOT NULL, `preferredSubId` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `isMuted` INTEGER NOT NULL, `unreadCount` INTEGER NOT NULL, `lastMessageText` TEXT NOT NULL, `lastMessageTimestamp` INTEGER NOT NULL, `wallpaperId` TEXT, `customWallpaperPath` TEXT, `wallpaperDimAlpha` REAL NOT NULL, `wallpaperFitMode` TEXT, `createdAt` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `group_members` (`groupId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `phoneNumber` TEXT NOT NULL, `displayNameSnapshot` TEXT NOT NULL, `contactId` INTEGER NOT NULL, `contactLookupKey` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, PRIMARY KEY(`groupId`, `normalizedPhoneKey`))")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `group_messages` (`messageId` TEXT NOT NULL PRIMARY KEY, `groupId` TEXT NOT NULL, `body` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `isOutgoing` INTEGER NOT NULL, `senderName` TEXT NOT NULL, `deliveryMode` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `overallStatus` TEXT NOT NULL, `attachmentUri` TEXT, `attachmentMimeType` TEXT, `note` TEXT)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `group_message_recipients` (`messageId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `recipientNumber` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `trackingKey` TEXT NOT NULL, `status` TEXT NOT NULL, `errorDetail` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`messageId`, `normalizedPhoneKey`))")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `multiple_text_operations` (`operationId` TEXT NOT NULL PRIMARY KEY, `body` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `totalCount` INTEGER NOT NULL, `overallStatus` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
-          db.execSQL("CREATE TABLE IF NOT EXISTS `multiple_text_recipients` (`operationId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `recipientNumber` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `trackingKey` TEXT NOT NULL, `status` TEXT NOT NULL, `errorDetail` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`operationId`, `normalizedPhoneKey`))")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `scheduled_sms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `recipientNumber` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `body` TEXT NOT NULL, `scheduledAtMillis` INTEGER NOT NULL, `subscriptionId` INTEGER NOT NULL, `status` TEXT NOT NULL, `errorMessage` TEXT, `createdAt` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `contact_avatars` (`identityKey` TEXT NOT NULL PRIMARY KEY, `normalizedPhoneKey` TEXT NOT NULL, `contactLookupKey` TEXT NOT NULL, `contactId` INTEGER NOT NULL, `avatarType` TEXT NOT NULL, `builtinAvatarId` TEXT, `customImagePath` TEXT, `updatedAt` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `group_conversations` (`groupId` TEXT NOT NULL PRIMARY KEY, `name` TEXT NOT NULL, `avatarPath` TEXT, `deliveryMode` TEXT NOT NULL, `preferredSubId` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `isMuted` INTEGER NOT NULL, `wallpaperId` TEXT, `customWallpaperPath` TEXT, `wallpaperDimAlpha` REAL, `wallpaperFitMode` TEXT, `carrierThreadId` INTEGER NOT NULL, `lastMessagePreview` TEXT NOT NULL, `lastMessageTimestamp` INTEGER NOT NULL, `unreadCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `group_members` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `groupId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `phoneNumber` TEXT NOT NULL, `displayNameSnapshot` TEXT NOT NULL, `contactId` INTEGER NOT NULL, `contactLookupKey` TEXT NOT NULL, `addedAt` INTEGER NOT NULL, FOREIGN KEY(`groupId`) REFERENCES `group_conversations`(`groupId`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_group_members_groupId_normalizedPhoneKey` ON `group_members` (`groupId`, `normalizedPhoneKey`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_group_members_normalizedPhoneKey` ON `group_members` (`normalizedPhoneKey`)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `group_messages` (`messageId` TEXT NOT NULL PRIMARY KEY, `groupId` TEXT NOT NULL, `body` TEXT NOT NULL, `deliveryMode` TEXT NOT NULL, `isOutgoing` INTEGER NOT NULL, `senderAddress` TEXT NOT NULL, `senderName` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `subscriptionId` INTEGER NOT NULL, `simDisplayLabel` TEXT NOT NULL, `attachmentUri` TEXT, `attachmentMimeType` TEXT, `totalRecipients` INTEGER NOT NULL, `overallStatus` TEXT NOT NULL, `note` TEXT, FOREIGN KEY(`groupId`) REFERENCES `group_conversations`(`groupId`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_group_messages_groupId_timestamp` ON `group_messages` (`groupId`, `timestamp`)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `group_message_recipients` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `messageId` TEXT NOT NULL, `groupId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `recipientNumber` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `trackingKey` TEXT NOT NULL, `status` TEXT NOT NULL, `errorDetail` TEXT, `deliveryTimestamp` INTEGER, `retryCount` INTEGER NOT NULL, FOREIGN KEY(`messageId`) REFERENCES `group_messages`(`messageId`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_group_message_recipients_messageId_normalizedPhoneKey` ON `group_message_recipients` (`messageId`, `normalizedPhoneKey`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_group_message_recipients_trackingKey` ON `group_message_recipients` (`trackingKey`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_group_message_recipients_groupId` ON `group_message_recipients` (`groupId`)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `multiple_text_operations` (`operationId` TEXT NOT NULL PRIMARY KEY, `body` TEXT NOT NULL, `subscriptionId` INTEGER NOT NULL, `simDisplayLabel` TEXT NOT NULL, `requestDeliveryReport` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `totalRecipients` INTEGER NOT NULL, `isCancelled` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL)")
+          db.execSQL("CREATE TABLE IF NOT EXISTS `multiple_text_recipients` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `operationId` TEXT NOT NULL, `normalizedPhoneKey` TEXT NOT NULL, `recipientNumber` TEXT NOT NULL, `recipientName` TEXT NOT NULL, `trackingKey` TEXT NOT NULL, `status` TEXT NOT NULL, `errorDetail` TEXT, `deliveryTimestamp` INTEGER, `retryCount` INTEGER NOT NULL, FOREIGN KEY(`operationId`) REFERENCES `multiple_text_operations`(`operationId`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_multiple_text_recipients_operationId_normalizedPhoneKey` ON `multiple_text_recipients` (`operationId`, `normalizedPhoneKey`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_multiple_text_recipients_trackingKey` ON `multiple_text_recipients` (`trackingKey`)")
           db.execSQL(
             """CREATE TABLE IF NOT EXISTS `message_reactions` (
-              `eventId` TEXT NOT NULL PRIMARY KEY,
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `eventId` TEXT NOT NULL,
               `messageTrackingKey` TEXT NOT NULL,
-              `messageProviderId` INTEGER NOT NULL,
-              `threadId` INTEGER NOT NULL,
+              `messageProviderId` INTEGER NOT NULL DEFAULT -1,
+              `threadId` INTEGER NOT NULL DEFAULT -1,
               `addressKey` TEXT NOT NULL,
               `reactorKey` TEXT NOT NULL,
               `reactorName` TEXT NOT NULL,
               `emoji` TEXT NOT NULL,
               `isFromMe` INTEGER NOT NULL,
-              `targetPreview` TEXT NOT NULL,
+              `targetPreview` TEXT NOT NULL DEFAULT '',
               `timestamp` INTEGER NOT NULL,
-              `sourceProtocol` TEXT NOT NULL
+              `sourceProtocol` TEXT NOT NULL DEFAULT 'LOCAL'
             )"""
           )
-          db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_reactions_addressKey` ON `message_reactions` (`addressKey`)")
-          db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_reactions_messageTrackingKey` ON `message_reactions` (`messageTrackingKey`)")
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_reactions_addressKey_messageTrackingKey` ON `message_reactions` (`addressKey`, `messageTrackingKey`)")
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_message_reactions_eventId` ON `message_reactions` (`eventId`)")
 
-          db.execSQL("INSERT INTO `thread_preferences` VALUES ('712345678', 9, 1, 0, 'VIP', NULL, NULL, 0.0, NULL)")
-          db.execSQL("INSERT INTO `message_reactions` VALUES ('evt_v6_1', 'sms_99', 99, 9, '712345678', 'me', 'You', '👍', 1, 'Legacy msg', 1700000100, 'LOCAL')")
+          db.execSQL("INSERT INTO `thread_preferences` VALUES ('712345678', 9, 1, 0, 0, NULL, NULL, NULL, 0.0, NULL)")
+          db.execSQL("INSERT INTO `message_reactions` (`eventId`, `messageTrackingKey`, `messageProviderId`, `threadId`, `addressKey`, `reactorKey`, `reactorName`, `emoji`, `isFromMe`, `targetPreview`, `timestamp`, `sourceProtocol`) VALUES ('evt_v6_1', 'sms_99', 99, 9, '712345678', 'me', 'You', '👍', 1, 'Legacy msg', 1700000100, 'LOCAL')")
         }
 
         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
@@ -646,7 +705,21 @@ class InlineReactionArchitectureTest {
 
     // Apply reaction change & verify survival across DB close + reopen
     db1.messageReactionDao().applyReactionEvent(
-      MessageReactionEntity("evt_v7_2", "sms_99", 99L, 9L, "712345678", "me", "You", "❤️", true, "Legacy msg", 1700000200L, "LOCAL", "LOCAL")
+      MessageReactionEntity(
+        eventId = "evt_v7_2",
+        messageTrackingKey = "sms_99",
+        messageProviderId = 99L,
+        threadId = 9L,
+        addressKey = "712345678",
+        reactorKey = "me",
+        reactorName = "You",
+        emoji = "❤️",
+        isFromMe = true,
+        targetPreview = "Legacy msg",
+        timestamp = 1700000200L,
+        sourceProtocol = "LOCAL",
+        deliveryState = "LOCAL",
+      )
     )
     db1.close()
 
@@ -667,7 +740,7 @@ class InlineReactionArchitectureTest {
   // =========================================================================
   @Test
   fun testH_regressionNormalSmsReplyThemesAndDeleteCleanup(): Unit = runBlocking {
-    val lightTheme = PdThemeCatalog.findById("classic_light")
+    val lightTheme = PdThemeCatalog.findById(PdThemeCatalog.BlueDefault.id)
     assertFalse(lightTheme.isDark)
 
     var deletedMsg: ChatMessage? = null
@@ -731,9 +804,12 @@ class InlineReactionArchitectureTest {
 
   private suspend fun waitUntil(timeoutMs: Long = 3_000L, condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
-    while (!condition() && System.currentTimeMillis() < deadline) {
+    while (System.currentTimeMillis() < deadline) {
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
+      if (condition()) break
       delay(25L)
     }
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
   }
 
   private class FakeSmsContentProvider : ContentProvider() {

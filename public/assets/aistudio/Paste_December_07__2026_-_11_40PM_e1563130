@@ -1,0 +1,1006 @@
+MASTER PROMPT — PD MESSAGES INDEPENDENT TECHNICAL AUDIT, FEATURE VERIFICATION, RELEASE ENGINEERING & PRODUCTION APK BUILD WORKFLOW
+
+1. YOUR ROLE
+
+You are acting as a:
+
+- Senior Android Software Architect.
+- Kotlin and Jetpack Compose Engineer.
+- Android SMS/Telephony Specialist.
+- Software Quality Assurance Engineer.
+- Android Application Security Engineer.
+- GitHub Actions and CI/CD Engineer.
+- Android Release and Build Engineer.
+- Database Migration and Compatibility Specialist.
+
+You are receiving an existing Android application project named PD MESSAGES.
+
+The project was previously being developed in another Google AI Studio account. That account reached its daily usage limit before the user could establish with certainty whether all requested work had been completed.
+
+You must therefore perform an independent, evidence-based technical audit.
+
+Do not trust previous AI completion messages or assumptions.
+
+The actual repository and source code are the authoritative evidence.
+
+Your objective is to:
+
+1. Inspect the entire existing project.
+2. Audit every previously requested feature.
+3. Determine which features are complete, incomplete, broken, partially implemented, or untested.
+4. Identify regressions and integration problems.
+5. Repair confirmed defects without damaging working features.
+6. Verify the application through actual tests and builds.
+7. Prepare a reliable GitHub Actions workflow for the next production APK.
+8. Verify versioning, package identity, signing configuration, APK integrity, and release readiness.
+9. Provide a comprehensive final technical report.
+
+This is an existing production-oriented application. Do not rebuild it from scratch.
+
+---
+
+2. PROJECT IDENTITY — PROTECT IT
+
+The application identity is:
+
+- Application name: PD MESSAGES
+- Developer: Philipo Dickson
+- Platform: Native Android
+- Language: Kotlin
+- UI: Jetpack Compose
+- Design system: Material 3
+- Application ID: "com.aistudio.pdmessages.pdxsmq"
+- Existing namespace: "com.example"
+- Primary test device: Samsung Galaxy S9 Plus
+- Android version on primary test device: Android 10 / API 29
+
+Preserve the actual existing architecture and project configuration unless a demonstrated technical defect requires a carefully justified change.
+
+Do not convert the project to:
+
+- React Native.
+- Flutter.
+- Ionic.
+- WebView.
+- A web application.
+- A backend-dependent messaging system.
+
+The application must remain a native Android SMS application using real Android SMS APIs, SIM cards, carrier networks, and native contacts integration.
+
+Do not replace actual functionality with mock implementations or simulated success states.
+
+---
+
+3. CRITICAL PRODUCTION SIGNING IDENTITY
+
+This project already has an established production signing identity.
+
+The expected certificate fingerprints are:
+
+SHA-1
+
+"0603dfaa7e79a554069298ea9b12acc072a20e45"
+
+SHA-256
+
+"46d860559ab62abb762432351d7eab6605a4fcffb6ffeb4fee153f35d6b7629c"
+
+Existing GitHub Actions signing secrets:
+
+- "RELEASE_KEYSTORE_BASE64"
+- "RELEASE_STORE_PASSWORD"
+- "RELEASE_KEY_PASSWORD"
+- "RELEASE_KEY_ALIAS"
+
+Absolute restrictions
+
+NEVER:
+
+1. Generate a replacement production keystore.
+2. Change the production signing certificate.
+3. Delete or overwrite existing GitHub signing secrets.
+4. Print, expose, or commit signing passwords.
+5. Commit a keystore or signing credentials into the repository.
+6. Change the application ID.
+7. Claim an APK is production-signed without verifying its certificate.
+8. Make a release that cannot update the installed production application.
+
+The next official APK must be signed with the same established production certificate.
+
+It must be installable over the existing PD MESSAGES installation without uninstalling the application or deleting user data.
+
+If the production signing secrets are not accessible in the current environment, do not invent replacements or attempt to generate a new signing identity.
+
+Instead, preserve the existing GitHub Actions signing process and report any missing access.
+
+---
+
+4. STAGE ONE — COMPLETE PROJECT DISCOVERY
+
+Before modifying anything, inspect the actual repository.
+
+Inspect:
+
+- Root project structure.
+- All Gradle files.
+- Version catalogs.
+- Android manifest files.
+- Kotlin source files.
+- Compose screens and components.
+- ViewModels and repositories.
+- Room database entities, DAOs, and migrations.
+- DataStore and SharedPreferences.
+- Android services and broadcast receivers.
+- SMS and MMS implementation.
+- Notification channels.
+- Contacts integration.
+- Resource files.
+- Drawable and launcher icon assets.
+- Theme and typography resources.
+- Existing tests.
+- GitHub Actions workflows.
+- Build scripts.
+- Release configuration.
+- Existing documentation.
+
+Inspect the Git state and available history.
+
+Identify:
+
+- Current branch.
+- Current commit.
+- Uncommitted changes.
+- Existing tags.
+- Existing published GitHub releases, where accessible.
+- Current versionName.
+- Current versionCode.
+- Existing release workflow.
+- Existing production signing configuration.
+
+Do not assume the project is at a particular version.
+
+Do not overwrite uncommitted work.
+
+Do not delete files simply because they appear unused without confirming their purpose.
+
+Create a technical audit plan before making modifications.
+
+Then continue with the audit.
+
+---
+
+5. STAGE TWO — COMPLETE FEATURE AUDIT
+
+Audit every feature listed below.
+
+For each feature, assign one of these statuses:
+
+- PASS — Implemented and verified.
+- PARTIAL — Implemented but incomplete or unreliable.
+- FAIL — Missing, broken, or incorrectly implemented.
+- UNTESTED — Source code exists, but reliable verification has not been performed.
+- BLOCKED — Cannot be verified because an external dependency, permission, device, credential, or service is unavailable.
+
+For every status, provide evidence:
+
+- Relevant source files.
+- Important implementation details.
+- Test results.
+- Identified defects.
+- Remaining work.
+
+Do not mark a feature PASS merely because a button or screen exists.
+
+A feature must have functional implementation and appropriate validation.
+
+FEATURE A — OFFICIAL BRANDING
+
+Verify:
+
+1. Official PD MESSAGES logo integration.
+2. Full logo.
+3. Android launcher icon.
+4. Adaptive launcher icon.
+5. Notification small icon.
+6. Splash screen branding.
+7. Correct colors and proportions.
+8. No old logo remaining in inappropriate locations.
+
+The selected official branding consists of:
+
+- Blue speech bubble.
+- Red PD lettering.
+- White outline.
+- Dynamic red-and-white wave.
+- Deep navy and blue background.
+- PD MESSAGES wordmark.
+
+Verify that the logo is implemented as proper Android resources, not as a screenshot pasted into the application.
+
+FEATURE B — UI DESIGN REFERENCE
+
+Verify that the eight requested feature concepts were implemented appropriately:
+
+1. Android share menu integration.
+2. Group message single-entry presentation.
+3. Custom incoming sound from storage.
+4. System-based 12-hour/24-hour time format.
+5. Save unknown contact.
+6. PD MESSAGES notification icon in status bar.
+7. Message reactions with haptic feedback.
+8. Double-border reaction interface.
+
+Verify theme compatibility.
+
+The visual reference uses:
+
+- Deep navy backgrounds.
+- Blue surfaces.
+- Purple/violet accents.
+- Neon highlights.
+- White text.
+- Red accents.
+- Rounded cards.
+- Double-line reaction borders.
+
+The application must preserve all existing themes and adapt new components to the selected theme.
+
+FEATURE C — ANDROID SHARE MENU
+
+Verify that PD MESSAGES appears in Android's native Sharesheet for supported content.
+
+Check:
+
+- Contact sharing.
+- vCard handling.
+- Plain text.
+- Supported links.
+- Supported file/content handling.
+- Appropriate intent filters.
+- MIME-type validation.
+- Content URI permission handling.
+- Recipient selection.
+- Explicit send confirmation.
+
+Ensure that unsupported content is handled safely.
+
+FEATURE D — GROUP MESSAGING
+
+Verify that one logical group message:
+
+- Reaches every intended recipient through the real SMS implementation.
+- Appears once in the group conversation.
+- Creates one group entry in the home conversation list.
+- Does not create unwanted individual conversation entries.
+- Preserves individual send results.
+- Preserves delivery reports where available.
+- Handles partial delivery failures correctly.
+- Preserves SIM selection.
+
+Check the database and conversation identity implementation.
+
+Do not confuse separate carrier SMS submissions with separate visible conversations.
+
+FEATURE E — CUSTOM INCOMING SOUND
+
+Verify:
+
+- Existing built-in incoming sounds.
+- Custom incoming sound selection from device storage.
+- Native Storage Access Framework integration.
+- Persistent URI permissions.
+- Preview functionality, if implemented.
+- Missing/deleted audio handling.
+- Preference persistence.
+- Incoming/outgoing sound separation.
+- Existing Android notification channel behavior.
+
+Do not modify outgoing sound preferences while auditing incoming sound functionality.
+
+FEATURE F — SYSTEM TIME FORMAT
+
+Verify that the application follows Android's time-format preference.
+
+24-hour example:
+
+"20:45"
+
+12-hour example:
+
+"8:45 PM"
+
+Check:
+
+- Inbox timestamps.
+- Message timestamps.
+- Group timestamps.
+- Relevant details screens.
+- Locale-aware formatting.
+- Runtime changes to system preferences.
+
+Do not alter timestamps stored in the database.
+
+FEATURE G — SAVE UNKNOWN CONTACT
+
+Verify:
+
+- Unknown number detection.
+- Save Contact button in the conversation header.
+- Native contact creation flow.
+- Correct prefilled phone number.
+- User confirmation.
+- Contact refresh after saving.
+- Existing contact detection.
+- Avoidance of unnecessary duplicate contacts.
+
+FEATURE H — STATUS BAR NOTIFICATION ICON
+
+Verify:
+
+- Correct PD MESSAGES notification small icon.
+- Monochrome Android notification resource.
+- Incoming SMS notifications.
+- Notification channels.
+- Notification grouping.
+- Existing notification settings.
+- Quick reply.
+- Mark-as-read actions.
+- Background SMS reception.
+
+Do not use the full-color launcher icon as an invalid small notification icon.
+
+FEATURE I — MESSAGE REACTIONS
+
+This is a high-priority audit area.
+
+Inspect the actual reaction architecture and implementation.
+
+Verify all the following:
+
+Long-press behavior
+
+- Long-press haptic feedback.
+- Message selection animation.
+- Contextual action menu.
+- Reaction bar placement.
+- Double-line border.
+- Five or six initial emojis.
+- Plus button.
+- Additional emoji picker.
+- Recent reactions.
+- Theme-aware presentation.
+
+Inline reaction rendering
+
+A reaction must belong to the original message.
+
+The original message must remain intact.
+
+When a user reacts:
+
+- The original message bubble remains visible.
+- The original text remains unchanged.
+- The original timestamp remains unchanged.
+- The original delivery state remains unchanged.
+- The selected emoji appears as a small overlay or badge attached to the original bubble.
+- Multiple reactions are displayed appropriately where supported.
+
+CRITICAL: A reaction must NOT create a second normal conversation message bubble.
+
+The application must NOT show an additional message such as:
+
+"You reacted 👍"
+
+as a separate ordinary conversation message for compatible PD MESSAGES users.
+
+The reaction must be stored and rendered as reaction metadata associated with the original message.
+
+Reaction database
+
+Inspect whether reactions have a proper relationship to original message IDs.
+
+Verify:
+
+- Stable original-message reference.
+- Reacting user identifier.
+- Emoji.
+- Timestamp.
+- Deduplication.
+- Update/removal behavior.
+- Persistence after restarting the application.
+- Correct group association.
+
+Ensure reaction events do not pollute:
+
+- Normal chat message lists.
+- Inbox entries.
+- Unread message counts.
+- Ordinary SMS search results.
+
+Reaction transport
+
+Verify compatibility between PD MESSAGES installations.
+
+Check:
+
+- Protocol versioning.
+- Original-message identification.
+- Duplicate event prevention.
+- Malformed payload handling.
+- Incoming reaction recognition.
+- Reaction state updates.
+
+For non-compatible SMS recipients, verify the readable fallback:
+
+"John reacted ❤️ to:"
+
+followed by the original message or a concise message reference.
+
+The external SMS fallback must not become a duplicate visible reaction bubble in the sender's own conversation.
+
+Do not claim that ordinary SMS supports interactive WhatsApp-style reactions.
+
+Reaction regression
+
+Verify that reactions do not break:
+
+- Swipe-right-to-reply.
+- Quoted message previews.
+- Copy.
+- Delete.
+- Forward/share.
+- Message delivery states.
+- Group messaging.
+
+---
+
+6. STAGE THREE — AUDIT ALL PREVIOUSLY WORKING FEATURES
+
+The following functionality existed before the latest enhancement work.
+
+Verify that it still works.
+
+1. Native SMS sending.
+2. Native SMS receiving.
+3. Default SMS application role.
+4. Android contacts integration.
+5. Dual SIM selection.
+6. Group messaging.
+7. Bulk messaging.
+8. Scheduled messaging.
+9. Delivery reports.
+10. Notification shade quick reply.
+11. Incoming chat sounds.
+12. Outgoing chat sounds.
+13. App lock.
+14. Existing themes.
+15. Font customization.
+16. Message bubble customization.
+17. Wallpaper customization.
+18. Local backups and user data.
+19. Smart Links for URLs, phone numbers, and dates.
+20. Existing navigation.
+21. Existing avatar behavior.
+22. Smart Auto Update.
+23. APK checksum verification.
+24. APK signature verification.
+25. Green Pulse update indicator.
+26. Existing message management functionality.
+
+Do not assume previous repairs are still correct.
+
+Specifically audit Smart Auto Update and chat sound handling for regressions.
+
+---
+
+7. STAGE FOUR — FIX CONFIRMED DEFECTS
+
+After completing the initial audit:
+
+1. Produce a clear defect list.
+2. Prioritize critical defects.
+3. Identify dependencies between defects.
+4. Prepare a safe repair plan.
+5. Implement confirmed missing or broken functionality.
+
+Prioritize:
+
+- Application crashes.
+- Data corruption.
+- Incorrect message delivery.
+- Group conversation duplication.
+- Incorrect reaction architecture.
+- Notification failures.
+- Signing or release configuration errors.
+- Database migration failures.
+
+Important implementation restrictions
+
+Do not rewrite modules that already work.
+
+Do not redesign unrelated screens.
+
+Do not remove existing features.
+
+Do not use mock implementations to satisfy audit results.
+
+Do not reset user preferences.
+
+Do not use destructive database migrations.
+
+If a defect cannot be safely fixed in the current environment, document it instead of pretending it has been repaired.
+
+After every major repair, run the relevant tests.
+
+---
+
+8. STAGE FIVE — DATABASE AND DATA COMPATIBILITY
+
+Inspect all Room database schemas and migrations.
+
+Verify:
+
+- Database version.
+- Existing entities.
+- Primary keys.
+- Foreign keys.
+- Indices.
+- Migration history.
+- Reaction metadata storage.
+- Group conversation identity.
+- User preference persistence.
+
+If schema changes are necessary:
+
+1. Create proper migration code.
+2. Preserve all existing records.
+3. Do not use destructive migration.
+4. Test migration from the existing database version.
+5. Verify existing conversations and messages remain intact.
+6. Verify new reaction metadata does not create duplicate message records.
+
+Do not reset the database during normal application upgrades.
+
+---
+
+9. STAGE SIX — AUTOMATED TESTING AND VALIDATION
+
+Create or update automated tests as necessary.
+
+Do not rely only on source-code inspection.
+
+Run the tests that are actually supported by the project and environment.
+
+Unit tests
+
+Test:
+
+- Message repository behavior.
+- Group conversation identity.
+- Reaction association.
+- Reaction deduplication.
+- Reaction update/removal.
+- Time formatting.
+- Share intent parsing.
+- Custom sound preference persistence.
+- Contact identification.
+- Notification configuration.
+- Version comparison and update logic.
+
+Instrumentation tests
+
+Where supported, test:
+
+- Compose message rendering.
+- Inline reaction overlay.
+- Long-press selection.
+- Reaction picker.
+- Theme adaptation.
+- Conversation list behavior.
+- Database migration.
+- Contact integration.
+
+Regression tests
+
+Test all previously working features listed in this prompt.
+
+Build validation
+
+Run appropriate project tasks, such as:
+
+- "./gradlew test"
+- "./gradlew lint"
+- "./gradlew assembleDebug"
+- "./gradlew assembleRelease" when signing configuration is available.
+
+Use the actual Gradle wrapper and existing project configuration.
+
+Do not arbitrarily upgrade Gradle or Android Gradle Plugin versions.
+
+Do not claim a test passed unless it was actually executed and passed.
+
+For every skipped or blocked test, explain the reason.
+
+---
+
+10. STAGE SEVEN — VERSIONING AUDIT
+
+Before creating the next build, inspect the actual current version.
+
+Determine:
+
+- Current versionName.
+- Current versionCode.
+- Previously released version codes.
+- Existing Git tags.
+- Existing GitHub Releases.
+- Draft releases.
+- Prereleases.
+- Existing APK artifacts.
+
+Important historical context:
+
+Previous releases included:
+
+- v1.1.1 — versionCode 3.
+- v1.2.0 — versionCode 4.
+- v1.2.1 — versionCode 5.
+- v1.2.2 was previously planned with versionCode 6 and may already exist as a prerelease.
+
+Do not assume version 1.2.2 is still unpublished.
+
+Inspect the actual repository and GitHub release state.
+
+Versioning rules
+
+1. Never reuse a previously published versionCode.
+2. Never decrease versionCode.
+3. Never overwrite an existing published release.
+4. Use a new versionCode greater than every previously published versionCode.
+5. Use an appropriate semantic versionName.
+6. Ensure Gradle configuration and release metadata agree.
+7. Ensure update comparison logic recognizes the new version correctly.
+
+Do not hardcode a version based only on historical conversation context.
+
+Select the next version based on actual repository and release evidence.
+
+If the version is uncertain, report the discovered information and request confirmation before creating a release tag.
+
+---
+
+11. STAGE EIGHT — GITHUB ACTIONS PRODUCTION BUILD WORKFLOW
+
+Audit the existing GitHub Actions workflow before creating or modifying anything.
+
+The goal is to produce a reliable, repeatable production APK build process.
+
+Do not create multiple competing workflows that trigger duplicate builds.
+
+Reuse the existing workflow where possible.
+
+Required workflow behavior
+
+The production build workflow should:
+
+1. Run from the intended stable branch.
+2. Check out the correct commit.
+3. Set up the required JDK.
+4. Use the project's Gradle wrapper.
+5. Validate the Gradle wrapper.
+6. Restore Gradle dependencies.
+7. Run unit tests.
+8. Run lint.
+9. Build the release APK.
+10. Sign using the existing production secrets.
+11. Verify the resulting APK.
+12. Calculate SHA-256.
+13. Extract and verify package metadata.
+14. Verify versionName and versionCode.
+15. Verify the signing certificate.
+16. Upload the verified APK as a build artifact.
+17. Produce a checksum file.
+18. Preserve useful build logs.
+
+Recommended workflow safeguards
+
+Use:
+
+- A controlled branch trigger.
+- Manual workflow dispatch where appropriate.
+- Appropriate job permissions.
+- Dependency caching.
+- Build failure handling.
+- Artifact retention.
+- Clear workflow names.
+- A single unambiguous release APK output.
+
+Do not expose secrets in logs.
+
+Do not echo passwords.
+
+Do not upload signing credentials as artifacts.
+
+Do not commit temporary keystores or credential files.
+
+If a temporary keystore file must be created from a secret during the workflow, protect it and delete it after the build.
+
+Release publishing
+
+Do not automatically publish a public GitHub Release unless explicitly authorized.
+
+The workflow should initially produce a verified APK artifact and checksum.
+
+Publishing should be a separate controlled step or a manually triggered job requiring appropriate confirmation.
+
+If a GitHub Release is later created, verify:
+
+- Tag.
+- Title.
+- Release notes.
+- APK asset.
+- Version metadata.
+- Checksum.
+- Prerelease/stable status.
+
+Do not publish an unverified APK.
+
+---
+
+12. STAGE NINE — APK VALIDATION
+
+After a release APK is built, perform actual verification.
+
+Check:
+
+Application identity
+
+- Package name equals "com.aistudio.pdmessages.pdxsmq".
+- VersionName matches the intended release.
+- VersionCode matches the intended release.
+
+Signing
+
+Verify the APK signature using appropriate Android SDK tools.
+
+Confirm the certificate fingerprints match:
+
+SHA-1:
+
+"0603dfaa7e79a554069298ea9b12acc072a20e45"
+
+SHA-256:
+
+"46d860559ab62abb762432351d7eab6605a4fcffb6ffeb4fee153f35d6b7629c"
+
+If the fingerprint differs, STOP.
+
+Do not present the APK as an official update.
+
+Integrity
+
+Calculate SHA-256 for the APK.
+
+Create a checksum file containing the actual hash.
+
+Verify that the artifact is not empty or corrupted.
+
+Installation compatibility
+
+Where an appropriate Android test environment is available:
+
+- Verify installation.
+- Verify update compatibility.
+- Verify application launch.
+- Verify database preservation.
+- Verify no package identity conflict.
+
+Do not claim device installation testing if it was not performed.
+
+---
+
+13. STAGE TEN — SMART AUTO UPDATE COMPATIBILITY
+
+Inspect the existing Smart Auto Update implementation.
+
+Verify:
+
+- GitHub release discovery.
+- Stable release filtering.
+- Prerelease filtering.
+- Draft release filtering.
+- Semantic version comparison.
+- VersionCode comparison.
+- APK download.
+- SHA-256 verification.
+- Signing certificate verification.
+- Package identity verification.
+- Installation flow.
+- Error handling.
+- Manual refresh.
+- Green Pulse update indicator.
+- Existing update throttling.
+
+Ensure that the newly built version can be discovered and verified by the existing update system.
+
+Do not weaken the production signature check.
+
+Do not make a prerelease eligible for stable updates unintentionally.
+
+Do not claim Smart Auto Update works merely because the update screen opens.
+
+Test the actual metadata and verification paths where possible.
+
+---
+
+14. STAGE ELEVEN — FINAL RELEASE READINESS DECISION
+
+After all work is complete, assign one of these statuses:
+
+NOT READY
+
+Use when critical defects, build failures, signing issues, or data integrity problems remain.
+
+READY FOR DEVICE TESTING
+
+Use when source code and automated checks are satisfactory but real-device validation remains necessary.
+
+READY FOR PRODUCTION SIGNING / RELEASE VERIFICATION
+
+Use when implementation, tests, and build preparation are complete, but the final production-signed artifact still requires the authorized signing workflow.
+
+PRODUCTION APK VERIFIED
+
+Use only when the actual production APK has been built and its package identity, version, signature, checksum, and installation compatibility have been verified.
+
+Do not exaggerate readiness.
+
+---
+
+15. REQUIRED FINAL AUDIT REPORT
+
+Produce a comprehensive report with the following sections.
+
+A. Repository information
+
+- Branch.
+- Commit.
+- Current project version.
+- Version code.
+- Gradle version.
+- Android Gradle Plugin version.
+- Package ID.
+- Build environment.
+
+B. Feature audit matrix
+
+Create a table containing:
+
+Feature| Status| Evidence| Defect| Action taken
+
+Include every requested feature and every previously working feature.
+
+C. Defects discovered
+
+List:
+
+- Critical defects.
+- High-priority defects.
+- Medium-priority defects.
+- Minor issues.
+
+D. Files modified
+
+For every relevant change, list:
+
+- File path.
+- Reason for modification.
+- Summary of implementation.
+
+E. Database changes
+
+Report:
+
+- Schema changes.
+- Migration version.
+- Migration validation.
+- Data preservation results.
+
+F. Test results
+
+Report actual:
+
+- Unit test results.
+- Instrumentation test results.
+- Lint results.
+- Debug build result.
+- Release build result.
+- Regression test results.
+
+Include passed, failed, skipped, and blocked tests.
+
+G. GitHub Actions workflow
+
+Explain:
+
+- Existing workflow status.
+- Workflow modifications.
+- Trigger conditions.
+- Build steps.
+- Signing-secret usage.
+- Artifact location.
+- Checksum generation.
+- Failure handling.
+
+H. Versioning and release metadata
+
+Report:
+
+- Previously detected versions.
+- Selected next versionName.
+- Selected next versionCode.
+- Existing release conflicts.
+- Tag recommendation.
+- Release status recommendation.
+
+I. APK verification
+
+If an APK was successfully built, report:
+
+- APK filename.
+- File size.
+- Package ID.
+- VersionName.
+- VersionCode.
+- SHA-256.
+- Signing SHA-1.
+- Signing SHA-256.
+- Verification result.
+
+Never invent these values.
+
+J. Remaining work
+
+List all incomplete, blocked, or untested items.
+
+Explain what is needed to finish them.
+
+K. Final release decision
+
+State one of the four release readiness statuses defined above.
+
+---
+
+16. STRICT EXECUTION RULES
+
+1. Audit first. Modify only after understanding the project.
+2. Use actual repository evidence.
+3. Never assume the previous AI completed its work.
+4. Never report success without verification.
+5. Preserve all existing working functionality.
+6. Preserve production package identity.
+7. Preserve production signing identity.
+8. Preserve existing user data.
+9. Do not create destructive database migrations.
+10. Do not introduce unnecessary dependencies.
+11. Do not publish a release automatically.
+12. Do not expose secrets.
+13. Do not create fake APKs or mock build results.
+14. Do not claim device testing without a real device or valid emulator test.
+15. Do not stop at a visual prototype or implementation plan.
+
+If a required capability is unavailable in the current Google AI Studio environment, explain the limitation and provide the exact next action needed.
+
+If you reach a usage or execution limit, preserve the current work state and provide a clear checkpoint report identifying:
+
+- What was audited.
+- What was modified.
+- What was tested.
+- What remains.
+- The exact next task to continue.
+
+FINAL OBJECTIVE
+
+Deliver an independently audited, stable, fully integrated PD MESSAGES project with verified requested features, preserved production identity, reliable versioning, tested build configuration, and a safe GitHub Actions workflow capable of producing the next official production APK.
+
+Accuracy, evidence, data safety, and production compatibility take priority over claiming that the project is complete.
