@@ -68,12 +68,12 @@ class V122ThemeAndModernAvatarsTest {
 
   @Test
   fun versionMetadataMatchesV122AndAutoUpdateComparatorSupportsUpgradePaths() {
-    assertEquals("1.2.2", BuildConfig.VERSION_NAME)
-    assertEquals(6, BuildConfig.VERSION_CODE)
+    assertEquals("1.2.3", BuildConfig.VERSION_NAME)
+    assertEquals(7, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
-    assertTrue(VersionComparator.isNewer("v1.2.2", "1.2.1"))
-    assertTrue(VersionComparator.isNewer("v1.3.0", "1.2.2"))
-    assertFalse(VersionComparator.isNewer("v1.2.2", "1.2.2"))
+    assertTrue(VersionComparator.isNewer("v1.2.3", "1.2.2"))
+    assertTrue(VersionComparator.isNewer("v1.3.0", "1.2.3"))
+    assertFalse(VersionComparator.isNewer("v1.2.3", "1.2.3"))
   }
 
   @Test

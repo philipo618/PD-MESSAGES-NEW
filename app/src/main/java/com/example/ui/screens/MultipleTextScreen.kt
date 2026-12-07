@@ -73,6 +73,7 @@ import com.example.domain.SimCardInfo
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
+import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdDangerRed
 import kotlinx.coroutines.flow.Flow
@@ -594,8 +595,9 @@ private fun MultipleTextProgressCard(
             fontWeight = FontWeight.Bold,
             color = theme.textPrimary,
           )
+          val is24Hour = rememberIs24HourFormat()
           Text(
-            text = PdDateFormatter.formatFull(operation.createdAt),
+            text = PdDateFormatter.formatFull(operation.createdAt, is24Hour),
             fontSize = 11.5.sp,
             color = theme.textSecondary,
           )

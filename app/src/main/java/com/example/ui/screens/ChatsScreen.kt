@@ -111,6 +111,7 @@ import com.example.domain.MessageStatus
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.GroupAvatar
 import com.example.ui.components.PdDateFormatter
+import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdFontWeight
 import com.example.ui.theme.LocalPdTheme
 
@@ -843,8 +844,9 @@ fun ChatsScreen(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
+                  val is24Hour = rememberIs24HourFormat()
                   Text(
-                    text = PdDateFormatter.formatConversationTime(convo.lastMessageTimestamp),
+                    text = PdDateFormatter.formatConversationTime(convo.lastMessageTimestamp, is24Hour),
                     color = if (convo.unreadCount > 0) theme.primary else theme.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = if (convo.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,

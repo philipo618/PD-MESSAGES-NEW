@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,6 +96,7 @@ import com.example.telephony.NotificationHelper
 import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
+import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdDangerRed
 import com.example.ui.theme.PdSuccessGreen
@@ -116,10 +122,26 @@ fun NotificationSettingsScreen(
   onToggleEdgeLighting: (Boolean) -> Unit = {},
   onSelectEdgeLightingStyle: (String) -> Unit = {},
   onPreviewEdgeLighting: () -> Unit = {},
+  onSelectCustomIncomingSound: (uri: String, label: String) -> Unit = { _, _ -> },
+  onToneNotice: (String) -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val context = LocalContext.current
   val activePreviewKey by MessageTonePlayer.activePreviewKey.collectAsStateWithLifecycle()
+
+  val pickIncomingAudioLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        val displayLabel = resolveAudioDisplayName(context, uri)
+        onSelectCustomIncomingSound(uri.toString(), displayLabel)
+      }
+    }
 
   DisposableEffect(Unit) {
     MessageTonePlayer.warmUp(context)
@@ -129,8 +151,12 @@ fun NotificationSettingsScreen(
   }
 
   val currentSentOption = remember(preferences.sentToneId) { SentToneOption.fromId(preferences.sentToneId) }
+  val isCustomStorageIncoming =
+    remember(preferences.receivedToneId) { ReceivedToneOption.isCustomStorage(preferences.receivedToneId) }
   val currentReceivedOption =
     remember(preferences.receivedToneId) { ReceivedToneOption.fromId(preferences.receivedToneId) }
+  val activeReceivedToneId =
+    if (isCustomStorageIncoming) ReceivedToneOption.CUSTOM_STORAGE_ID else currentReceivedOption.id
   val currentEdgeStyle =
     remember(preferences.edgeLightingStyle) { EdgeLightingStyle.fromId(preferences.edgeLightingStyle) }
 
@@ -345,7 +371,16 @@ fun NotificationSettingsScreen(
                 fontWeight = FontWeight.SemiBold,
               )
               Text(
-                text = currentReceivedOption.label,
+                text =
+                  if (isCustomStorageIncoming) {
+                    if (preferences.receivedToneCustomLabel.isNotBlank()) {
+                      "${ReceivedToneOption.CUSTOM_STORAGE_LABEL} (${preferences.receivedToneCustomLabel})"
+                    } else {
+                      ReceivedToneOption.CUSTOM_STORAGE_LABEL
+                    }
+                  } else {
+                    currentReceivedOption.label
+                  },
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.5.sp,
                 color = theme.textPrimary,
@@ -355,13 +390,17 @@ fun NotificationSettingsScreen(
               onClick = {
                 MessageTonePlayer.previewReceivedTone(
                   context = context,
-                  toneId = currentReceivedOption.id,
+                  toneId = activeReceivedToneId,
+                  customUri = preferences.receivedToneCustomUri,
+                  onErrorFallback = {
+                    onToneNotice("Could not play chosen audio file. Falling back to Default Sound.")
+                  },
                 )
               },
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.testTag("preview_received_tone_btn"),
             ) {
-              val isPlayingCurrent = activePreviewKey == "received:${currentReceivedOption.id}"
+              val isPlayingCurrent = activePreviewKey == "received:$activeReceivedToneId"
               Icon(
                 imageVector = if (isPlayingCurrent) Icons.Default.Stop else Icons.Default.PlayArrow,
                 contentDescription = if (isPlayingCurrent) "Stop preview" else "Preview selected incoming tone",
@@ -376,7 +415,7 @@ fun NotificationSettingsScreen(
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReceivedToneOption.entries.forEach { option ->
               key(option.id) {
-                val isSelected = currentReceivedOption == option
+                val isSelected = !isCustomStorageIncoming && currentReceivedOption == option
                 val isPlaying = activePreviewKey == "received:${option.id}"
                 ToneOptionSelectorRow(
                   label = option.label,
@@ -395,6 +434,69 @@ fun NotificationSettingsScreen(
                   rowTag = "received_tone_chip_${option.id}",
                   previewTag = "preview_received_tone_${option.id}",
                 )
+              }
+            }
+
+            // Custom Storage Option ("From storage") for Incoming SMS only
+            key(ReceivedToneOption.CUSTOM_STORAGE_ID) {
+              val customDescription =
+                when {
+                  preferences.receivedToneCustomLabel.isNotBlank() ->
+                    "Selected audio: ${preferences.receivedToneCustomLabel}"
+                  preferences.receivedToneCustomUri.isNotBlank() ->
+                    "Storage audio file selected"
+                  else -> "Pick an audio file from device storage"
+                }
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ToneOptionSelectorRow(
+                  label = ReceivedToneOption.CUSTOM_STORAGE_LABEL,
+                  description = customDescription,
+                  selected = isCustomStorageIncoming,
+                  isPlaying = activePreviewKey == "received:${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                  onSelect = {
+                    onSelectReceivedTone(
+                      ReceivedToneOption.CUSTOM_STORAGE_ID,
+                      preferences.receivedToneCustomUri.ifBlank { null },
+                    )
+                  },
+                  onPreviewClick = {
+                    if (preferences.receivedToneCustomUri.isBlank()) {
+                      pickIncomingAudioLauncher.launch(arrayOf("audio/*"))
+                    } else {
+                      MessageTonePlayer.previewReceivedTone(
+                        context = context,
+                        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+                        customUri = preferences.receivedToneCustomUri,
+                        onErrorFallback = {
+                          onToneNotice("Could not play chosen audio file. Falling back to Default Sound.")
+                        },
+                      )
+                    }
+                  },
+                  rowTag = "received_tone_chip_${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                  previewTag = "preview_received_tone_${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                )
+                OutlinedButton(
+                  onClick = { pickIncomingAudioLauncher.launch(arrayOf("audio/*")) },
+                  shape = RoundedCornerShape(12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(start = 12.dp)
+                      .testTag("choose_incoming_storage_sound_btn"),
+                ) {
+                  Text(
+                    text =
+                      if (preferences.receivedToneCustomLabel.isNotBlank()) {
+                        "Change Audio File (${preferences.receivedToneCustomLabel})"
+                      } else {
+                        "Choose Audio File From Storage"
+                      },
+                    color = theme.primary,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
               }
             }
           }
@@ -585,6 +687,7 @@ fun BlockedNumbersScreen(
   onClearFiltered: () -> Unit,
 ) {
   val theme = LocalPdTheme.current
+  val is24Hour = rememberIs24HourFormat()
   var selectedTab by remember { mutableIntStateOf(0) }
   var showAddDialog by remember { mutableStateOf(false) }
   var newNumber by remember { mutableStateOf("") }
@@ -720,7 +823,7 @@ fun BlockedNumbersScreen(
                     Text(msg.senderAddress, fontWeight = FontWeight.Bold, color = theme.textPrimary)
                     Text(msg.body, fontSize = 13.sp, color = theme.textSecondary)
                     Text(
-                      PdDateFormatter.formatFull(msg.timestamp),
+                      PdDateFormatter.formatFull(msg.timestamp, is24Hour),
                       fontSize = 11.sp,
                       color = theme.textSecondary,
                     )
@@ -1034,7 +1137,8 @@ fun AboutScreen(
       Image(
         painter = painterResource(id = R.drawable.pd_messages_logo),
         contentDescription = stringResource(R.string.app_name),
-        modifier = Modifier.size(110.dp),
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = Modifier.size(128.dp),
       )
       Spacer(modifier = Modifier.height(16.dp))
       Text(
@@ -1140,4 +1244,21 @@ private fun HelpCard(title: String, body: String) {
       Text(body, fontSize = 13.sp, color = theme.textSecondary, lineHeight = 19.sp)
     }
   }
+}
+
+private fun resolveAudioDisplayName(context: Context, uri: Uri): String {
+  val queriedName =
+    runCatching {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+          if (index >= 0) cursor.getString(index) else null
+        } else {
+          null
+        }
+      }
+    }.getOrNull()
+  val candidate = queriedName?.trim().takeUnless { it.isNullOrBlank() }
+    ?: uri.lastPathSegment?.substringAfterLast('/')?.trim()
+  return candidate?.takeIf { it.isNotBlank() } ?: "Selected audio file"
 }

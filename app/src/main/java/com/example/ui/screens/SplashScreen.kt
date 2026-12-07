@@ -82,7 +82,8 @@ fun SplashScreen(
       Image(
         painter = painterResource(id = R.drawable.pd_messages_logo),
         contentDescription = stringResource(id = R.string.app_name),
-        modifier = Modifier.size(136.dp).testTag("splash_logo"),
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        modifier = Modifier.size(156.dp).testTag("splash_logo"),
       )
       Spacer(modifier = Modifier.height(20.dp))
       Text(

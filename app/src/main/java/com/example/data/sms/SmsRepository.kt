@@ -19,6 +19,7 @@ import com.example.data.local.GroupMemberDao
 import com.example.data.local.GroupMemberEntity
 import com.example.data.local.LocalMessageStatusDao
 import com.example.data.local.LocalMessageStatusEntity
+import com.example.data.local.MessageReactionEntity
 import com.example.data.local.MessageReplyMetaDao
 import com.example.data.local.PdDatabase
 import com.example.data.local.ThreadPreferenceDao
@@ -29,7 +30,9 @@ import com.example.domain.ContactInfo
 import com.example.domain.ConversationCategory
 import com.example.domain.ConversationSummary
 import com.example.domain.GroupDeliveryMode
+import com.example.domain.MessageReactionItem
 import com.example.domain.MessageStatus
+import com.example.domain.ReactionProtocol
 import com.example.domain.ReplyProtocol
 import com.example.security.BackupSmsRecord
 import com.example.telephony.DefaultSmsHelper
@@ -72,6 +75,7 @@ class SmsRepository(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val _providerMessages = MutableStateFlow<List<RawProviderSms>>(emptyList())
+  private val _suppressedReactionIds = MutableStateFlow<Set<Long>>(emptySet())
   private val _isRefreshing = MutableStateFlow(false)
   val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
@@ -172,10 +176,139 @@ class SmsRepository(
       } catch (_: SecurityException) {
         rows.clear()
       } catch (_: Throwable) {}
+      reconcileIncomingReactionsFromProvider(rows)
       _providerMessages.value = rows
       reconcileLocalStatusesFromProvider(rows)
       _isRefreshing.value = false
     }
+
+  private fun isReactionMessageHidden(
+    raw: RawProviderSms,
+    suppressedIds: Set<Long>,
+  ): Boolean {
+    if (suppressedIds.contains(raw.id)) return true
+    if (ReactionProtocol.isRawPdReactionPayload(raw.body)) return true
+    if (raw.type != Telephony.Sms.MESSAGE_TYPE_INBOX &&
+      ReactionProtocol.isAnyReactionPayload(ReplyProtocol.decodeIncomingBody(raw.body).displayBody)
+    ) {
+      return true
+    }
+    return false
+  }
+
+  private suspend fun reconcileIncomingReactionsFromProvider(rows: List<RawProviderSms>) {
+    if (rows.isEmpty()) {
+      _suppressedReactionIds.value = emptySet()
+      return
+    }
+    val reactionDao = database?.messageReactionDao()
+    val locals = localStatusDao.observeAllOnce()
+    val contacts = contactsRepo.lookupMap.value
+    val byAddressKey = LinkedHashMap<String, MutableList<ChatMessage>>()
+
+    for (raw in rows) {
+      if (ReactionProtocol.isRawPdReactionPayload(raw.body)) continue
+      val key = Categorizer.matchKey(raw.address)
+      byAddressKey.getOrPut(key) { mutableListOf() }.add(mapProviderToChatMessage(raw, locals, emptyMap()))
+    }
+    for (local in locals) {
+      if (isGroupDispatchTrackingKey(local.trackingKey)) continue
+      if (ReactionProtocol.isAnyReactionPayload(local.displayBody)) continue
+      val key = Categorizer.matchKey(local.address)
+      val list = byAddressKey.getOrPut(key) { mutableListOf() }
+      val dup = list.any { local.smsProviderId > 0 && it.id == local.smsProviderId }
+      if (!dup) list.add(mapLocalToChatMessage(local, emptyMap()))
+    }
+
+    val suppressed = HashSet<Long>()
+    // Process chronologically so SET / CHANGE / REMOVE order matches message timeline
+    for (raw in rows.sortedBy { it.timestamp }) {
+      if (ReactionProtocol.isRawPdReactionPayload(raw.body)) {
+        suppressed.add(raw.id)
+        if (raw.type == Telephony.Sms.MESSAGE_TYPE_INBOX && reactionDao != null) {
+          val packet = ReactionProtocol.parsePdReactionPacket(raw.body) ?: continue
+          val key = Categorizer.matchKey(raw.address)
+          threadPrefDao.setPdReactionCompatible(key, raw.threadId, true)
+          val contactName = contacts[key]?.name ?: raw.address
+          val target =
+            ReactionProtocol.findBestMatchingTargetMessage(
+              snippet = packet.targetSnippet,
+              candidates = byAddressKey[key].orEmpty(),
+              reactionTimestamp = raw.timestamp,
+              targetTimestampHint = packet.targetTimestamp,
+            ) ?: continue
+          when (packet.op) {
+            ReactionProtocol.ReactionOp.SET -> {
+              reactionDao.applyReactionEvent(
+                MessageReactionEntity(
+                  eventId = "rx_pd_${raw.id}_${packet.emoji}",
+                  messageTrackingKey = target.trackingKey,
+                  messageProviderId = target.id,
+                  threadId = raw.threadId,
+                  addressKey = key,
+                  reactorKey = key,
+                  reactorName = contactName,
+                  emoji = packet.emoji,
+                  isFromMe = false,
+                  targetPreview = packet.targetSnippet,
+                  timestamp = raw.timestamp,
+                  sourceProtocol = "PD_REACT_V1",
+                  deliveryState = "RECEIVED_PD",
+                )
+              )
+            }
+            ReactionProtocol.ReactionOp.REMOVE -> {
+              reactionDao.applyRemoveReaction(
+                messageTrackingKey = target.trackingKey,
+                reactorKey = key,
+                timestamp = raw.timestamp,
+              )
+            }
+          }
+        }
+        continue
+      }
+
+      val decodedBody = ReplyProtocol.decodeIncomingBody(raw.body).displayBody
+      if (raw.type != Telephony.Sms.MESSAGE_TYPE_INBOX) {
+        if (ReactionProtocol.isAnyReactionPayload(decodedBody)) {
+          suppressed.add(raw.id)
+        }
+        continue
+      }
+
+      val key = Categorizer.matchKey(raw.address)
+      val contactName = contacts[key]?.name ?: raw.address
+      val parsed = ReactionProtocol.parseReactionSms(decodedBody, contactName) ?: continue
+      val candidates = byAddressKey[key].orEmpty()
+      val target =
+        ReactionProtocol.findBestMatchingTargetMessage(
+          snippet = parsed.targetSnippet,
+          candidates = candidates,
+          reactionTimestamp = raw.timestamp,
+        ) ?: continue
+
+      suppressed.add(raw.id)
+      reactionDao?.applyReactionEvent(
+        MessageReactionEntity(
+          eventId = "rx_sms_${raw.id}_${parsed.emoji}",
+          messageTrackingKey = target.trackingKey,
+          messageProviderId = target.id,
+          threadId = raw.threadId,
+          addressKey = key,
+          reactorKey = key,
+          reactorName = parsed.reactorName,
+          emoji = parsed.emoji,
+          isFromMe = false,
+          targetPreview = parsed.targetSnippet,
+          timestamp = raw.timestamp,
+          sourceProtocol = "SMS_FALLBACK",
+          deliveryState = "RECEIVED_FALLBACK",
+        )
+      )
+    }
+    _suppressedReactionIds.value = suppressed
+  }
 
   private suspend fun reconcileLocalStatusesFromProvider(rows: List<RawProviderSms>) {
     if (rows.isEmpty()) return
@@ -284,7 +417,7 @@ class SmsRepository(
   )
 
   val conversationsFlow: Flow<List<ConversationSummary>> =
-    combine(smsAndPrefsFlow, groupsWithMembersFlow) { tuple, namedGroups ->
+    combine(smsAndPrefsFlow, groupsWithMembersFlow, _suppressedReactionIds) { tuple, namedGroups, suppressedIds ->
       val providerMsgs = tuple.providerMsgs
       val contactsMap = tuple.contactsMap
       val threadPrefs = tuple.threadPrefs
@@ -295,19 +428,29 @@ class SmsRepository(
       val prefByKey = threadPrefs.associateBy { it.addressKey }
       val linkedCarrierThreadIds =
         namedGroups.mapNotNull { it.first.carrierThreadId.takeIf { tid -> tid > 0L } }.toHashSet()
+      val groupDispatchContext = buildGroupDispatchFilterContext(localStatuses)
 
       val grouped = LinkedHashMap<String, MutableList<ChatMessage>>()
 
       for (raw in providerMsgs) {
         if (linkedCarrierThreadIds.contains(raw.threadId)) continue
+        if (isGroupDispatchProviderRow(raw, groupDispatchContext)) continue
+        if (isReactionMessageHidden(raw, suppressedIds)) continue
         val key = Categorizer.matchKey(raw.address)
         if (blockedKeys.contains(key)) continue
         val msg = mapProviderToChatMessage(raw, localStatuses, emptyMap())
         grouped.getOrPut(key) { mutableListOf() }.add(msg)
       }
 
-      // Include locally tracked outgoing messages not yet synced into provider
+      // Include locally tracked 1-on-1 outgoing messages not yet synced into provider
+      // (Group SMS dispatches stay inside the named group conversation and must never create 1-on-1 entries)
       for (local in localStatuses) {
+        if (isGroupDispatchTrackingKey(local.trackingKey)) continue
+        if (ReactionProtocol.isAnyReactionPayload(local.displayBody) ||
+          ReactionProtocol.isAnyReactionPayload(local.wireBody)
+        ) {
+          continue
+        }
         val key = Categorizer.matchKey(local.address)
         if (blockedKeys.contains(key)) continue
         val existingList = grouped.getOrPut(key) { mutableListOf() }
@@ -408,20 +551,39 @@ class SmsRepository(
 
   fun observeMessagesForAddress(address: String): Flow<List<ChatMessage>> {
     val targetKey = Categorizer.matchKey(address)
+    val reactionsFlow =
+      database?.messageReactionDao()?.observeForAddressKey(targetKey) ?: flowOf(emptyList())
     return combine(
       _providerMessages,
       localStatusDao.observeAll(),
       replyMetaDao.observeAll(),
-    ) { providerMsgs, localStatuses, replyMetas ->
+      reactionsFlow,
+      _suppressedReactionIds,
+    ) { providerMsgs, localStatuses, replyMetas, reactionEntities, suppressedIds ->
       val replyByKey = replyMetas.associateBy { it.messageKey }
+      val reactionsByTrackingKey = reactionEntities.groupBy { it.messageTrackingKey }
+      val groupDispatchContext = buildGroupDispatchFilterContext(localStatuses)
       val result = mutableListOf<ChatMessage>()
 
       for (raw in providerMsgs) {
         if (Categorizer.matchKey(raw.address) != targetKey) continue
-        result.add(mapProviderToChatMessage(raw, localStatuses, replyByKey))
+        if (isGroupDispatchProviderRow(raw, groupDispatchContext)) continue
+        if (isReactionMessageHidden(raw, suppressedIds)) continue
+        val base = mapProviderToChatMessage(raw, localStatuses, replyByKey)
+        val matchedReactions =
+          (reactionsByTrackingKey[base.trackingKey].orEmpty() +
+            reactionsByTrackingKey["sms_${base.id}"].orEmpty())
+            .distinctBy { it.eventId }
+        result.add(base.copy(reactions = aggregateReactions(matchedReactions)))
       }
 
       for (local in localStatuses) {
+        if (isGroupDispatchTrackingKey(local.trackingKey)) continue
+        if (ReactionProtocol.isAnyReactionPayload(local.displayBody) ||
+          ReactionProtocol.isAnyReactionPayload(local.wireBody)
+        ) {
+          continue
+        }
         if (Categorizer.matchKey(local.address) != targetKey) continue
         val alreadyPresent =
           result.any {
@@ -430,12 +592,71 @@ class SmsRepository(
                 it.body == local.displayBody)
           }
         if (!alreadyPresent) {
-          result.add(mapLocalToChatMessage(local, replyByKey))
+          val base = mapLocalToChatMessage(local, replyByKey)
+          val matchedReactions = reactionsByTrackingKey[base.trackingKey].orEmpty()
+          result.add(base.copy(reactions = aggregateReactions(matchedReactions)))
         }
       }
 
       result.sortedBy { it.timestamp }
     }
+  }
+
+  fun observeGroupReactions(groupId: String): Flow<Map<String, List<MessageReactionItem>>> {
+    val dao = database?.messageReactionDao() ?: return flowOf(emptyMap())
+    return combine(dao.observeForAddressKey("group:$groupId"), flowOf(Unit)) { list, _ ->
+      list.groupBy { it.messageTrackingKey }.mapValues { (_, items) -> aggregateReactions(items) }
+    }
+  }
+
+  private data class GroupDispatchFilterContext(
+    val providerIds: Set<Long>,
+    val groupLocals: List<LocalMessageStatusEntity>,
+  )
+
+  private fun isGroupDispatchTrackingKey(trackingKey: String): Boolean =
+    trackingKey.startsWith("grp_") || trackingKey.startsWith("grpr_")
+
+  private fun buildGroupDispatchFilterContext(
+    localStatuses: List<LocalMessageStatusEntity>,
+  ): GroupDispatchFilterContext {
+    val groupLocals = localStatuses.filter { isGroupDispatchTrackingKey(it.trackingKey) }
+    val providerIds = groupLocals.mapNotNull { it.smsProviderId.takeIf { id -> id > 0L } }.toHashSet()
+    return GroupDispatchFilterContext(providerIds = providerIds, groupLocals = groupLocals)
+  }
+
+  private fun isGroupDispatchProviderRow(
+    raw: RawProviderSms,
+    ctx: GroupDispatchFilterContext,
+  ): Boolean {
+    if (ctx.providerIds.contains(raw.id)) return true
+    if (raw.type == Telephony.Sms.MESSAGE_TYPE_INBOX || ctx.groupLocals.isEmpty()) return false
+    val rawKey = Categorizer.matchKey(raw.address)
+    return ctx.groupLocals.any { local ->
+      local.isOutgoing &&
+        Categorizer.matchKey(local.address) == rawKey &&
+        kotlin.math.abs(local.timestamp - raw.timestamp) < 60_000L &&
+        (local.wireBody == raw.body || local.displayBody == raw.body)
+    }
+  }
+
+  private fun aggregateReactions(entities: List<MessageReactionEntity>): List<MessageReactionItem> {
+    if (entities.isEmpty()) return emptyList()
+    return entities
+      .groupBy { it.emoji }
+      .entries
+      .sortedWith(
+        compareByDescending<Map.Entry<String, List<MessageReactionEntity>>> { it.value.size }
+          .thenBy { it.value.minOfOrNull { r -> r.timestamp } ?: Long.MAX_VALUE }
+      )
+      .map { (emoji, items) ->
+        MessageReactionItem(
+          emoji = emoji,
+          count = items.size,
+          reactedByMe = items.any { it.isFromMe },
+          reactorNames = items.map { if (it.isFromMe) "You" else it.reactorName }.distinct(),
+        )
+      }
   }
 
   private fun mapProviderToChatMessage(
@@ -570,6 +791,7 @@ class SmsRepository(
       if (targets.isEmpty()) return@withContext true
       targets.forEach { (address, threadId) ->
         localStatusDao.deleteForConversation(address, threadId)
+        database?.messageReactionDao()?.deleteAllForAddress(Categorizer.matchKey(address))
       }
       if (!DefaultSmsHelper.isDefaultSmsApp(context)) {
         refreshFromProvider()
@@ -611,6 +833,7 @@ class SmsRepository(
         localStatusDao.deleteByKey(message.trackingKey)
         replyMetaDao.deleteByKey(message.trackingKey)
         replyMetaDao.deleteByKey("sms_${message.id}")
+        database?.messageReactionDao()?.deleteForMessage(message.trackingKey, message.id)
       }
       val hasProviderRows = messages.any { it.id > 0 }
       if (!DefaultSmsHelper.isDefaultSmsApp(context) || !hasProviderRows) {

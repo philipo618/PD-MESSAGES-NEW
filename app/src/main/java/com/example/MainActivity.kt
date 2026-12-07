@@ -70,6 +70,7 @@ import com.example.ui.screens.NewMessageScreen
 import com.example.ui.screens.NotificationSettingsScreen
 import com.example.ui.screens.ScheduledSmsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ShareRecipientScreen
 import com.example.ui.screens.SmsSettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.ThemesScreen
@@ -104,7 +105,7 @@ class MainActivity : FragmentActivity() {
   }
 
   private fun extractDeepLink(intent: Intent?) {
-    val parsed = PdDeepLinkParser.parseIntent(intent) ?: return
+    val parsed = PdDeepLinkParser.parseIntent(intent, applicationContext) ?: return
     pendingLaunchTarget = parsed
   }
 }
@@ -196,7 +197,9 @@ private fun PdMessagesRoot(
             context = context,
             enabled = true,
             toneId = p.receivedToneId,
+            customUri = p.receivedToneCustomUri,
             eventKey = "${event.normalizedKey}|${event.timestamp}",
+            onErrorFallback = { msg -> vm.showNotice(msg) },
           )
         }
         if (p.edgeLightingEnabled && ActiveChatTracker.isAppInForeground()) {
@@ -252,6 +255,18 @@ private fun PdMessagesRoot(
       }
       is PdLaunchTarget.OpenNewMessage -> {
         navController.navigate(PdRoute.NewMessage(initialDraft = target.initialDraft)) {
+          popUpTo<PdRoute.MainTabs> { inclusive = false }
+        }
+      }
+      is PdLaunchTarget.OpenShareTarget -> {
+        navController.navigate(
+          PdRoute.ShareTarget(
+            initialDraft = target.payload.formattedDraft,
+            previewTitle = target.payload.previewTitle,
+            previewSubtitle = target.payload.previewSubtitle,
+            notice = target.payload.errorNotice.orEmpty(),
+          )
+        ) {
           popUpTo<PdRoute.MainTabs> { inclusive = false }
         }
       }
@@ -559,6 +574,63 @@ private fun PdMessagesRoot(
             )
           }
 
+          composable<PdRoute.ShareTarget> { entry ->
+            val args = entry.toRoute<PdRoute.ShareTarget>()
+            ShareRecipientScreen(
+              initialDraft = args.initialDraft,
+              previewTitle = args.previewTitle,
+              previewSubtitle = args.previewSubtitle,
+              notice = args.notice,
+              conversations = conversations,
+              contacts = contacts,
+              activeSims = activeSims,
+              selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+              customAvatarsByIdentity = customAvatarsByIdentity,
+              customAvatarsByPhone = customAvatarsByPhone,
+              onBack = { navController.popBackStack() },
+              onSelectSim = vm::setSelectedSimOverride,
+              onOpenChatWithDraft = { target, draft ->
+                if (!target.groupId.isNullOrBlank()) {
+                  navController.navigate(PdRoute.GroupConversation(groupId = target.groupId)) {
+                    popUpTo<PdRoute.ShareTarget> { inclusive = true }
+                  }
+                } else {
+                  navController.navigate(
+                    PdRoute.Conversation(
+                      address = target.address,
+                      threadId = target.threadId,
+                      initialDraft = draft,
+                    )
+                  ) {
+                    popUpTo<PdRoute.ShareTarget> { inclusive = true }
+                  }
+                }
+              },
+              onConfirmAndSend = { target, draft ->
+                if (!hasSmsPermissions) {
+                  requestSmsPermissions()
+                  vm.showNotice("Please grant SMS permission before sending shared content.")
+                } else {
+                  vm.sendSharedSms(target, draft) { accepted, addr, grpId ->
+                    if (accepted) {
+                      if (!grpId.isNullOrBlank()) {
+                        navController.navigate(PdRoute.GroupConversation(groupId = grpId)) {
+                          popUpTo<PdRoute.ShareTarget> { inclusive = true }
+                        }
+                      } else if (!addr.isNullOrBlank()) {
+                        navController.navigate(PdRoute.Conversation(address = addr, threadId = target.threadId)) {
+                          popUpTo<PdRoute.ShareTarget> { inclusive = true }
+                        }
+                      } else {
+                        navController.popBackStack()
+                      }
+                    }
+                  }
+                }
+              },
+            )
+          }
+
           composable<PdRoute.CreateGroup> {
             CreateGroupScreen(
               contacts = contacts,
@@ -602,6 +674,9 @@ private fun PdMessagesRoot(
             val recipientStatuses by
               remember(args.groupId) { vm.observeGroupMessageRecipients(args.groupId) }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
+            val groupReactions by
+              remember(args.groupId) { vm.observeGroupReactions(args.groupId) }
+                .collectAsStateWithLifecycle(initialValue = emptyMap())
             val resolvedWallpaper =
               remember(preferences, group) { vm.resolveGroupWallpaper(group) }
 
@@ -612,6 +687,7 @@ private fun PdMessagesRoot(
               members = members,
               messages = groupMessages,
               recipientStatuses = recipientStatuses,
+              groupReactions = groupReactions,
               preferences = preferences,
               resolvedWallpaper = resolvedWallpaper,
               activeSims = activeSims,
@@ -663,6 +739,9 @@ private fun PdMessagesRoot(
                 }
               },
               onCancelQueued = vm::cancelGroupMessage,
+              onReactToGroupMessage = { msg, emoji ->
+                vm.toggleOrSetGroupMessageReaction(args.groupId, msg, emoji)
+              },
               onSetGroupBuiltInWallpaper = { wpId, dim, fit ->
                 vm.setGroupBuiltInWallpaper(args.groupId, wpId, dim, fit)
               },
@@ -843,6 +922,10 @@ private fun PdMessagesRoot(
                 vm.updateConversationWallpaperDimAndFit(args.address, dim, fit)
               },
               onResetChatWallpaper = { vm.resetConversationWallpaper(args.address) },
+              onRefreshContacts = { vm.refreshEnvironmentState() },
+              onReactToMessage = { msg, emoji ->
+                vm.toggleOrSetMessageReaction(args.address, msg, emoji)
+              },
               onShowNotice = vm::showNotice,
             )
           }
@@ -881,6 +964,7 @@ private fun PdMessagesRoot(
               onDeliveryReportsToggle = vm::updateDeliveryReportsEnabled,
               onOpenNotifications = { navController.navigate(PdRoute.NotificationSettings) },
               onDefaultAvatarStyleChange = vm::updateDefaultAvatarStyle,
+              onSendReactionsAsSmsToggle = vm::updateSendReactionsAsSms,
             )
           }
 
@@ -933,6 +1017,8 @@ private fun PdMessagesRoot(
                 isPreviewEdgeLighting = true
                 edgeLightingTriggerKey = System.currentTimeMillis()
               },
+              onSelectCustomIncomingSound = vm::updateCustomIncomingSound,
+              onToneNotice = vm::showNotice,
             )
           }
 

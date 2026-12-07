@@ -59,6 +59,9 @@ data class UserPreferences(
   val sentToneCustomUri: String = "",
   val receivedToneId: String = ReceivedToneOption.DEFAULT.id,
   val receivedToneCustomUri: String = "",
+  val receivedToneCustomLabel: String = "",
+  val recentReactionEmojis: String = "❤️,👍,😂,😮,😢,🙏",
+  val sendReactionsAsSms: Boolean = true,
   val edgeLightingEnabled: Boolean = true,
   val edgeLightingStyle: String = "theme",
   val skippedUpdateTag: String = "",
@@ -108,6 +111,9 @@ class PreferencesRepository(private val context: Context) {
     val SENT_TONE_CUSTOM_URI = stringPreferencesKey("sent_tone_custom_uri")
     val RECEIVED_TONE_ID = stringPreferencesKey("received_tone_id")
     val RECEIVED_TONE_CUSTOM_URI = stringPreferencesKey("received_tone_custom_uri")
+    val RECEIVED_TONE_CUSTOM_LABEL = stringPreferencesKey("received_tone_custom_label")
+    val RECENT_REACTION_EMOJIS = stringPreferencesKey("recent_reaction_emojis")
+    val SEND_REACTIONS_AS_SMS = booleanPreferencesKey("send_reactions_as_sms")
     val EDGE_LIGHTING_ENABLED = booleanPreferencesKey("edge_lighting_enabled")
     val EDGE_LIGHTING_STYLE = stringPreferencesKey("edge_lighting_style")
     val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
@@ -169,10 +175,16 @@ class PreferencesRepository(private val context: Context) {
                 ?: SentToneOption.DEFAULT.id,
             sentToneCustomUri = "",
             receivedToneId =
-              p[Keys.RECEIVED_TONE_ID]?.let { ReceivedToneOption.fromId(it).id }
+              p[Keys.RECEIVED_TONE_ID]?.let { raw ->
+                if (ReceivedToneOption.isCustomStorage(raw)) ReceivedToneOption.CUSTOM_STORAGE_ID
+                else ReceivedToneOption.fromId(raw).id
+              }
                 ?: p[Keys.MESSAGE_TONE_STYLE]?.let { ReceivedToneOption.fromId(it).id }
                 ?: ReceivedToneOption.DEFAULT.id,
-            receivedToneCustomUri = "",
+            receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
+            receivedToneCustomLabel = p[Keys.RECEIVED_TONE_CUSTOM_LABEL] ?: "",
+            recentReactionEmojis = p[Keys.RECENT_REACTION_EMOJIS] ?: "❤️,👍,😂,😮,😢,🙏",
+            sendReactionsAsSms = p[Keys.SEND_REACTIONS_AS_SMS] ?: true,
             edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
@@ -341,11 +353,36 @@ class PreferencesRepository(private val context: Context) {
     }
   }
 
-  suspend fun updateReceivedTone(toneId: String, customUri: String? = null) {
-    val safe = ReceivedToneOption.fromId(toneId)
+  suspend fun updateReceivedTone(
+    toneId: String,
+    customUri: String? = null,
+    customLabel: String? = null,
+  ) {
+    val isCustom = ReceivedToneOption.isCustomStorage(toneId)
+    val safeId =
+      if (isCustom) ReceivedToneOption.CUSTOM_STORAGE_ID
+      else ReceivedToneOption.fromId(toneId).id
     context.pdDataStore.edit {
-      it[Keys.RECEIVED_TONE_ID] = safe.id
-      it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
+      it[Keys.RECEIVED_TONE_ID] = safeId
+      if (isCustom) {
+        if (customUri != null) {
+          it[Keys.RECEIVED_TONE_CUSTOM_URI] = customUri
+        }
+        if (customLabel != null) {
+          it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = customLabel
+        }
+      } else {
+        it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
+        it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = ""
+      }
+    }
+  }
+
+  suspend fun updateCustomIncomingSound(uri: String, label: String) {
+    context.pdDataStore.edit {
+      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.CUSTOM_STORAGE_ID
+      it[Keys.RECEIVED_TONE_CUSTOM_URI] = uri
+      it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = label.trim().ifBlank { "Custom Audio" }
     }
   }
 
@@ -353,7 +390,23 @@ class PreferencesRepository(private val context: Context) {
     context.pdDataStore.edit {
       it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.DEFAULT.id
       it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
+      it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = ""
     }
+  }
+
+  suspend fun recordRecentReactionEmoji(emoji: String) {
+    val clean = emoji.trim()
+    if (!com.example.domain.ReactionProtocol.isValidReactionEmoji(clean)) return
+    context.pdDataStore.edit { prefs ->
+      val existing =
+        com.example.domain.ReactionProtocol.parseRecentEmojisCsv(prefs[Keys.RECENT_REACTION_EMOJIS])
+      val updated = (listOf(clean) + existing.filterNot { it == clean }).take(12)
+      prefs[Keys.RECENT_REACTION_EMOJIS] = updated.joinToString(",")
+    }
+  }
+
+  suspend fun updateSendReactionsAsSms(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.SEND_REACTIONS_AS_SMS] = enabled }
   }
 
   suspend fun updateEdgeLightingEnabled(enabled: Boolean) {
@@ -438,8 +491,16 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.MESSAGE_TONE_STYLE] = restored.messageToneStyle
       it[Keys.SENT_TONE_ID] = SentToneOption.fromId(restored.sentToneId).id
       it[Keys.SENT_TONE_CUSTOM_URI] = ""
-      it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.fromId(restored.receivedToneId).id
-      it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
+      it[Keys.RECEIVED_TONE_ID] =
+        if (ReceivedToneOption.isCustomStorage(restored.receivedToneId)) {
+          ReceivedToneOption.CUSTOM_STORAGE_ID
+        } else {
+          ReceivedToneOption.fromId(restored.receivedToneId).id
+        }
+      it[Keys.RECEIVED_TONE_CUSTOM_URI] = restored.receivedToneCustomUri
+      it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = restored.receivedToneCustomLabel
+      it[Keys.RECENT_REACTION_EMOJIS] = restored.recentReactionEmojis
+      it[Keys.SEND_REACTIONS_AS_SMS] = restored.sendReactionsAsSms
       it[Keys.EDGE_LIGHTING_ENABLED] = restored.edgeLightingEnabled
       it[Keys.EDGE_LIGHTING_STYLE] = restored.edgeLightingStyle
       it[Keys.AUTO_RETRIEVE_MMS] = restored.autoRetrieveMms

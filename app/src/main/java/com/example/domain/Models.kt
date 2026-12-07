@@ -104,6 +104,13 @@ data class ReplyTarget(
   val originalBody: String,
 )
 
+data class MessageReactionItem(
+  val emoji: String,
+  val count: Int,
+  val reactedByMe: Boolean,
+  val reactorNames: List<String> = emptyList(),
+)
+
 data class ChatMessage(
   val id: Long,
   val trackingKey: String,
@@ -126,6 +133,7 @@ data class ChatMessage(
   val isPdProtocolReply: Boolean = false,
   val attachmentUri: String? = null,
   val attachmentMimeType: String? = null,
+  val reactions: List<MessageReactionItem> = emptyList(),
 )
 
 data class ConversationSummary(

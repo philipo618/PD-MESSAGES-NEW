@@ -73,6 +73,7 @@ import com.example.domain.SimCardInfo
 import com.example.security.BackupPayload
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
+import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdDangerRed
 import com.example.ui.theme.PdSuccessGreen
@@ -92,6 +93,7 @@ fun ScheduledSmsScreen(
   onDeleteScheduled: (Long) -> Unit,
 ) {
   val theme = LocalPdTheme.current
+  val is24Hour = rememberIs24HourFormat()
   var showCreateDialog by remember { mutableStateOf(initialRecipient.isNotBlank()) }
   var recipient by remember { mutableStateOf(initialRecipient) }
   var body by remember { mutableStateOf("") }
@@ -180,7 +182,7 @@ fun ScheduledSmsScreen(
                     color = theme.textPrimary,
                   )
                   Text(
-                    text = "Due: ${PdDateFormatter.formatFull(item.scheduledAtMillis)}",
+                    text = "Due: ${PdDateFormatter.formatFull(item.scheduledAtMillis, is24Hour)}",
                     fontSize = 12.sp,
                     color = theme.textSecondary,
                   )
@@ -272,7 +274,7 @@ fun ScheduledSmsScreen(
             }
           }
           Text(
-            text = "Scheduled for: ${PdDateFormatter.formatFull(scheduledMillis)}",
+            text = "Scheduled for: ${PdDateFormatter.formatFull(scheduledMillis, is24Hour)}",
             fontSize = 12.sp,
             color = theme.primary,
             fontWeight = FontWeight.Medium,
@@ -355,6 +357,7 @@ fun ScheduledSmsScreen(
       rememberTimePickerState(
         initialHour = cal.get(Calendar.HOUR_OF_DAY),
         initialMinute = cal.get(Calendar.MINUTE),
+        is24Hour = is24Hour,
       )
     AlertDialog(
       onDismissRequest = { showTimePicker = false },
@@ -389,6 +392,7 @@ fun BackupRestoreScreen(
   onApplyRestore: (payload: BackupPayload, restoreSms: Boolean) -> Unit,
 ) {
   val theme = LocalPdTheme.current
+  val is24Hour = rememberIs24HourFormat()
   var exportPassphrase by remember { mutableStateOf("") }
   var includeSmsInExport by remember { mutableStateOf(true) }
 
@@ -552,7 +556,7 @@ fun BackupRestoreScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            "Backup created: ${PdDateFormatter.formatFull(payload.exportedAt)}",
+            "Backup created: ${PdDateFormatter.formatFull(payload.exportedAt, is24Hour)}",
             fontWeight = FontWeight.SemiBold,
           )
           Text(

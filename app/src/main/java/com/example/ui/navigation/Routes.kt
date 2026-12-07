@@ -18,6 +18,14 @@ sealed interface PdRoute {
 
   @Serializable data class NewMessage(val initialDraft: String = "") : PdRoute
 
+  @Serializable
+  data class ShareTarget(
+    val initialDraft: String = "",
+    val previewTitle: String = "",
+    val previewSubtitle: String = "",
+    val notice: String = "",
+  ) : PdRoute
+
   @Serializable data object CreateGroup : PdRoute
 
   @Serializable data class GroupConversation(val groupId: String) : PdRoute

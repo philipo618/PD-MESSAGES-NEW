@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -37,6 +45,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
@@ -81,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -94,6 +104,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -107,7 +119,9 @@ import com.example.data.local.UserPreferences
 import com.example.domain.Categorizer
 import com.example.domain.ContactInfo
 import com.example.domain.GroupDeliveryMode
+import com.example.domain.MessageReactionItem
 import com.example.domain.MessageStatus
+import com.example.domain.ReactionProtocol
 import com.example.domain.ReplyProtocol
 import com.example.domain.ResolvedWallpaper
 import com.example.domain.SimCardInfo
@@ -116,9 +130,14 @@ import com.example.telephony.CarrierMmsCapability
 import com.example.ui.components.ChatWallpaperContainer
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.ConversationWallpaperDialog
+import com.example.ui.components.DoubleBorderReactionBar
+import com.example.ui.components.ExtendedReactionEmojiPickerDialog
 import com.example.ui.components.GroupAvatar
+import com.example.ui.components.InlineReactionBadge
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
+import com.example.ui.components.ReactionDetailsDialog
+import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdFontWeight
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdDangerRed
@@ -606,12 +625,14 @@ private fun GroupModeRadioRow(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GroupConversationScreen(
   group: GroupConversationEntity?,
   members: List<GroupMemberEntity>,
   messages: List<GroupMessageEntity>,
   recipientStatuses: List<GroupMessageRecipientEntity>,
+  groupReactions: Map<String, List<MessageReactionItem>> = emptyMap(),
   preferences: UserPreferences,
   resolvedWallpaper: ResolvedWallpaper,
   activeSims: List<SimCardInfo>,
@@ -625,6 +646,7 @@ fun GroupConversationScreen(
   onLaunchGroupMms: (body: String, attachmentUri: Uri?, mimeType: String?, recipientNumbers: List<String>) -> Unit,
   onRetryFailed: (messageId: String) -> Unit,
   onCancelQueued: (messageId: String) -> Unit,
+  onReactToGroupMessage: (GroupMessageEntity, String) -> Unit = { _, _ -> },
   onSetGroupBuiltInWallpaper: (wallpaperId: String, dimAlpha: Float, fitMode: String) -> Unit,
   onSaveGroupCroppedWallpaper: (uri: Uri, scale: Float, oxFrac: Float, oyFrac: Float, dimAlpha: Float, fitMode: String) -> Unit,
   onUpdateGroupWallpaperDimAndFit: (dimAlpha: Float, fitMode: String) -> Unit,
@@ -675,6 +697,9 @@ fun GroupConversationScreen(
   var showConfirmSendDialog by remember { mutableStateOf(false) }
   var showMmsBlockedDialog by remember { mutableStateOf<String?>(null) }
   var selectedMessageForBreakdown by remember { mutableStateOf<GroupMessageEntity?>(null) }
+  var selectedMessageForActions by remember { mutableStateOf<GroupMessageEntity?>(null) }
+  var messageForEmojiPicker by remember { mutableStateOf<GroupMessageEntity?>(null) }
+  var messageForReactionDetails by remember { mutableStateOf<GroupMessageEntity?>(null) }
   var isSubmitting by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -868,6 +893,13 @@ fun GroupConversationScreen(
               recips.count {
                 it.status == MessageStatus.QUEUED.name || it.status == MessageStatus.SENDING.name
               }
+            val msgReactions = groupReactions["group_msg:${msg.messageId}"].orEmpty()
+            val isReactionTarget = selectedMessageForActions?.messageId == msg.messageId
+            val highlightScale by
+              animateFloatAsState(
+                targetValue = if (isReactionTarget) 1.025f else 1f,
+                label = "groupBubbleReactionScale",
+              )
 
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -876,62 +908,105 @@ fun GroupConversationScreen(
               val bubbleBrush =
                 Brush.linearGradient(listOf(theme.outgoingBubbleStart, theme.outgoingBubbleEnd))
               Column(
-                modifier =
-                  Modifier.widthIn(max = 304.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .then(
-                      if (msg.isOutgoing) Modifier.background(bubbleBrush)
-                      else Modifier.background(theme.incomingBubble)
-                    )
-                    .clickable { selectedMessageForBreakdown = msg }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("group_msg_${msg.messageId}")
+                horizontalAlignment = if (msg.isOutgoing) Alignment.End else Alignment.Start,
               ) {
-                if (!msg.isOutgoing && msg.senderName.isNotBlank()) {
-                  Text(
-                    text = msg.senderName,
-                    color = theme.primary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                  )
-                  Spacer(modifier = Modifier.height(2.dp))
+                Box {
+                  Column(
+                    modifier =
+                      Modifier.widthIn(max = 304.dp)
+                        .scale(highlightScale)
+                        .clip(RoundedCornerShape(18.dp))
+                        .then(
+                          if (msg.isOutgoing) Modifier.background(bubbleBrush)
+                          else Modifier.background(theme.incomingBubble)
+                        )
+                        .then(
+                          if (isReactionTarget) {
+                            Modifier.border(2.dp, theme.primary.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+                          } else {
+                            Modifier
+                          }
+                        )
+                        .combinedClickable(
+                          onClick = { selectedMessageForBreakdown = msg },
+                          onLongClick = {
+                            MessageTonePlayer.triggerReactionHaptic(context) {
+                              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            selectedMessageForActions = msg
+                          },
+                        )
+                        .padding(
+                          start = 14.dp,
+                          end = 14.dp,
+                          top = 10.dp,
+                          bottom = if (msgReactions.isNotEmpty()) 13.dp else 10.dp,
+                        )
+                        .testTag("group_msg_${msg.messageId}")
+                  ) {
+                    if (!msg.isOutgoing && msg.senderName.isNotBlank()) {
+                      Text(
+                        text = msg.senderName,
+                        color = theme.primary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                      )
+                      Spacer(modifier = Modifier.height(2.dp))
+                    }
+                    Text(
+                      text = msg.body,
+                      color = if (msg.isOutgoing) theme.outgoingText else theme.incomingText,
+                      fontSize = preferences.fontSizeSp.sp,
+                      fontWeight = activeFontWeight,
+                    )
+                    if (!msg.note.isNullOrBlank()) {
+                      Spacer(modifier = Modifier.height(4.dp))
+                      Text(
+                        text = msg.note,
+                        color = (if (msg.isOutgoing) theme.outgoingText else theme.incomingText).copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                      )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val is24Hour = rememberIs24HourFormat()
+                    Row(
+                      modifier = Modifier.align(Alignment.End),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                      Text(
+                        text = "${PdDateFormatter.formatBubbleTime(msg.timestamp, is24Hour)} • ${
+                          when {
+                            recips.isEmpty() -> GroupDeliveryMode.fromStorage(msg.deliveryMode).label
+                            failedCount > 0 -> "$deliveredCount/${recips.size} del • $failedCount failed"
+                            queuedCount > 0 -> "Sending (${recips.size - queuedCount}/${recips.size})"
+                            else -> "$deliveredCount/${recips.size} delivered"
+                          }
+                        }",
+                        color = (if (msg.isOutgoing) theme.outgoingText else theme.incomingText).copy(alpha = 0.78f),
+                        fontSize = 10.5.sp,
+                      )
+                      GroupStatusIcon(
+                        status = status,
+                        tint = if (msg.isOutgoing) theme.outgoingText else theme.incomingText,
+                      )
+                    }
+                  }
+
+                  if (msgReactions.isNotEmpty()) {
+                    InlineReactionBadge(
+                      reactions = msgReactions,
+                      isOutgoing = msg.isOutgoing,
+                      messageKey = "group_${msg.messageId}",
+                      onClick = { messageForReactionDetails = msg },
+                      modifier =
+                        Modifier.align(if (msg.isOutgoing) Alignment.BottomEnd else Alignment.BottomStart)
+                          .offset(x = if (msg.isOutgoing) (-8).dp else 8.dp, y = 12.dp),
+                    )
+                  }
                 }
-                Text(
-                  text = msg.body,
-                  color = if (msg.isOutgoing) theme.outgoingText else theme.incomingText,
-                  fontSize = preferences.fontSizeSp.sp,
-                  fontWeight = activeFontWeight,
-                )
-                if (!msg.note.isNullOrBlank()) {
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(
-                    text = msg.note,
-                    color = (if (msg.isOutgoing) theme.outgoingText else theme.incomingText).copy(alpha = 0.8f),
-                    fontSize = 11.sp,
-                  )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                  modifier = Modifier.align(Alignment.End),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                  Text(
-                    text = "${PdDateFormatter.formatBubbleTime(msg.timestamp)} • ${
-                      when {
-                        recips.isEmpty() -> GroupDeliveryMode.fromStorage(msg.deliveryMode).label
-                        failedCount > 0 -> "$deliveredCount/${recips.size} del • $failedCount failed"
-                        queuedCount > 0 -> "Sending (${recips.size - queuedCount}/${recips.size})"
-                        else -> "$deliveredCount/${recips.size} delivered"
-                      }
-                    }",
-                    color = (if (msg.isOutgoing) theme.outgoingText else theme.incomingText).copy(alpha = 0.78f),
-                    fontSize = 10.5.sp,
-                  )
-                  GroupStatusIcon(
-                    status = status,
-                    tint = if (msg.isOutgoing) theme.outgoingText else theme.incomingText,
-                  )
+                if (msgReactions.isNotEmpty()) {
+                  Spacer(modifier = Modifier.height(12.dp))
                 }
               }
             }
@@ -1262,6 +1337,127 @@ fun GroupConversationScreen(
       onUpdateDimAndFit = onUpdateGroupWallpaperDimAndFit,
       onResetToGlobal = onResetGroupWallpaper,
     )
+  }
+
+  // Group Message Long-Press Reaction Bar & Actions
+  selectedMessageForActions?.let { msg ->
+    val liveMsg = messages.firstOrNull { it.messageId == msg.messageId } ?: msg
+    val msgReactions = groupReactions["group_msg:${liveMsg.messageId}"].orEmpty()
+    val quickEmojis =
+      remember(preferences.recentReactionEmojis) {
+        ReactionProtocol.parseRecentEmojisCsv(preferences.recentReactionEmojis).take(5)
+      }
+    Dialog(
+      onDismissRequest = { selectedMessageForActions = null },
+      properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .widthIn(max = 400.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        DoubleBorderReactionBar(
+          quickEmojis = quickEmojis,
+          currentReactions = msgReactions,
+          onSelectEmoji = { emoji ->
+            onReactToGroupMessage(liveMsg, emoji)
+            selectedMessageForActions = null
+          },
+          onMoreClick = {
+            selectedMessageForActions = null
+            messageForEmojiPicker = liveMsg
+          },
+        )
+
+        Surface(
+          color = theme.surface,
+          shape = RoundedCornerShape(22.dp),
+          shadowElevation = 8.dp,
+          modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(22.dp)),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "Group Message Actions",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = theme.textPrimary,
+            )
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    selectedMessageForActions = null
+                    selectedMessageForBreakdown = liveMsg
+                  }
+                  .padding(horizontal = 10.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Default.Info, contentDescription = null, tint = theme.textPrimary, modifier = Modifier.size(20.dp))
+              Spacer(modifier = Modifier.width(12.dp))
+              Text("Delivery Breakdown", color = theme.textPrimary, fontWeight = FontWeight.Medium)
+            }
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("Group SMS", liveMsg.body))
+                    selectedMessageForActions = null
+                    onShowNotice("Copied message text.")
+                  }
+                  .padding(horizontal = 10.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Default.ContentCopy, contentDescription = null, tint = theme.textPrimary, modifier = Modifier.size(20.dp))
+              Spacer(modifier = Modifier.width(12.dp))
+              Text("Copy Text", color = theme.textPrimary, fontWeight = FontWeight.Medium)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+              TextButton(onClick = { selectedMessageForActions = null }) { Text("Close") }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  messageForEmojiPicker?.let { msg ->
+    val liveMsg = messages.firstOrNull { it.messageId == msg.messageId } ?: msg
+    val msgReactions = groupReactions["group_msg:${liveMsg.messageId}"].orEmpty()
+    ExtendedReactionEmojiPickerDialog(
+      recentReactionEmojisCsv = preferences.recentReactionEmojis,
+      currentReactions = msgReactions,
+      onSelectEmoji = { emoji ->
+        onReactToGroupMessage(liveMsg, emoji)
+        messageForEmojiPicker = null
+      },
+      onDismiss = { messageForEmojiPicker = null },
+    )
+  }
+
+  messageForReactionDetails?.let { msg ->
+    val liveMsg = messages.firstOrNull { it.messageId == msg.messageId } ?: msg
+    val msgReactions = groupReactions["group_msg:${liveMsg.messageId}"].orEmpty()
+    if (msgReactions.isEmpty()) {
+      messageForReactionDetails = null
+    } else {
+      ReactionDetailsDialog(
+        reactions = msgReactions,
+        onRemoveReaction = { emoji ->
+          MessageTonePlayer.triggerReactionHaptic(context) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          }
+          onReactToGroupMessage(liveMsg, emoji)
+          messageForReactionDetails = null
+        },
+        onDismiss = { messageForReactionDetails = null },
+      )
+    }
   }
 
   if (showDeleteDialog) {

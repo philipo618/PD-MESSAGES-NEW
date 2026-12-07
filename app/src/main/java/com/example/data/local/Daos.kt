@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -32,6 +33,28 @@ interface ThreadPreferenceDao {
 
   @Query("SELECT customWallpaperPath FROM thread_preferences WHERE customWallpaperPath IS NOT NULL")
   suspend fun getAllCustomWallpaperPaths(): List<String>
+
+  @Transaction
+  suspend fun setPdReactionCompatible(
+    addressKey: String,
+    threadId: Long,
+    compatible: Boolean = true,
+  ) {
+    val existing = getByKey(addressKey)
+    if (existing != null) {
+      if (existing.isPdReactionCompatible != compatible) {
+        upsert(existing.copy(isPdReactionCompatible = compatible))
+      }
+    } else {
+      upsert(
+        ThreadPreferenceEntity(
+          addressKey = addressKey,
+          threadId = threadId,
+          isPdReactionCompatible = compatible,
+        )
+      )
+    }
+  }
 }
 
 @Dao
@@ -163,3 +186,69 @@ interface ContactAvatarDao {
   @Query("DELETE FROM contact_avatars WHERE normalizedPhoneKey = :phoneKey")
   suspend fun deleteByPhoneKey(phoneKey: String)
 }
+
+@Dao
+interface MessageReactionDao {
+  @Query("SELECT * FROM message_reactions ORDER BY timestamp ASC")
+  fun observeAll(): Flow<List<MessageReactionEntity>>
+
+  @Query("SELECT * FROM message_reactions WHERE addressKey = :addressKey ORDER BY timestamp ASC")
+  fun observeForAddressKey(addressKey: String): Flow<List<MessageReactionEntity>>
+
+  @Query("SELECT * FROM message_reactions WHERE eventId = :eventId LIMIT 1")
+  suspend fun getByEventId(eventId: String): MessageReactionEntity?
+
+  @Query(
+    "SELECT * FROM message_reactions WHERE messageTrackingKey = :messageTrackingKey AND reactorKey = :reactorKey LIMIT 1"
+  )
+  suspend fun getForMessageAndReactor(
+    messageTrackingKey: String,
+    reactorKey: String,
+  ): MessageReactionEntity?
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertIgnore(entity: MessageReactionEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(entity: MessageReactionEntity)
+
+  @Query(
+    "DELETE FROM message_reactions WHERE messageTrackingKey = :messageTrackingKey AND reactorKey = :reactorKey"
+  )
+  suspend fun deleteForMessageAndReactor(messageTrackingKey: String, reactorKey: String)
+
+  @Query(
+    "DELETE FROM message_reactions WHERE messageTrackingKey = :messageTrackingKey OR (:providerId > 0 AND messageProviderId = :providerId)"
+  )
+  suspend fun deleteForMessage(messageTrackingKey: String, providerId: Long)
+
+  @Query("DELETE FROM message_reactions WHERE addressKey = :addressKey")
+  suspend fun deleteAllForAddress(addressKey: String)
+
+  @Transaction
+  suspend fun applyReactionEvent(entity: MessageReactionEntity): Boolean {
+    if (getByEventId(entity.eventId) != null) return false
+    val existing = getForMessageAndReactor(entity.messageTrackingKey, entity.reactorKey)
+    if (existing == null) {
+      return insertIgnore(entity) > 0L
+    }
+    if (entity.timestamp < existing.timestamp) {
+      return false
+    }
+    upsert(entity.copy(id = existing.id))
+    return true
+  }
+
+  @Transaction
+  suspend fun applyRemoveReaction(
+    messageTrackingKey: String,
+    reactorKey: String,
+    timestamp: Long,
+  ): Boolean {
+    val existing = getForMessageAndReactor(messageTrackingKey, reactorKey) ?: return false
+    if (timestamp < existing.timestamp) return false
+    deleteForMessageAndReactor(messageTrackingKey, reactorKey)
+    return true
+  }
+}
+

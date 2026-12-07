@@ -102,6 +102,7 @@ fun CustomizationScreen(
   onDeliveryReportsToggle: (Boolean) -> Unit,
   onOpenNotifications: () -> Unit,
   onDefaultAvatarStyleChange: (ModernAvatarStyle) -> Unit = {},
+  onSendReactionsAsSmsToggle: (Boolean) -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val activeWeight = LocalPdFontWeight.current.fontWeight
@@ -654,6 +655,29 @@ fun CustomizationScreen(
               checked = preferences.deliveryReportsEnabled,
               onCheckedChange = onDeliveryReportsToggle,
               modifier = Modifier.testTag("custom_delivery_reports_switch"),
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Share Reactions via SMS",
+                fontWeight = FontWeight.SemiBold,
+                color = theme.textPrimary,
+              )
+              Text(
+                text = "Send compatible reaction updates to PD users, or readable SMS text to external SMS apps (shown inline here)",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+            Switch(
+              checked = preferences.sendReactionsAsSms,
+              onCheckedChange = onSendReactionsAsSmsToggle,
+              modifier = Modifier.testTag("custom_send_reactions_sms_switch"),
             )
           }
 

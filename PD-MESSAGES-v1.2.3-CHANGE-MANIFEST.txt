@@ -1,0 +1,160 @@
+================================================================================
+PD MESSAGES v1.2.3 — SAFE SOURCE EXPORT & CHANGE MANIFEST
+================================================================================
+Repository:      https://github.com/philipo618/PD-MESSAGES-NEW
+Target Branch:   main
+Application ID:  com.aistudio.pdmessages.pdxsmq
+Namespace:       com.example
+Version Name:    1.2.3
+Version Code:    7
+Min SDK / Target: minSdk 24 / targetSdk 36 / compileSdk 36.1 (Verified API 29 Samsung Galaxy S9+ profile)
+
+Expected Production Signing Certificate (CI-managed via .github/workflows/android-build.yml):
+  SHA-256: 46d860559ab62abb762432351d7eab6605a4fcff6bffeb4fee153f35d6b7629c
+  SHA-1:   0603dfaa7e79a554069298ea9b12acc072a20e45
+
+--------------------------------------------------------------------------------
+1. EXPORT ARCHIVE INTEGRITY DETAILS
+--------------------------------------------------------------------------------
+Archive Filename: PD-MESSAGES-v1.2.3-source-export.zip
+Archive Size:     2030282 bytes
+Archive SHA-256:  0b2321a86547787f26dfecf72264770b1c28e667266852a344c313479af7aeae
+File Entries:     182 files (zipfile.testzip() passed with 0 errors)
+Excluded Items:
+  - .git/, .gradle/, .kotlin/, .build-outputs/, .idea/, .aistudio/, build/, app/build/
+  - debug.keystore, debug.keystore.base64, .env, local.properties, *.jks, *.keystore, *.p12, *.pfx, *.pem, *.key
+  - PD_MESSAGES_Android_Studio_Project.zip, PD_MESSAGES_PreRepair_Backup.zip
+  - PD-MESSAGES-v1.2.1-source-export.zip, PD-MESSAGES-v1.2.1-CHANGE-MANIFEST.txt
+  - PD-MESSAGES-v1.2.2-source-export.zip, PD-MESSAGES-v1.2.2-CHANGE-MANIFEST.txt
+  - public/
+  - All built APKs (only synthetic test fixture APKs in app/src/test/resources/apks/ used by unit tests)
+Secrets / Keystores Included: NONE (0 forbidden entries verified)
+
+--------------------------------------------------------------------------------
+2. COMPARISON AGAINST v1.2.2 BASELINE
+--------------------------------------------------------------------------------
+Compared against PD-MESSAGES-v1.2.2-source-export.zip (175 entries):
+  - Added files:    7 (6 app/test source & resource files + PD_MESSAGES_v1.2.3_ENGINEERING_REPORT.md)
+  - Modified files: 43
+  - Deleted files:  0
+  - Total exported: 182 files
+
+Repository Integrity Note:
+  - This workspace has no .git credentials; nothing has been pushed to GitHub.
+  - Integrate these v1.2.3 changes cleanly onto philipo618/PD-MESSAGES-NEW main and run CI (.github/workflows/android-build.yml) to produce the signed PD-MESSAGES-v1.2.3.apk.
+
+--------------------------------------------------------------------------------
+3. CHANGE LIST (v1.2.3 vs. v1.2.2 Baseline)
+--------------------------------------------------------------------------------
+[ADDED FILES] (7 files)
+1. app/src/main/java/com/example/domain/ReactionProtocol.kt
+   Purpose: Dual-transport reaction codec (readable SMS fallback "<Reactor> reacted ❤️ to: \"<snippet>\"" with zero raw [PD:...] tags), deterministic target snippet matching, and replay/deduplication event key generator.
+
+2. app/src/main/java/com/example/telephony/ShareContentParser.kt
+   Purpose: Parses Android system Share intents (ACTION_SEND and ACTION_SEND_MULTIPLE) for text/plain, text/vcard, and text/x-vcard into editable SMS share drafts plus non-blocking failure notices.
+
+3. app/src/main/java/com/example/ui/screens/ShareRecipientScreen.kt
+   Purpose: Dedicated share target composer allowing recipient selection, SIM choice, draft editing, and explicit SMS send confirmation before dispatching.
+
+4. app/src/main/res/drawable/ic_notification_pd.xml
+   Purpose: Single-color monochrome white-on-transparent vector small notification icon for Android 10+ status bar, AOD, and notification shade.
+
+5. app/src/main/res/drawable/pd_launcher_emblem.png
+   Purpose: Official icon-only adaptive foreground emblem asset without baked-in launcher text.
+
+6. app/src/test/java/com/example/V123ComprehensiveFeaturesTest.kt
+   Purpose: 13 Robolectric & Compose UI tests verifying Room 5->6 migration, Share menu/vCards, Group SMS single-conversation isolation, "From storage" custom incoming audio, reactive 12h/24h time formatting, Save Unknown Contact, monochrome notification icons, Reaction protocol/replay guard, and full Reaction Bar / Emoji Picker / Swipe-Reply flows.
+
+7. PD_MESSAGES_v1.2.3_ENGINEERING_REPORT.md
+   Purpose: Complete v1.2.3 technical engineering, feature breakdown, verification results, and Samsung Galaxy S9+ physical validation report.
+
+[MODIFIED FILES] (43 files)
+1. app/build.gradle.kts
+   Purpose: Bumped versionCode from 6 to 7 and versionName from "1.2.2" to "1.2.3" while preserving applicationId ("com.aistudio.pdmessages.pdxsmq"), namespace ("com.example"), signingConfigs, and dependencies.
+
+2. app/src/main/AndroidManifest.xml
+   Purpose: Added ACTION_SEND and ACTION_SEND_MULTIPLE intent filters for text/plain, text/vcard, and text/x-vcard on MainActivity.
+
+3. app/src/main/java/com/example/data/local/Entities.kt
+4. app/src/main/java/com/example/data/local/Daos.kt
+5. app/src/main/java/com/example/data/local/PdDatabase.kt
+   Purpose: Upgraded Room schema from v5 to v6 with MessageReactionEntity ("message_reactions"), MessageReactionDao, non-destructive MIGRATION_5_6, and grp_/grpr_ 1-on-1 message query exclusions.
+
+6. app/src/main/java/com/example/domain/Models.kt
+7. app/src/main/java/com/example/data/local/PreferencesRepository.kt
+8. app/src/main/java/com/example/security/EncryptedBackupManager.kt
+9. app/src/main/java/com/example/audio/MessageTonePlayer.kt
+   Purpose: Added "From storage" custom incoming audio URI/label support (leaving SentToneOption's 6 options untouched), atomic URI reset when switching back to built-in tones, .pdbak backup fields (receivedToneCustomUri, receivedToneCustomLabel, recentReactionEmojis, reactionHapticsEnabled), and debounced triggerReactionHaptic().
+
+10. app/src/main/java/com/example/data/sms/SmsRepository.kt
+11. app/src/main/java/com/example/telephony/SmsDeliverReceiver.kt
+    Purpose: Enforced single-conversation isolation for grp_/grpr_ group SMS dispatches, incoming reaction parsing & replay deduplication, and reaction persistence.
+
+12. app/src/main/java/com/example/telephony/NotificationHelper.kt
+    Purpose: Switched all notification builders (incoming SMS, Quick Reply, delivery reports, app updates) to monochrome R.drawable.ic_notification_pd small icon.
+
+13. app/src/main/java/com/example/telephony/PdDeepLinkParser.kt
+14. app/src/main/java/com/example/ui/navigation/Routes.kt
+15. app/src/main/java/com/example/MainActivity.kt
+16. app/src/main/java/com/example/ui/viewmodel/MainViewModel.kt
+    Purpose: Routed system Share intents cleanly past Splash/AppLock into Route.ShareRecipient, added custom incoming sound picker/clear actions, reaction state/persistence actions, and unknown contact refresh hooks.
+
+17. app/src/main/java/com/example/ui/components/PdComponents.kt
+    Purpose: Added reactive rememberIs24HourFormat() observer and hardened PdDateFormatter 12h/24h patterns ("h:mm a" vs "HH:mm").
+
+18. app/src/main/java/com/example/ui/screens/ConversationScreen.kt
+    Purpose: Added "Unknown contact" subtitle & Save Contact button, bubble reaction highlight/scale, combinedClickable long-press fix on outgoing timestamp row, double-border floating reaction bar with 5 recent emojis + "+", scrollable categorized Emoji Picker dialog, reaction count pills, quote-style reaction bubbles, and reactive 12h/24h timestamps.
+
+19. app/src/main/java/com/example/ui/screens/ChatsScreen.kt
+20. app/src/main/java/com/example/ui/screens/GroupScreens.kt
+21. app/src/main/java/com/example/ui/screens/MultipleTextScreen.kt
+22. app/src/main/java/com/example/ui/screens/BackupAndScheduleScreens.kt
+    Purpose: Applied reactive 12h/24h time formatting across all thread/group/bulk/schedule timestamp surfaces and ensured group SMS single-conversation consistency.
+
+23. app/src/main/java/com/example/ui/screens/SecondarySettingsScreens.kt
+24. app/src/main/java/com/example/ui/screens/CustomizationScreen.kt
+    Purpose: Added Incoming Message Sound "From storage" SAF OpenDocument row (preserving SentToneOption at 6 options), reaction haptic toggle, and customization polish.
+
+25. app/src/main/java/com/example/ui/screens/SplashScreen.kt
+26. app/src/main/res/drawable/pd_messages_logo.png
+27. app/src/main/res/drawable/ic_launcher_foreground.xml
+28. app/src/main/res/drawable/ic_launcher_background.xml
+29-38. app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png & ic_launcher_round.png (10 files)
+    Purpose: Applied official PD MESSAGES branding artwork on Splash/headers and updated adaptive/legacy launcher icons to icon-only PD speech emblem on solid #012386 royal blue.
+
+39. app/src/test/java/com/example/ContactAvatarAuditTest.kt
+40. app/src/test/java/com/example/GroupAndBulkFeatureTest.kt
+41. app/src/test/java/com/example/RepairEnhancementVerificationTest.kt
+42. app/src/test/java/com/example/SmsEngineAndSimAuditTest.kt
+43. app/src/test/java/com/example/V122ThemeAndModernAvatarsTest.kt
+    Purpose: Updated Room migration test chains to include PdDatabase.MIGRATION_5_6 (v6) and updated v1.2.3 / versionCode 7 continuity checks.
+
+[DELETED FILES] (0 files)
+None.
+
+--------------------------------------------------------------------------------
+4. VERIFICATION SUMMARY (v1.2.3)
+--------------------------------------------------------------------------------
+- :app:testDebugUnitTest -> PASSED (114 total: 113 passed, 0 failed, 1 skipped)
+  * V123ComprehensiveFeaturesTest: 13/13 passed
+  * V122ThemeAndModernAvatarsTest: 9/9 passed
+  * PdDeepRepairRegressionTest: 15/15 passed
+  * GroupAndBulkFeatureTest: 11/11 passed
+  * MasterPromptFeatureTest: 10/10 passed
+  * RepairEnhancementVerificationTest: 8/8 passed
+  * ContactAvatarAuditTest: 7/7 passed
+  * SmartUpdateVerificationTest: 7/7 passed
+  * PdMessagesTest: 6/6 passed
+  * V121UpdateAndSoundRegressionTest: 6/6 passed
+  * SmartUpdateAndPulseRegressionTest: 6/7 passed, 1 pre-existing skipped
+  * PdCoreUnitTest: 5/5 passed
+  * SmsEngineAndSimAuditTest: 4/4 passed
+  * SoundAndQuickReplyRegressionTest: 4/4 passed
+  * ExampleRobolectricTest: 1/1 passed
+  * ExampleUnitTest: 1/1 passed
+- :app:lintDebug -> PASSED (0 errors)
+- :app:assembleDebug -> PASSED (com.aistudio.pdmessages.pdxsmq, versionCode=7, versionName=1.2.3)
+- :app:compileReleaseKotlin -> PASSED (0 errors)
+- compile_applet -> PASSED
+- :app:assembleRelease -> Release compilation passed; release APK signing requires CI Secrets (my-upload-key.jks is provisioned exclusively in GitHub Actions).
+================================================================================

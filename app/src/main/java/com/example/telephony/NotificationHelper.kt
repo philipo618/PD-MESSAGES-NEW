@@ -296,7 +296,7 @@ object NotificationHelper {
 
     val publicSummary =
       NotificationCompat.Builder(context, channelId)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.CYAN)
         .setContentTitle("PD MESSAGES")
         .setContentText("New SMS message received")
@@ -305,7 +305,7 @@ object NotificationHelper {
 
     val builder =
       NotificationCompat.Builder(context, channelId)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.CYAN)
         .setContentTitle(displayTitle)
         .setContentText(bodyText)
@@ -384,7 +384,7 @@ object NotificationHelper {
 
     val builder =
       NotificationCompat.Builder(context, CHANNEL_INCOMING_SMS_MUTED)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.CYAN)
         .setContentTitle(senderTitle)
         .setContentText("You: $replyText")
@@ -432,7 +432,7 @@ object NotificationHelper {
     val channelId = resolveIncomingChannelId(useSystemChannelSound = false, vibrate = vibrate)
     val builder =
       NotificationCompat.Builder(context, channelId)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.RED)
         .setContentTitle("Reply to $senderTitle not sent")
         .setContentText(detail)
@@ -467,7 +467,7 @@ object NotificationHelper {
       }
     val builder =
       NotificationCompat.Builder(context, CHANNEL_DELIVERY)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.CYAN)
         .setContentTitle(title)
         .setContentText(body)
@@ -511,7 +511,7 @@ object NotificationHelper {
 
     val builder =
       NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
-        .setSmallIcon(R.drawable.pd_messages_logo)
+        .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.parseColor("#16A34A"))
         .setContentTitle(title)
         .setContentText(body)

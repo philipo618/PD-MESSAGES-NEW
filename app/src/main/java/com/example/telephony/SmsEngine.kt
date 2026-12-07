@@ -354,6 +354,74 @@ class SmsEngine(
       }
     }
 
+  /**
+   * Sends either a compatible PD reaction packet or an external SMS readable reaction fallback over
+   * cellular SMS WITHOUT inserting any visible outgoing message into `local_message_status` or
+   * `Telephony.Sms` (so sender's conversation shows only the inline reaction overlay).
+   */
+  suspend fun sendSilentReactionTransportSms(
+    recipient: String,
+    wireBody: String,
+    preferredSubId: Int,
+    operationNonce: String? = null,
+  ): SmsSendResult =
+    withContext(Dispatchers.IO) {
+      val cleanRecipient = recipient.trim()
+      if (!Categorizer.isValidRecipient(cleanRecipient)) {
+        return@withContext SmsSendResult.Rejected("Invalid recipient number.")
+      }
+      if (wireBody.isBlank()) {
+        return@withContext SmsSendResult.Rejected("Reaction payload cannot be empty.")
+      }
+      if (!hasSendSmsPermission()) {
+        return@withContext SmsSendResult.Rejected(
+          "SMS permission is required to send reaction updates over your mobile network."
+        )
+      }
+      if (!operationNonce.isNullOrBlank()) {
+        val prev = seenOperationNonces.putIfAbsent(operationNonce, System.currentTimeMillis())
+        if (prev != null) {
+          return@withContext SmsSendResult.Rejected(
+            reason = "Duplicate reaction dispatch ignored.",
+            isDuplicateIgnored = true,
+          )
+        }
+      }
+
+      val simResolution = simManager.resolveSendingSubscription(preferredSubId)
+      val resolved =
+        when (simResolution) {
+          is SimResolutionResult.Ready -> simResolution
+          is SimResolutionResult.Unavailable ->
+            return@withContext SmsSendResult.Rejected(simResolution.reason)
+        }
+
+      val effectiveSubId = resolved.subscriptionId
+      val smsManager = getSmsManagerForSub(effectiveSubId)
+      val trackingKey = "rxtx_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(10)}"
+
+      return@withContext try {
+        val parts =
+          try {
+            smsManager.divideMessage(wireBody)
+          } catch (_: Throwable) {
+            arrayListOf(wireBody)
+          }
+        if (parts.size <= 1) {
+          smsManager.sendTextMessage(cleanRecipient, null, wireBody, null, null)
+        } else {
+          smsManager.sendMultipartTextMessage(cleanRecipient, null, parts, null, null)
+        }
+        SmsSendResult.Dispatched(
+          trackingKey = trackingKey,
+          subscriptionId = effectiveSubId,
+          isEmulatorSimulated = resolved.isEmulatorSimulated,
+        )
+      } catch (e: Throwable) {
+        SmsSendResult.Rejected(e.localizedMessage ?: "Failed to send reaction SMS.")
+      }
+    }
+
   private fun getSmsManagerForSub(subId: Int): SmsManager {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       val base = context.getSystemService(SmsManager::class.java)

@@ -12,6 +12,8 @@ sealed interface PdLaunchTarget {
 
   data class OpenNewMessage(val initialDraft: String = "") : PdLaunchTarget
 
+  data class OpenShareTarget(val payload: ShareContentParser.ParsedSharePayload) : PdLaunchTarget
+
   data object OpenApplicationUpdate : PdLaunchTarget
 }
 
@@ -19,7 +21,7 @@ object PdDeepLinkParser {
 
   private val SMS_SCHEMES = setOf("sms", "smsto", "mms", "mmsto")
 
-  fun parseIntent(intent: Intent?): PdLaunchTarget? {
+  fun parseIntent(intent: Intent?, context: android.content.Context? = null): PdLaunchTarget? {
     if (intent == null) return null
 
     val openRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_ROUTE)
@@ -74,8 +76,9 @@ object PdDeepLinkParser {
       )
     }
 
-    if (intent.action == Intent.ACTION_SEND && draftFromExtra.isNotBlank()) {
-      return PdLaunchTarget.OpenNewMessage(initialDraft = draftFromExtra)
+    if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+      val payload = ShareContentParser.parseIntent(intent, context)
+      return PdLaunchTarget.OpenShareTarget(payload)
     }
 
     return null

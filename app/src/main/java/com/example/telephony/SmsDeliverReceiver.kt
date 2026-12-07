@@ -8,11 +8,15 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.Telephony
 import com.example.PdMessagesApp
+import com.example.audio.MessageTonePlayer
+import com.example.audio.ReceivedToneOption
 import com.example.data.local.FilteredMessageEntity
+import com.example.data.local.MessageReactionEntity
 import com.example.data.local.MessageReplyMetaEntity
 import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.domain.Categorizer
+import com.example.domain.ReactionProtocol
 import com.example.domain.ReplyProtocol
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -95,6 +99,108 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             continue
           }
 
+          val resolvedThreadIdFallback =
+            try {
+              Telephony.Threads.getOrCreateThreadId(appContext, sender)
+            } catch (_: Throwable) {
+              sender.hashCode().toLong()
+            }
+          val contactName = lookupContactName(appContext, sender) ?: sender
+          val decoded = ReplyProtocol.decodeIncomingBody(fullBody)
+
+          // 1. Compatible PD MESSAGES reaction protocol packet (silent metadata transport)
+          if (ReactionProtocol.isRawPdReactionPayload(fullBody)) {
+            val packet = ReactionProtocol.parsePdReactionPacket(fullBody)
+            if (packet != null) {
+              runCatching {
+                db.threadPreferenceDao().setPdReactionCompatible(normalizedKey, resolvedThreadIdFallback, true)
+                val candidates = loadCandidateMessagesForReaction(appContext, db, normalizedKey)
+                val matched =
+                  ReactionProtocol.findBestMatchingTargetMessage(
+                    snippet = packet.targetSnippet,
+                    candidates = candidates,
+                    reactionTimestamp = timestamp,
+                    targetTimestampHint = packet.targetTimestamp,
+                  )
+                if (matched != null) {
+                  when (packet.op) {
+                    ReactionProtocol.ReactionOp.SET -> {
+                      val eventId = "rx_pd_${normalizedKey}_${timestamp}_${packet.emoji}"
+                      db.messageReactionDao().applyReactionEvent(
+                        MessageReactionEntity(
+                          eventId = eventId,
+                          messageTrackingKey = matched.trackingKey,
+                          messageProviderId = matched.id,
+                          threadId = matched.threadId.takeIf { it > 0 } ?: resolvedThreadIdFallback,
+                          addressKey = normalizedKey,
+                          reactorKey = normalizedKey,
+                          reactorName = contactName,
+                          emoji = packet.emoji,
+                          isFromMe = false,
+                          targetPreview = packet.targetSnippet,
+                          timestamp = timestamp,
+                          sourceProtocol = "PD_REACT_V1",
+                          deliveryState = "RECEIVED_PD",
+                        )
+                      )
+                    }
+                    ReactionProtocol.ReactionOp.REMOVE -> {
+                      db.messageReactionDao().applyRemoveReaction(
+                        messageTrackingKey = matched.trackingKey,
+                        reactorKey = normalizedKey,
+                        timestamp = timestamp,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+            (appContext as? PdMessagesApp)?.let { app ->
+              runCatching { app.smsRepository.refreshFromProvider() }
+            }
+            continue
+          }
+
+          // 2. Incoming readable SMS fallback reaction from external SMS apps
+          val parsedFallbackReaction = ReactionProtocol.parseReactionSms(decoded.displayBody, contactName)
+          if (parsedFallbackReaction != null) {
+            val matched =
+              runCatching {
+                val candidates = loadCandidateMessagesForReaction(appContext, db, normalizedKey)
+                ReactionProtocol.findBestMatchingTargetMessage(
+                  snippet = parsedFallbackReaction.targetSnippet,
+                  candidates = candidates,
+                  reactionTimestamp = timestamp,
+                )
+              }.getOrNull()
+            if (matched != null) {
+              runCatching {
+                val eventId = "rx_sms_${normalizedKey}_${timestamp}_${parsedFallbackReaction.emoji}"
+                db.messageReactionDao().applyReactionEvent(
+                  MessageReactionEntity(
+                    eventId = eventId,
+                    messageTrackingKey = matched.trackingKey,
+                    messageProviderId = matched.id,
+                    threadId = matched.threadId.takeIf { it > 0 } ?: resolvedThreadIdFallback,
+                    addressKey = normalizedKey,
+                    reactorKey = normalizedKey,
+                    reactorName = parsedFallbackReaction.reactorName,
+                    emoji = parsedFallbackReaction.emoji,
+                    isFromMe = false,
+                    targetPreview = parsedFallbackReaction.targetSnippet,
+                    timestamp = timestamp,
+                    sourceProtocol = "SMS_FALLBACK",
+                    deliveryState = "RECEIVED_FALLBACK",
+                  )
+                )
+              }
+              (appContext as? PdMessagesApp)?.let { app ->
+                runCatching { app.smsRepository.refreshFromProvider() }
+              }
+              continue
+            }
+          }
+
           var insertedId = -1L
           var threadId = -1L
           if (isDefaultSms) {
@@ -127,15 +233,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
           }
 
           if (threadId <= 0) {
-            threadId =
-              try {
-                Telephony.Threads.getOrCreateThreadId(appContext, sender)
-              } catch (_: Throwable) {
-                sender.hashCode().toLong()
-              }
+            threadId = resolvedThreadIdFallback
           }
 
-          val decoded = ReplyProtocol.decodeIncomingBody(fullBody)
           if (decoded.replyToSnippet != null) {
             val metaKey =
               if (insertedId > 0) "sms_$insertedId" else "rx_${normalizedKey}_$timestamp"
@@ -166,7 +266,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
           val isActiveChat = ActiveChatTracker.isConversationVisibleToUser(appContext, sender)
           if (prefs.notificationsEnabled && !isMuted && !isActiveChat) {
-            val contactName = lookupContactName(appContext, sender) ?: sender
+            val useCustomStorageTone =
+              ReceivedToneOption.isCustomStorage(prefs.receivedToneId) &&
+                prefs.receivedToneCustomUri.isNotBlank()
             NotificationHelper.postIncomingSmsNotification(
               context = appContext,
               address = sender,
@@ -175,9 +277,18 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               threadId = threadId,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
-              soundEnabled = prefs.notificationsEnabled,
+              soundEnabled = !useCustomStorageTone,
+              toneId = prefs.receivedToneId,
+              customToneUri = prefs.receivedToneCustomUri,
               subscriptionId = subId,
             )
+            if (useCustomStorageTone) {
+              MessageTonePlayer.playCustomIncomingNotificationTone(
+                context = appContext,
+                customUri = prefs.receivedToneCustomUri,
+                eventKey = "${normalizedKey}|$timestamp",
+              )
+            }
           }
         }
         }
@@ -185,6 +296,83 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         pendingResult.finish()
       }
     }
+  }
+
+  private suspend fun loadCandidateMessagesForReaction(
+    context: Context,
+    db: PdDatabase,
+    normalizedKey: String,
+  ): List<com.example.domain.ChatMessage> {
+    val result = mutableListOf<com.example.domain.ChatMessage>()
+    runCatching {
+      val projection =
+        arrayOf(
+          Telephony.Sms._ID,
+          Telephony.Sms.THREAD_ID,
+          Telephony.Sms.ADDRESS,
+          Telephony.Sms.BODY,
+          Telephony.Sms.DATE,
+          Telephony.Sms.TYPE,
+        )
+      context.contentResolver
+        .query(
+          Telephony.Sms.CONTENT_URI,
+          projection,
+          null,
+          null,
+          "${Telephony.Sms.DATE} DESC",
+        )
+        ?.use { c ->
+          val idIdx = c.getColumnIndex(Telephony.Sms._ID)
+          val threadIdx = c.getColumnIndex(Telephony.Sms.THREAD_ID)
+          val addrIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
+          val bodyIdx = c.getColumnIndex(Telephony.Sms.BODY)
+          val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
+          val typeIdx = c.getColumnIndex(Telephony.Sms.TYPE)
+          while (c.moveToNext() && result.size < 200) {
+            val addr = if (addrIdx >= 0) c.getString(addrIdx).orEmpty() else ""
+            if (Categorizer.matchKey(addr) != normalizedKey) continue
+            val rawId = if (idIdx >= 0) c.getLong(idIdx) else -1L
+            val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
+            val body = ReplyProtocol.decodeIncomingBody(if (bodyIdx >= 0) c.getString(bodyIdx).orEmpty() else "").displayBody
+            result.add(
+              com.example.domain.ChatMessage(
+                id = rawId,
+                trackingKey = if (rawId > 0) "sms_$rawId" else "rx_${normalizedKey}_$dateIdx",
+                threadId = if (threadIdx >= 0) c.getLong(threadIdx) else -1L,
+                address = addr,
+                body = body,
+                timestamp = if (dateIdx >= 0) c.getLong(dateIdx) else 0L,
+                isOutgoing = type != Telephony.Sms.MESSAGE_TYPE_INBOX,
+                isRead = true,
+                status = if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) com.example.domain.MessageStatus.RECEIVED else com.example.domain.MessageStatus.SENT,
+              )
+            )
+          }
+        }
+    }
+    db.localMessageStatusDao()
+      .observeAllOnce()
+      .filter { Categorizer.matchKey(it.address) == normalizedKey }
+      .forEach { local ->
+        val dup = result.any { local.smsProviderId > 0 && it.id == local.smsProviderId }
+        if (!dup) {
+          result.add(
+            com.example.domain.ChatMessage(
+              id = local.smsProviderId,
+              trackingKey = local.trackingKey,
+              threadId = local.threadId,
+              address = local.address,
+              body = local.displayBody,
+              timestamp = local.timestamp,
+              isOutgoing = local.isOutgoing,
+              isRead = true,
+              status = com.example.domain.MessageStatus.fromStorage(local.status),
+            )
+          )
+        }
+      }
+    return result
   }
 
   private fun lookupContactName(context: Context, phone: String): String? {

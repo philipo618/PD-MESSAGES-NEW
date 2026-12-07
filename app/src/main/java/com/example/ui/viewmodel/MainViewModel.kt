@@ -21,6 +21,7 @@ import com.example.data.local.GroupMemberEntity
 import com.example.data.local.GroupMessageEntity
 import com.example.data.local.GroupMessageRecipientEntity
 import com.example.data.local.GroupSendResult
+import com.example.data.local.MessageReactionEntity
 import com.example.data.local.MultipleTextOperationEntity
 import com.example.data.local.MultipleTextRecipientEntity
 import com.example.data.local.MultipleTextStartResult
@@ -39,9 +40,12 @@ import com.example.domain.ConversationSummary
 import com.example.domain.CustomAvatarRecord
 import com.example.domain.DeliveryDisplayStyle
 import com.example.domain.GroupDeliveryMode
+import com.example.domain.MessageReactionItem
 import com.example.domain.ModernAvatarStyle
+import com.example.domain.ReactionProtocol
 import com.example.domain.ReplyTarget
 import com.example.domain.SimCardInfo
+import com.example.ui.screens.ShareRecipientSelection
 import com.example.security.AppLockManager
 import com.example.security.BackupPayload
 import com.example.security.EncryptedBackupManager
@@ -907,6 +911,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun deleteGroup(groupId: String) {
     viewModelScope.launch {
       groupAndBulkRepo.deleteGroup(groupId)
+      db.messageReactionDao().deleteAllForAddress("group:$groupId")
       _uiNotice.value = "Group deleted."
     }
   }
@@ -1121,10 +1126,202 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateReceivedTone(toneId, customUri) }
   }
 
+  fun updateCustomIncomingSound(uri: String, label: String) {
+    viewModelScope.launch {
+      prefsRepo.updateCustomIncomingSound(uri, label)
+      _uiNotice.value = "Incoming sound set to $label."
+    }
+  }
+
   fun restoreDefaultReceivedTone() {
     viewModelScope.launch {
       prefsRepo.restoreDefaultReceivedTone()
       _uiNotice.value = "Restored default received message tone."
+    }
+  }
+
+  fun updateSendReactionsAsSms(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateSendReactionsAsSms(enabled) }
+  }
+
+  fun observeGroupReactions(groupId: String): Flow<Map<String, List<MessageReactionItem>>> =
+    smsRepo.observeGroupReactions(groupId)
+
+  fun toggleOrSetGroupMessageReaction(
+    groupId: String,
+    message: GroupMessageEntity,
+    emoji: String,
+  ) {
+    val cleanEmoji = emoji.trim()
+    if (!ReactionProtocol.isValidReactionEmoji(cleanEmoji)) return
+    viewModelScope.launch {
+      val addressKey = "group:$groupId"
+      val msgTrackingKey = "group_msg:${message.messageId}"
+      val reactionDao = db.messageReactionDao()
+      val existing = reactionDao.getForMessageAndReactor(msgTrackingKey, "me")
+
+      if (existing != null && existing.emoji == cleanEmoji) {
+        reactionDao.deleteForMessageAndReactor(msgTrackingKey, "me")
+        return@launch
+      }
+
+      val now = System.currentTimeMillis()
+      val preview = ReactionProtocol.sanitizePreviewSnippet(message.body)
+      reactionDao.applyReactionEvent(
+        MessageReactionEntity(
+          eventId = "local_${msgTrackingKey}_me_${cleanEmoji}_$now",
+          messageTrackingKey = msgTrackingKey,
+          messageProviderId = -1L,
+          threadId = -1L,
+          addressKey = addressKey,
+          reactorKey = "me",
+          reactorName = "You",
+          emoji = cleanEmoji,
+          isFromMe = true,
+          targetPreview = preview,
+          timestamp = now,
+          sourceProtocol = "LOCAL",
+          deliveryState = "LOCAL",
+        )
+      )
+      prefsRepo.recordRecentReactionEmoji(cleanEmoji)
+    }
+  }
+
+  fun toggleOrSetMessageReaction(
+    address: String,
+    message: ChatMessage,
+    emoji: String,
+    senderName: String? = null,
+  ) {
+    val cleanEmoji = emoji.trim()
+    if (!ReactionProtocol.isValidReactionEmoji(cleanEmoji)) return
+    viewModelScope.launch {
+      val addressKey = Categorizer.matchKey(address)
+      val msgTrackingKey =
+        message.trackingKey.ifBlank {
+          if (message.id > 0) "sms_${message.id}" else "msg_${message.timestamp}"
+        }
+      val reactionDao = db.messageReactionDao()
+      val existing = reactionDao.getForMessageAndReactor(msgTrackingKey, "me")
+      val prefs = preferences.value
+      val isPdCompatible = db.threadPreferenceDao().getByKey(addressKey)?.isPdReactionCompatible == true
+      val canDispatchSms =
+        _hasSmsPermissions.value &&
+          !simEnvironmentState.value.isAirplaneModeOn &&
+          activeSims.value.isNotEmpty() &&
+          Categorizer.isValidRecipient(address)
+      val now = System.currentTimeMillis()
+      val subId = _selectedSimOverride.value ?: prefs.defaultSubscriptionId
+
+      if (existing != null && existing.emoji == cleanEmoji) {
+        reactionDao.deleteForMessageAndReactor(msgTrackingKey, "me")
+        if (canDispatchSms && isPdCompatible) {
+          runCatching {
+            val wirePacket =
+              ReactionProtocol.formatPdReactionPacket(
+                op = ReactionProtocol.ReactionOp.REMOVE,
+                emoji = cleanEmoji,
+                targetTimestamp = message.timestamp,
+                targetBody = message.body,
+              )
+            smsEngine.sendSilentReactionTransportSms(
+              recipient = address,
+              wireBody = wirePacket,
+              preferredSubId = subId,
+              operationNonce = "react_rm_${msgTrackingKey}_${cleanEmoji}_${now / 3000L}",
+            )
+          }
+        }
+        return@launch
+      }
+
+      val sourceProtocol =
+        when {
+          canDispatchSms && isPdCompatible -> "PD_REACT_V1"
+          canDispatchSms && prefs.sendReactionsAsSms -> "SMS_FALLBACK"
+          else -> "LOCAL"
+        }
+      val deliveryState =
+        when (sourceProtocol) {
+          "PD_REACT_V1" -> "SENT_PD"
+          "SMS_FALLBACK" -> "SENT_FALLBACK"
+          else -> "LOCAL"
+        }
+
+      val preview = ReactionProtocol.sanitizePreviewSnippet(message.body)
+      reactionDao.applyReactionEvent(
+        MessageReactionEntity(
+          eventId = "local_${msgTrackingKey}_me_${cleanEmoji}_$now",
+          messageTrackingKey = msgTrackingKey,
+          messageProviderId = message.id,
+          threadId = message.threadId,
+          addressKey = addressKey,
+          reactorKey = "me",
+          reactorName = "You",
+          emoji = cleanEmoji,
+          isFromMe = true,
+          targetPreview = preview,
+          timestamp = now,
+          sourceProtocol = sourceProtocol,
+          deliveryState = deliveryState,
+        )
+      )
+      prefsRepo.recordRecentReactionEmoji(cleanEmoji)
+
+      if (canDispatchSms && (isPdCompatible || prefs.sendReactionsAsSms)) {
+        runCatching {
+          val wireText =
+            if (isPdCompatible) {
+              ReactionProtocol.formatPdReactionPacket(
+                op = ReactionProtocol.ReactionOp.SET,
+                emoji = cleanEmoji,
+                targetTimestamp = message.timestamp,
+                targetBody = message.body,
+              )
+            } else {
+              ReactionProtocol.formatOutgoingReactionSms(cleanEmoji, message.body, senderName)
+            }
+          smsEngine.sendSilentReactionTransportSms(
+            recipient = address,
+            wireBody = wireText,
+            preferredSubId = subId,
+            operationNonce = "react_${msgTrackingKey}_${cleanEmoji}_${now / 3000L}",
+          )
+        }
+      }
+    }
+  }
+
+  fun sendSharedSms(
+    target: ShareRecipientSelection,
+    body: String,
+    onResult: (accepted: Boolean, routeAddress: String?, routeGroupId: String?) -> Unit,
+  ) {
+    val cleanBody = body.trim()
+    if (cleanBody.isEmpty()) {
+      _uiNotice.value = "Message text cannot be empty."
+      onResult(false, null, null)
+      return
+    }
+    if (!target.groupId.isNullOrBlank()) {
+      sendGroupSms(target.groupId, cleanBody) { res ->
+        if (res is GroupSendResult.Started) {
+          _uiNotice.value = "Sent shared message to ${target.displayName}."
+          onResult(true, null, target.groupId)
+        } else {
+          onResult(false, null, null)
+        }
+      }
+    } else {
+      sendMessage(target.address, cleanBody, replyTarget = null) { accepted ->
+        if (accepted) {
+          _uiNotice.value = "Sent shared message to ${target.displayName}."
+          onResult(true, target.address, null)
+        } else {
+          onResult(false, null, null)
+        }
+      }
     }
   }
 

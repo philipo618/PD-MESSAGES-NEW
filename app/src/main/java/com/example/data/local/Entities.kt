@@ -15,6 +15,7 @@ data class ThreadPreferenceEntity(
   val customWallpaperPath: String? = null,
   val wallpaperDimAlpha: Float? = null,
   val wallpaperFitMode: String? = null,
+  val isPdReactionCompatible: Boolean = false,
 )
 
 @Entity(tableName = "message_reply_meta")
@@ -95,3 +96,28 @@ data class ContactAvatarEntity(
   val customImagePath: String? = null,
   val updatedAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(
+  tableName = "message_reactions",
+  indices = [
+    androidx.room.Index(value = ["addressKey", "messageTrackingKey"]),
+    androidx.room.Index(value = ["eventId"], unique = true),
+  ],
+)
+data class MessageReactionEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val eventId: String,
+  val messageTrackingKey: String,
+  val messageProviderId: Long = -1L,
+  val threadId: Long = -1L,
+  val addressKey: String,
+  val reactorKey: String,
+  val reactorName: String,
+  val emoji: String,
+  val isFromMe: Boolean,
+  val targetPreview: String = "",
+  val timestamp: Long,
+  val sourceProtocol: String = "LOCAL", // LOCAL, PD_REACT_V1, SMS_FALLBACK
+  val deliveryState: String = "LOCAL", // LOCAL, SENT_PD, SENT_FALLBACK, RECEIVED_PD, RECEIVED_FALLBACK
+)
+

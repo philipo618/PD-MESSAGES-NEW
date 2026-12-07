@@ -1,5 +1,14 @@
 package com.example.ui.components
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -34,10 +43,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -883,19 +897,91 @@ fun ChatWallpaperContainer(
   }
 }
 
-object PdDateFormatter {
-  private val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
-  private val dateShortFmt = SimpleDateFormat("EEE, d MMM", Locale.getDefault())
-  private val fullFmt = SimpleDateFormat("EEE, d MMM yyyy • h:mm a", Locale.getDefault())
+@Composable
+fun rememberIs24HourFormat(): Boolean {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var is24Hour by remember(context) {
+    mutableStateOf(runCatching { DateFormat.is24HourFormat(context) }.getOrDefault(false))
+  }
 
-  fun formatConversationTime(timestampMs: Long): String {
+  DisposableEffect(context, lifecycleOwner) {
+    val refresh = {
+      is24Hour = runCatching { DateFormat.is24HourFormat(context) }.getOrDefault(false)
+    }
+    refresh()
+
+    val lifecycleObserver = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        refresh()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+    val timeReceiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context?, intent: Intent?) {
+        refresh()
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_TIME_CHANGED)
+      addAction(Intent.ACTION_TIMEZONE_CHANGED)
+    }
+    runCatching {
+      ContextCompat.registerReceiver(
+        context,
+        timeReceiver,
+        filter,
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+      )
+    }
+
+    val contentObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+      override fun onChange(selfChange: Boolean) {
+        refresh()
+      }
+    }
+    runCatching {
+      Settings.System.getUriFor(Settings.System.TIME_12_24)?.let { uri ->
+        context.contentResolver.registerContentObserver(uri, false, contentObserver)
+      }
+    }
+
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+      runCatching { context.unregisterReceiver(timeReceiver) }
+      runCatching { context.contentResolver.unregisterContentObserver(contentObserver) }
+    }
+  }
+  return is24Hour
+}
+
+object PdDateFormatter {
+  private const val TIME_PATTERN_12H = "h:mm a"
+  private const val TIME_PATTERN_24H = "HH:mm"
+  private const val DATE_SHORT_PATTERN = "EEE, d MMM"
+
+  private fun timePattern(is24Hour: Boolean, locale: Locale = Locale.getDefault()): String {
+    val skeleton = if (is24Hour) "HH:mm" else "h:mm a"
+    val fallback = if (is24Hour) TIME_PATTERN_24H else TIME_PATTERN_12H
+    val resolved = runCatching { DateFormat.getBestDateTimePattern(locale, skeleton) }.getOrNull()
+    return if (resolved.isNullOrBlank() || !resolved.contains(':')) fallback else resolved
+  }
+
+  private fun formatTime(timestampMs: Long, is24Hour: Boolean): String {
+    val locale = Locale.getDefault()
+    return SimpleDateFormat(timePattern(is24Hour, locale), locale).format(Date(timestampMs))
+  }
+
+  @JvmOverloads
+  fun formatConversationTime(timestampMs: Long, is24Hour: Boolean = false): String {
     if (timestampMs <= 0L) return ""
     val now = Calendar.getInstance()
     val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
     val sameDay =
       now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
         now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return timeFmt.format(Date(timestampMs))
+    if (sameDay) return formatTime(timestampMs, is24Hour)
 
     val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val isYesterday =
@@ -903,16 +989,36 @@ object PdDateFormatter {
         yesterday.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
     if (isYesterday) return "Yesterday"
 
-    return dateShortFmt.format(Date(timestampMs))
+    val locale = Locale.getDefault()
+    return SimpleDateFormat(DATE_SHORT_PATTERN, locale).format(Date(timestampMs))
   }
 
-  fun formatBubbleTime(timestampMs: Long): String {
-    if (timestampMs <= 0L) return ""
-    return timeFmt.format(Date(timestampMs))
+  fun formatConversationTime(timestampMs: Long, context: Context): String {
+    val is24Hour = runCatching { DateFormat.is24HourFormat(context) }.getOrDefault(false)
+    return formatConversationTime(timestampMs, is24Hour)
   }
 
-  fun formatFull(timestampMs: Long): String {
+  @JvmOverloads
+  fun formatBubbleTime(timestampMs: Long, is24Hour: Boolean = false): String {
     if (timestampMs <= 0L) return ""
-    return fullFmt.format(Date(timestampMs))
+    return formatTime(timestampMs, is24Hour)
+  }
+
+  fun formatBubbleTime(timestampMs: Long, context: Context): String {
+    val is24Hour = runCatching { DateFormat.is24HourFormat(context) }.getOrDefault(false)
+    return formatBubbleTime(timestampMs, is24Hour)
+  }
+
+  @JvmOverloads
+  fun formatFull(timestampMs: Long, is24Hour: Boolean = false): String {
+    if (timestampMs <= 0L) return ""
+    val locale = Locale.getDefault()
+    val datePart = SimpleDateFormat("$DATE_SHORT_PATTERN yyyy", locale).format(Date(timestampMs))
+    return "$datePart • ${formatTime(timestampMs, is24Hour)}"
+  }
+
+  fun formatFull(timestampMs: Long, context: Context): String {
+    val is24Hour = runCatching { DateFormat.is24HourFormat(context) }.getOrDefault(false)
+    return formatFull(timestampMs, is24Hour)
   }
 }

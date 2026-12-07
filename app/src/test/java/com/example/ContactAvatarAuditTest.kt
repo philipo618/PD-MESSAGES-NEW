@@ -520,7 +520,7 @@ class ContactAvatarAuditTest {
 
     val migratedDb =
       Room.databaseBuilder(context, PdDatabase::class.java, dbName)
-        .addMigrations(PdDatabase.MIGRATION_1_2, PdDatabase.MIGRATION_2_3, PdDatabase.MIGRATION_3_4, PdDatabase.MIGRATION_4_5)
+        .addMigrations(PdDatabase.MIGRATION_1_2, PdDatabase.MIGRATION_2_3, PdDatabase.MIGRATION_3_4, PdDatabase.MIGRATION_4_5, PdDatabase.MIGRATION_5_6, PdDatabase.MIGRATION_6_7)
         .allowMainThreadQueries()
         .build()
 

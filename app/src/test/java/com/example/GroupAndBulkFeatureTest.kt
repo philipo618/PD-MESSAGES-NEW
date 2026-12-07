@@ -660,6 +660,8 @@ class GroupAndBulkFeatureTest {
           PdDatabase.MIGRATION_2_3,
           PdDatabase.MIGRATION_3_4,
           PdDatabase.MIGRATION_4_5,
+          PdDatabase.MIGRATION_5_6,
+          PdDatabase.MIGRATION_6_7,
         )
         .allowMainThreadQueries()
         .build()

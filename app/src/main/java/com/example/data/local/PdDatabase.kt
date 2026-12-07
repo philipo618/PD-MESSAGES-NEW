@@ -24,8 +24,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
       GroupMessageRecipientEntity::class,
       MultipleTextOperationEntity::class,
       MultipleTextRecipientEntity::class,
+      MessageReactionEntity::class,
     ],
-  version = 5,
+  version = 7,
   exportSchema = false,
 )
 abstract class PdDatabase : RoomDatabase() {
@@ -54,6 +55,8 @@ abstract class PdDatabase : RoomDatabase() {
   abstract fun multipleTextOperationDao(): MultipleTextOperationDao
 
   abstract fun multipleTextRecipientDao(): MultipleTextRecipientDao
+
+  abstract fun messageReactionDao(): MessageReactionDao
 
   companion object {
     @Volatile private var INSTANCE: PdDatabase? = null
@@ -243,6 +246,49 @@ abstract class PdDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_5_6 =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS message_reactions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              eventId TEXT NOT NULL,
+              messageTrackingKey TEXT NOT NULL,
+              messageProviderId INTEGER NOT NULL DEFAULT -1,
+              threadId INTEGER NOT NULL DEFAULT -1,
+              addressKey TEXT NOT NULL,
+              reactorKey TEXT NOT NULL,
+              reactorName TEXT NOT NULL,
+              emoji TEXT NOT NULL,
+              isFromMe INTEGER NOT NULL,
+              targetPreview TEXT NOT NULL DEFAULT '',
+              timestamp INTEGER NOT NULL,
+              sourceProtocol TEXT NOT NULL DEFAULT 'LOCAL'
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_message_reactions_addressKey_messageTrackingKey ON message_reactions (addressKey, messageTrackingKey)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_message_reactions_eventId ON message_reactions (eventId)"
+          )
+        }
+      }
+
+    val MIGRATION_6_7 =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE thread_preferences ADD COLUMN isPdReactionCompatible INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE message_reactions ADD COLUMN deliveryState TEXT NOT NULL DEFAULT 'LOCAL'"
+          )
+        }
+      }
+
     fun getInstance(context: Context): PdDatabase =
       INSTANCE
         ?: synchronized(this) {
@@ -252,7 +298,14 @@ abstract class PdDatabase : RoomDatabase() {
                 PdDatabase::class.java,
                 "pd_messages_local.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+              )
               .build()
               .also { INSTANCE = it }
         }

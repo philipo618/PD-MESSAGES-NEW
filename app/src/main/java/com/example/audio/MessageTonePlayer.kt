@@ -126,12 +126,19 @@ enum class ReceivedToneOption(
   ;
 
   companion object {
+    const val CUSTOM_STORAGE_ID: String = "custom_storage"
+    const val CUSTOM_STORAGE_LABEL: String = "From storage"
     val DEFAULT: ReceivedToneOption = SOFT_INCOMING_CHIME
+
+    fun isCustomStorage(id: String?): Boolean {
+      val clean = id?.trim()?.lowercase().orEmpty()
+      return clean == CUSTOM_STORAGE_ID || clean == "from_storage"
+    }
 
     fun fromId(id: String?): ReceivedToneOption {
       val clean = id?.trim()?.lowercase().orEmpty()
       return when (clean) {
-        "", "bell_drop", "system_notification", "custom" -> DEFAULT
+        "", "bell_drop", "system_notification", "custom", CUSTOM_STORAGE_ID, "from_storage" -> DEFAULT
         "soft", "soft_chime" -> GENTLE_GLASS_NOTIFICATION
         "classic", "classic_note" -> WARM_MESSAGE_ARRIVAL
         "digital", "digital_ping" -> MODERN_MESSENGER_ALERT
@@ -268,6 +275,7 @@ object MessageTonePlayer {
     toneId: String,
     customUri: String = "",
     eventKey: String? = null,
+    onErrorFallback: ((String) -> Unit)? = null,
   ) {
     if (!enabled) return
     val now = System.currentTimeMillis()
@@ -275,21 +283,66 @@ object MessageTonePlayer {
     val prev = lastReceivedToneMs.get()
     if (now - prev < BURST_COOLDOWN_MS) return
     if (!lastReceivedToneMs.compareAndSet(prev, now)) return
-    playReceivedToneInternal(context, ReceivedToneOption.fromId(toneId), previewKey = null)
+    playReceivedToneInternal(
+      context = context,
+      toneId = toneId,
+      customUri = customUri,
+      previewKey = null,
+      onErrorFallback = onErrorFallback,
+    )
   }
 
   fun previewReceivedTone(
     context: Context,
     toneId: String,
     customUri: String = "",
+    onErrorFallback: ((String) -> Unit)? = null,
   ) {
-    val option = ReceivedToneOption.fromId(toneId)
-    val key = "received:${option.id}"
+    val canonicalId =
+      if (ReceivedToneOption.isCustomStorage(toneId)) ReceivedToneOption.CUSTOM_STORAGE_ID
+      else ReceivedToneOption.fromId(toneId).id
+    val key = "received:$canonicalId"
     if (_activePreviewKey.value == key) {
       stopPlayback()
       return
     }
-    playReceivedToneInternal(context, option, previewKey = key)
+    playReceivedToneInternal(
+      context = context,
+      toneId = canonicalId,
+      customUri = customUri,
+      previewKey = key,
+      onErrorFallback = onErrorFallback,
+    )
+  }
+
+  fun playCustomIncomingNotificationTone(
+    context: Context,
+    customUri: String,
+    eventKey: String? = null,
+    onErrorFallback: ((String) -> Unit)? = null,
+  ) {
+    if (isAudioMutedBySystem(context)) return
+    val now = System.currentTimeMillis()
+    if (!claimDedupKey("rx_bg:$eventKey", now)) return
+    playReceivedToneInternal(
+      context = context,
+      toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+      customUri = customUri,
+      previewKey = null,
+      maxCustomDurationMs = 3_500L,
+      onErrorFallback = onErrorFallback,
+    )
+  }
+
+  fun triggerReactionHaptic(
+    context: Context,
+    fallbackComposeHaptic: (() -> Unit)? = null,
+  ) {
+    triggerSendHaptic(
+      context = context,
+      enabled = true,
+      fallbackComposeHaptic = fallbackComposeHaptic,
+    )
   }
 
   private fun claimDedupKey(key: String, nowMs: Long): Boolean {
@@ -406,8 +459,11 @@ object MessageTonePlayer {
 
   private fun playReceivedToneInternal(
     context: Context,
-    option: ReceivedToneOption,
+    toneId: String,
+    customUri: String = "",
     previewKey: String?,
+    maxCustomDurationMs: Long = 3_500L,
+    onErrorFallback: ((String) -> Unit)? = null,
   ) {
     if (previewKey == null && isAudioMutedBySystem(context)) return
     val appContext = context.applicationContext
@@ -415,13 +471,104 @@ object MessageTonePlayer {
     stopPlayback()
     _activePreviewKey.value = previewKey
 
+    val isCustomStorage = ReceivedToneOption.isCustomStorage(toneId)
+    val fallbackOption = ReceivedToneOption.fromId(toneId)
+
+    if (isCustomStorage && customUri.isNotBlank()) {
+      playCustomUriWithFallback(
+        context = appContext,
+        uriString = customUri,
+        fallbackResId = ReceivedToneOption.DEFAULT.rawResId,
+        gain = 0.90f,
+        maxDurationMs = maxCustomDurationMs,
+        previewKey = previewKey,
+        onErrorFallback = onErrorFallback,
+      )
+      return
+    }
+
+    if (isCustomStorage && customUri.isBlank() && previewKey != null) {
+      onErrorFallback?.invoke("No custom audio selected. Playing default sound.")
+    }
+
     playRawAsset(
       context = appContext,
-      resId = option.rawResId,
+      resId = fallbackOption.rawResId,
       gain = 0.88f,
       maxDurationMs = 900L,
       previewKey = previewKey,
     )
+  }
+
+  private fun playCustomUriWithFallback(
+    context: Context,
+    uriString: String,
+    @RawRes fallbackResId: Int,
+    gain: Float,
+    maxDurationMs: Long,
+    previewKey: String?,
+    onErrorFallback: ((String) -> Unit)? = null,
+  ) {
+    runOnMainThread {
+      val parsedUri = runCatching { android.net.Uri.parse(uriString) }.getOrNull()
+      if (parsedUri == null) {
+        onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
+        playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+        return@runOnMainThread
+      }
+      val started =
+        runCatching {
+          val mp = MediaPlayer()
+          mp.setAudioAttributes(inAppChatAudioAttrs)
+          mp.setVolume(gain, gain)
+          mp.setDataSource(context, parsedUri)
+          mp.setOnCompletionListener { completed ->
+            synchronized(playbackLock) {
+              if (activeMediaPlayer === completed) {
+                activeMediaPlayer = null
+                if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+              }
+            }
+            runCatching { completed.release() }
+          }
+          mp.setOnErrorListener { errored, _, _ ->
+            synchronized(playbackLock) {
+              if (activeMediaPlayer === errored) {
+                activeMediaPlayer = null
+              }
+            }
+            runCatching { errored.release() }
+            onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
+            playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+            true
+          }
+          mp.prepare()
+          synchronized(playbackLock) {
+            activeMediaPlayer?.let { old ->
+              runCatching { old.stop() }
+              runCatching { old.release() }
+            }
+            activeMediaPlayer = mp
+          }
+          mp.start()
+          postDelayedToken(maxDurationMs) {
+            synchronized(playbackLock) {
+              if (activeMediaPlayer === mp) {
+                runCatching { if (mp.isPlaying) mp.stop() }
+                runCatching { mp.release() }
+                activeMediaPlayer = null
+                if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+              }
+            }
+          }
+          true
+        }.getOrElse { false }
+
+      if (!started) {
+        onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
+        playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+      }
+    }
   }
 
   private fun playRawAsset(
