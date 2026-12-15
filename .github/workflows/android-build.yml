@@ -305,7 +305,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ./gradlew --no-daemon --stacktrace \
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace \
             testDebugUnitTest \
             lintDebug \
             assembleDebug \
@@ -381,8 +381,8 @@ jobs:
             exit 1
           fi
 
-          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 7 ]; then
-            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 7." >&2
+          if ! [[ "$VER_CODE" =~ ^[0-9]+$ ]] || [ "$VER_CODE" -lt 8 ]; then
+            echo "ERROR: Invalid Release versionCode ($VER_CODE). Must be integer >= 8." >&2
             exit 1
           fi
 

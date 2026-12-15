@@ -1,15 +1,19 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.telecom.CallAudioState
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -25,7 +29,10 @@ import com.example.domain.ChatMessage
 import com.example.domain.ConversationCategory
 import com.example.domain.ConversationSummary
 import com.example.domain.MessageStatus
+import com.example.domain.ModernAvatarStyle
 import com.example.telecom.AudioRouteHost
+import com.example.telecom.CallBackgroundOption
+import com.example.telecom.CallCardStyle
 import com.example.telecom.CallControlAdapter
 import com.example.telecom.CallController
 import com.example.telecom.CallProximityManager
@@ -34,16 +41,21 @@ import com.example.telecom.CallSessionSnapshot
 import com.example.telecom.CallUiState
 import com.example.telecom.ManagedCallState
 import com.example.telephony.NotificationHelper
+import com.example.telephony.PdDeepLinkParser
+import com.example.telephony.PdLaunchTarget
 import com.example.ui.components.AnimatedEmojiBubble
 import com.example.ui.components.EdgeLightingOverlay
 import com.example.ui.components.EdgeLightingPattern
 import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.EmojiMessageDetector
 import com.example.ui.screens.CallScreen
+import com.example.ui.screens.CallSettingsScreen
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.ConversationScreen
 import com.example.ui.screens.CustomizationScreen
+import com.example.ui.screens.MainContainerScreen
 import com.example.ui.screens.UpdateScreen
+import com.example.ui.theme.FontStyleOption
 import com.example.ui.theme.PdMessagesTheme
 import com.example.ui.theme.PdThemeCatalog
 import com.example.update.UpdateUiState
@@ -913,5 +925,278 @@ class V130MajorUpdateTest {
     }
     composeRule.waitForIdle()
     assertEquals(1, updateBackCount)
+  }
+
+  // =========================================================================
+  // 8. Non-Compulsory Defaults, Restored Home UI & Dialpad/Calling Flows
+  // =========================================================================
+
+  @Test
+  fun freshInstallPreferencesUseNonGalaxyDefaultsWhileKeepingGalaxySelectable(): Unit = runBlocking {
+    val repo = PreferencesRepository(context)
+    val fresh = repo.preferencesFlow.first()
+    assertEquals(PdThemeCatalog.BlueDefault.id, fresh.themeId)
+    assertEquals(ModernAvatarStyle.CLASSIC, fresh.defaultAvatarStyle)
+    assertEquals(CallBackgroundOption.DEEP_OCEAN.id, fresh.callBackgroundId)
+    assertTrue(fresh.pdCallInterfaceEnabled)
+
+    // Galaxy and Earth remain optionally selectable
+    repo.updateTheme("galaxy")
+    repo.updateDefaultAvatarStyle(ModernAvatarStyle.GALAXY)
+    repo.updateCallBackground(CallBackgroundOption.SPACE_EARTH.id)
+    val updated = repo.preferencesFlow.first()
+    assertEquals("galaxy", updated.themeId)
+    assertEquals(ModernAvatarStyle.GALAXY, updated.defaultAvatarStyle)
+    assertEquals(CallBackgroundOption.SPACE_EARTH.id, updated.callBackgroundId)
+  }
+
+  @Test
+  fun chatsScreenRestoresHamburgerDrawerMenuRemovesHeaderAvatarAndKeepsFontsStable() {
+    var dialpadOpened = false
+    composeRule.setContent {
+      PdMessagesTheme(
+        pdTheme = PdThemeCatalog.BlueDefault,
+        fontStyle = FontStyleOption.PATRICK_HAND,
+      ) {
+        ChatsScreen(
+          conversations = emptyList(),
+          selectedCategory = ConversationCategory.ALL,
+          searchQuery = "",
+          hasSmsPermissions = true,
+          isDefaultSmsApp = true,
+          onSelectCategory = {},
+          onSearchQueryChange = {},
+          onRequestSmsPermissions = {},
+          onRequestDefaultSms = {},
+          onOpenConversation = {},
+          onNewMessage = {},
+          onTogglePin = {},
+          onToggleMute = {},
+          onMarkReadUnread = { _, _ -> },
+          onBlockNumber = {},
+          onDeleteConversation = {},
+          onOpenScheduledSms = {},
+          onOpenBlockedNumbers = {},
+          onOpenSettings = {},
+          onOpenDialpad = { dialpadOpened = true },
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("inbox_drawer_menu_button").assertIsDisplayed()
+    composeRule.onNodeWithContentDescription("PD Messages Home").assertDoesNotExist()
+
+    // Open hamburger navigation sheet
+    composeRule.onNodeWithTag("inbox_drawer_menu_button").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("inbox_navigation_menu").assertIsDisplayed()
+    composeRule.onNodeWithText("Phone Dialpad").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    assertTrue(dialpadOpened)
+  }
+
+  @Test
+  fun mainContainerScreenDisplaysAndSwitchesAllFourBottomNavTabs() {
+    composeRule.setContent {
+      PdMessagesTheme(
+        pdTheme = PdThemeCatalog.BlueDefault,
+        fontStyle = FontStyleOption.LORA,
+      ) {
+        MainContainerScreen(
+          chatsContent = { Text("Inbox Body") },
+          contactsContent = { Text("Contacts Body") },
+          themesContent = { Text("Themes Body") },
+          settingsContent = { Text("Settings Body") },
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("tab_chats").assertIsDisplayed()
+    composeRule.onNodeWithTag("tab_contacts").assertIsDisplayed()
+    composeRule.onNodeWithTag("tab_themes").assertIsDisplayed()
+    composeRule.onNodeWithTag("tab_settings").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("tab_contacts").performClick()
+    composeRule.onNodeWithText("Contacts Body").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("tab_themes").performClick()
+    composeRule.onNodeWithText("Themes Body").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("tab_settings").performClick()
+    composeRule.onNodeWithText("Settings Body").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("tab_chats").performClick()
+    composeRule.onNodeWithText("Inbox Body").assertIsDisplayed()
+  }
+
+  @Test
+  fun deepLinkParserHandlesActionDialEmptyAndTelUri() {
+    val blankDialIntent = Intent(Intent.ACTION_DIAL)
+    assertEquals(PdLaunchTarget.OpenDialpad, PdDeepLinkParser.parseIntent(blankDialIntent, context))
+
+    val emptyTelIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
+    assertEquals(PdLaunchTarget.OpenDialpad, PdDeepLinkParser.parseIntent(emptyTelIntent, context))
+
+    val numberIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:%2B255712345678"))
+    assertEquals(
+      PdLaunchTarget.OpenDialNumber("+255712345678"),
+      PdDeepLinkParser.parseIntent(numberIntent, context),
+    )
+  }
+
+  @Test
+  fun callSettingsScreenListsAllCardStylesAndBackgrounds() {
+    var selectedCardStyle = ""
+    var selectedBg = ""
+    var toggleValue = true
+
+    composeRule.setContent {
+      PdMessagesTheme {
+        CallSettingsScreen(
+          preferences = UserPreferences(),
+          isDefaultDialer = true,
+          onBack = {},
+          onRequestDefaultDialer = {},
+          onToggleCallInterface = { toggleValue = it },
+          onSelectCallCardStyle = { selectedCardStyle = it },
+          onSelectCallBackground = { selectedBg = it },
+          onSaveCustomCallBackground = {},
+          onToggleCallEdgeLighting = {},
+          onSelectEdgeLightingStyle = {},
+          onSelectEdgeLightingPattern = {},
+          onUpdateEdgeLightingDuration = {},
+          onUpdateEdgeLightingSpeed = {},
+          onUpdateEdgeLightingIntensity = {},
+          onPreviewEdgeLighting = {},
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("toggle_pd_call_interface").performScrollTo().performClick()
+    assertFalse(toggleValue)
+
+    CallCardStyle.entries.forEach { style ->
+      composeRule.onNodeWithTag("call_card_style_${style.id}").performScrollTo().performClick()
+      assertEquals(style.id, selectedCardStyle)
+    }
+
+    CallBackgroundOption.entries
+      .filterNot { it == CallBackgroundOption.CUSTOM }
+      .forEach { bg ->
+        composeRule.onNodeWithTag("call_bg_${bg.id}").performScrollTo().performClick()
+        assertEquals(bg.id, selectedBg)
+      }
+  }
+
+  @Test
+  fun callScreenFallsBackToDeepOceanOnMissingCustomBackground() {
+    // Verify CallScreen safely falls back to DEEP_OCEAN (never crashing or forcing Earth) on missing custom path
+    composeRule.setContent {
+      PdMessagesTheme {
+        CallScreen(
+          callState =
+            CallUiState(
+              primaryCall =
+                CallSessionSnapshot(
+                  callId = "fallback_bg_call",
+                  state = ManagedCallState.ACTIVE,
+                  phoneNumber = "+255714892341",
+                  contactDisplayName = "James Mwangi",
+                  contactPhotoUri = null,
+                  carrierName = "HALOTEL",
+                  signalLevel = 3,
+                  connectTimeMillis = System.currentTimeMillis() - 3_000L,
+                  canHold = true,
+                  canSwap = false,
+                  canMerge = false,
+                )
+            ),
+          preferences =
+            UserPreferences(
+              callBackgroundId = CallBackgroundOption.CUSTOM.id,
+              callCustomBackgroundPath = "/nonexistent/missing_call_photo.jpg",
+            ),
+          contacts = emptyList(),
+          onAnswerCall = {},
+          onRejectOrEndCall = {},
+          onToggleHold = {},
+          onToggleMute = {},
+          onToggleSpeaker = {},
+          onSelectAudioRoute = {},
+          onSwapCalls = {},
+          onMergeCalls = {},
+          onPlayDtmf = {},
+          onStopDtmf = {},
+          onDialAdditionalNumber = {},
+          onOpenSystemDialer = {},
+          onClearStatusMessage = {},
+          onDismissCallScreen = {},
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("call_bg_canvas_deep_ocean").assertIsDisplayed()
+  }
+
+  @Test
+  fun callScreenAddCallSheetSupportsInlineDialpadWithoutLooping() {
+    var dialedExtraNumber = ""
+    composeRule.setContent {
+      PdMessagesTheme {
+        CallScreen(
+          callState =
+            CallUiState(
+              primaryCall =
+                CallSessionSnapshot(
+                  callId = "add_call_test",
+                  state = ManagedCallState.ACTIVE,
+                  phoneNumber = "+255714892341",
+                  contactDisplayName = "James Mwangi",
+                  contactPhotoUri = null,
+                  carrierName = "HALOTEL",
+                  signalLevel = 3,
+                  connectTimeMillis = System.currentTimeMillis() - 5_000L,
+                  canHold = true,
+                  canSwap = false,
+                  canMerge = false,
+                )
+            ),
+          preferences = UserPreferences(),
+          contacts = emptyList(),
+          onAnswerCall = {},
+          onRejectOrEndCall = {},
+          onToggleHold = {},
+          onToggleMute = {},
+          onToggleSpeaker = {},
+          onSelectAudioRoute = {},
+          onSwapCalls = {},
+          onMergeCalls = {},
+          onPlayDtmf = {},
+          onStopDtmf = {},
+          onDialAdditionalNumber = { dialedExtraNumber = it },
+          onOpenSystemDialer = {},
+          onClearStatusMessage = {},
+          onDismissCallScreen = {},
+        )
+      }
+    }
+
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("call_btn_add").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("toggle_add_call_dialpad_btn").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("add_call_dialpad").assertIsDisplayed()
+    composeRule.onNodeWithTag("add_call_dialpad_plus_btn").performScrollTo().performClick()
+    composeRule.onNodeWithTag("add_call_dialpad_key_2").performScrollTo().performClick()
+    composeRule.onNodeWithTag("add_call_dialpad_key_5").performScrollTo().performClick()
+    composeRule.onNodeWithTag("add_call_dialpad_key_5").performScrollTo().performClick()
+    composeRule.onNodeWithTag("add_call_dialpad_call_btn").performScrollTo().performClick()
+    composeRule.waitForIdle()
+    assertEquals("+255", dialedExtraNumber)
   }
 }

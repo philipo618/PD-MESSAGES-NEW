@@ -150,21 +150,23 @@ object CallDialerHelper {
     reason: String,
   ): CallDispatchResult {
     return try {
-      val telUri = Uri.fromParts("tel", cleanNumber, null)
+      val telUri =
+        if (cleanNumber.isBlank()) Uri.parse("tel:")
+        else Uri.fromParts("tel", cleanNumber, null)
       val dialIntent =
         Intent(Intent.ACTION_DIAL, telUri).apply {
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-      if (!isDefaultDialer(context)) {
-        val candidates = context.packageManager.queryIntentActivities(dialIntent, 0)
-        val externalPkg =
-          candidates
-            .firstOrNull { it.activityInfo?.packageName != context.packageName }
-            ?.activityInfo
-            ?.packageName
-        if (!externalPkg.isNullOrBlank()) {
-          dialIntent.setPackage(externalPkg)
-        }
+      val candidates = context.packageManager.queryIntentActivities(dialIntent, 0)
+      val externalPkg =
+        candidates
+          .firstOrNull { it.activityInfo?.packageName != context.packageName }
+          ?.activityInfo
+          ?.packageName
+      if (!externalPkg.isNullOrBlank()) {
+        dialIntent.setPackage(externalPkg)
+      } else if (isDefaultDialer(context)) {
+        return CallDispatchResult.Failed("No external dialer app is available on this device.")
       }
       context.startActivity(dialIntent)
       CallDispatchResult.OpenedDialerFallback(cleanNumber, reason)
@@ -267,6 +269,54 @@ object CallDialerHelper {
     } catch (_: Throwable) {
       -1
     }
+  }
+
+  fun isCallBackgroundReadable(
+    context: Context,
+    pathOrUri: String?,
+  ): Boolean {
+    val clean = pathOrUri?.trim().orEmpty()
+    if (clean.isEmpty()) return false
+    return try {
+      if (clean.startsWith("content://", ignoreCase = true) ||
+        clean.startsWith("file://", ignoreCase = true)
+      ) {
+        val uri = Uri.parse(clean)
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+          stream.read() != -1
+        } == true
+      } else {
+        val file = File(clean)
+        file.exists() && file.isFile && file.canRead() && file.length() > 0L
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  fun saveCustomCallBackgroundSafUri(
+    context: Context,
+    sourceUri: Uri,
+  ): String? {
+    val persisted =
+      runCatching {
+        context.contentResolver.takePersistableUriPermission(
+          sourceUri,
+          Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+        true
+      }.getOrDefault(false)
+
+    val uriReadable =
+      runCatching {
+        context.contentResolver.openInputStream(sourceUri)?.use { it.read() != -1 } == true
+      }.getOrDefault(false)
+
+    if (persisted && uriReadable) {
+      clearCustomCallBackgroundFiles(context)
+      return sourceUri.toString()
+    }
+    return saveCustomCallBackgroundFromUri(context, sourceUri)
   }
 
   fun saveCustomCallBackgroundFromUri(

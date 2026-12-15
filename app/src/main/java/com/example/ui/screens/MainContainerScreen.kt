@@ -8,14 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,8 +53,8 @@ data class PdNavTab(
 
 private val PD_NAV_TABS =
   listOf(
-    PdNavTab(0, R.string.nav_chats, Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "tab_chats"),
-    PdNavTab(1, R.string.nav_contacts, Icons.Filled.Contacts, Icons.Outlined.Contacts, "tab_contacts"),
+    PdNavTab(0, R.string.nav_chats, Icons.Filled.Sms, Icons.Outlined.Sms, "tab_chats"),
+    PdNavTab(1, R.string.nav_contacts, Icons.Filled.Group, Icons.Outlined.Group, "tab_contacts"),
     PdNavTab(2, R.string.nav_themes, Icons.Filled.Palette, Icons.Outlined.Palette, "tab_themes"),
     PdNavTab(3, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "tab_settings"),
   )
@@ -92,8 +93,10 @@ fun MainContainerScreen(
               label = {
                 Text(
                   text = stringResource(tab.labelRes),
+                  fontFamily = FontFamily.SansSerif,
                   fontSize = 11.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  maxLines = 1,
                 )
               },
               colors =
@@ -143,8 +146,10 @@ fun MainContainerScreen(
                   label = {
                     Text(
                       text = stringResource(tab.labelRes),
+                      fontFamily = FontFamily.SansSerif,
                       fontSize = 11.sp,
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      maxLines = 1,
                     )
                   },
                   colors =

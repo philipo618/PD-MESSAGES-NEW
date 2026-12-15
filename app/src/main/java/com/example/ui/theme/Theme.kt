@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.example.domain.ModernAvatarStyle
 
-val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.Galaxy }
+val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.BlueDefault }
 val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
 val LocalPdDefaultAvatarStyle = staticCompositionLocalOf { ModernAvatarStyle.DEFAULT }
 
@@ -40,7 +40,7 @@ val PdShapes =
 
 @Composable
 fun PdMessagesTheme(
-  pdTheme: PdThemeSpec = PdThemeCatalog.Galaxy,
+  pdTheme: PdThemeSpec = PdThemeCatalog.BlueDefault,
   fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
   fontWeightOption: FontWeightOption = FontWeightOption.REGULAR,
   fontSizeSp: Float = 15f,

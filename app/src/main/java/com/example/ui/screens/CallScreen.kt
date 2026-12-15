@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +82,7 @@ import com.example.data.local.UserPreferences
 import com.example.domain.ContactInfo
 import com.example.telecom.CallBackgroundOption
 import com.example.telecom.CallCardStyle
+import com.example.telecom.CallDialerHelper
 import com.example.telecom.CallRecordingCapability
 import com.example.telecom.CallSessionSnapshot
 import com.example.telecom.CallUiState
@@ -338,33 +342,52 @@ private fun CallBackgroundLayer(
   option: CallBackgroundOption,
   customBackgroundPath: String,
 ) {
-  if (option == CallBackgroundOption.CUSTOM && customBackgroundPath.isNotBlank()) {
-    val file = remember(customBackgroundPath) { File(customBackgroundPath) }
-    if (file.exists()) {
-      Box(modifier = Modifier.fillMaxSize()) {
-        AsyncImage(
-          model = Uri.fromFile(file),
-          contentDescription = "Custom call wallpaper",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-          modifier =
-            Modifier.fillMaxSize()
-              .background(
-                Brush.verticalGradient(
-                  listOf(Color(0x8A050814), Color(0x4D050814), Color(0xBD050814))
-                )
-              )
-        )
-      }
-      return
+  val context = LocalContext.current
+  val isReadableCustom =
+    remember(option, customBackgroundPath) {
+      option == CallBackgroundOption.CUSTOM &&
+        CallDialerHelper.isCallBackgroundReadable(context, customBackgroundPath)
     }
+  var imageLoadFailed by remember(customBackgroundPath) { mutableStateOf(false) }
+
+  if (isReadableCustom && !imageLoadFailed) {
+    val imageModel =
+      remember(customBackgroundPath) {
+        if (customBackgroundPath.startsWith("content://", ignoreCase = true) ||
+          customBackgroundPath.startsWith("file://", ignoreCase = true)
+        ) {
+          Uri.parse(customBackgroundPath)
+        } else {
+          Uri.fromFile(File(customBackgroundPath))
+        }
+      }
+    Box(modifier = Modifier.fillMaxSize()) {
+      AsyncImage(
+        model = imageModel,
+        contentDescription = "Custom call wallpaper",
+        contentScale = ContentScale.Crop,
+        onError = { imageLoadFailed = true },
+        modifier = Modifier.fillMaxSize(),
+      )
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                listOf(Color(0x8A050814), Color(0x4D050814), Color(0xBD050814))
+              )
+            )
+      )
+    }
+    return
   }
 
-  Canvas(modifier = Modifier.fillMaxSize()) {
-    when (option) {
-      CallBackgroundOption.SPACE_EARTH, CallBackgroundOption.CUSTOM -> {
+  val effectiveFallback =
+    if (option == CallBackgroundOption.CUSTOM) CallBackgroundOption.DEEP_OCEAN else option
+
+  Canvas(modifier = Modifier.fillMaxSize().testTag("call_bg_canvas_${effectiveFallback.id}")) {
+    when (effectiveFallback) {
+      CallBackgroundOption.SPACE_EARTH -> {
         drawRect(
           brush =
             Brush.verticalGradient(
@@ -438,7 +461,7 @@ private fun CallBackgroundLayer(
         )
       }
 
-      CallBackgroundOption.DEEP_OCEAN -> {
+      CallBackgroundOption.DEEP_OCEAN, CallBackgroundOption.CUSTOM -> {
         drawRect(
           brush =
             Brush.verticalGradient(
@@ -991,6 +1014,8 @@ private fun CallContactsSheet(
   onOpenSystemDialer: () -> Unit,
 ) {
   var query by remember { mutableStateOf("") }
+  var showInlineDialpad by remember { mutableStateOf(false) }
+  var dialNumber by remember { mutableStateOf("") }
   val filtered =
     remember(contacts, query) {
       if (query.isBlank()) contacts.take(50)
@@ -1002,8 +1027,10 @@ private fun CallContactsSheet(
       }
     }
 
+  val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = Color(0xFF0F1629),
     contentColor = Color.White,
   ) {
@@ -1018,41 +1045,138 @@ private fun CallContactsSheet(
       ) {
         Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (allowManualDial) {
-          TextButton(onClick = onOpenSystemDialer) {
-            Text("Open Dialpad", color = Color(0xFF38BDF8))
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(
+              onClick = { showInlineDialpad = !showInlineDialpad },
+              modifier = Modifier.testTag("toggle_add_call_dialpad_btn"),
+            ) {
+              Text(
+                if (showInlineDialpad) "Contacts" else "Dialpad",
+                color = Color(0xFF38BDF8),
+              )
+            }
           }
         }
       }
 
-      OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
-        placeholder = { Text("Search name or number…", color = Color.White.copy(alpha = 0.55f)) },
-        singleLine = true,
-        colors =
-          OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            focusedBorderColor = Color(0xFF38BDF8),
-            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-          ),
-        modifier = Modifier.fillMaxWidth(),
-      )
-
-      if (allowManualDial && query.count { it.isDigit() } >= 3) {
-        Surface(
-          color = Color(0xFF1E2B4A),
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier.fillMaxWidth().clickable { onSelectNumber(query.trim()) },
+      if (allowManualDial && showInlineDialpad) {
+        Column(
+          modifier =
+            Modifier.fillMaxWidth()
+              .verticalScroll(rememberScrollState())
+              .testTag("add_call_dialpad"),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF34D399))
-            Spacer(modifier = Modifier.width(10.dp))
-            Text("Call \"${query.trim()}\"", color = Color.White, fontWeight = FontWeight.SemiBold)
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = dialNumber.ifBlank { "Enter phone number" },
+              color = if (dialNumber.isBlank()) Color.White.copy(alpha = 0.5f) else Color.White,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            if (dialNumber.isNotEmpty()) {
+              IconButton(onClick = { dialNumber = dialNumber.dropLast(1) }) {
+                Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = Color.White)
+              }
+            }
+          }
+          val padRows =
+            listOf(
+              listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+              listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+              listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+              listOf("*" to "", "0" to "+", "#" to ""),
+            )
+          padRows.forEach { row ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+              row.forEach { (d, sub) ->
+                Box(
+                  modifier =
+                    Modifier.size(58.dp)
+                      .clip(CircleShape)
+                      .background(Color(0xFF1C2540))
+                      .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                      .clickable { dialNumber += d }
+                      .testTag("add_call_dialpad_key_$d"),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(d, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    if (sub.isNotEmpty()) {
+                      Text(sub, color = Color.White.copy(alpha = 0.55f), fontSize = 8.5.sp)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            TextButton(
+              onClick = { dialNumber += "+" },
+              modifier = Modifier.testTag("add_call_dialpad_plus_btn"),
+            ) {
+              Text("Add +", color = Color(0xFF38BDF8))
+            }
+            Box(
+              modifier =
+                Modifier.clip(RoundedCornerShape(28.dp))
+                  .background(if (dialNumber.isNotBlank()) Color(0xFF10B981) else Color(0xFF28375E))
+                  .clickable(enabled = dialNumber.isNotBlank()) { onSelectNumber(dialNumber) }
+                  .padding(horizontal = 24.dp, vertical = 12.dp)
+                  .testTag("add_call_dialpad_call_btn"),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Call, contentDescription = "Dial number", tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Call", color = Color.White, fontWeight = FontWeight.Bold)
+              }
+            }
+            TextButton(onClick = onOpenSystemDialer) {
+              Text("System Dialer", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+            }
           }
         }
-      }
+      } else {
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
+          placeholder = { Text("Search name or number…", color = Color.White.copy(alpha = 0.55f)) },
+          singleLine = true,
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedTextColor = Color.White,
+              unfocusedTextColor = Color.White,
+              focusedBorderColor = Color(0xFF38BDF8),
+              unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+            ),
+          modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (allowManualDial && query.count { it.isDigit() } >= 3) {
+          Surface(
+            color = Color(0xFF1E2B4A),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().clickable { onSelectNumber(query.trim()) },
+          ) {
+            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF34D399))
+              Spacer(modifier = Modifier.width(10.dp))
+              Text("Call \"${query.trim()}\"", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+          }
+        }
 
       LazyColumn(
         modifier = Modifier.fillMaxWidth().height(300.dp),
@@ -1088,6 +1212,7 @@ private fun CallContactsSheet(
             Icon(Icons.Default.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
           }
         }
+      }
       }
     }
   }

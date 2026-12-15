@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.map
 private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(name = "pd_messages_prefs")
 
 data class UserPreferences(
-  val themeId: String = PdThemeCatalog.Galaxy.id,
+  val themeId: String = PdThemeCatalog.BlueDefault.id,
   val defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   val fontSizeSp: Float = 15f,
   val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
@@ -71,7 +71,7 @@ data class UserPreferences(
   val callEdgeLightingEnabled: Boolean = false,
   val pdCallInterfaceEnabled: Boolean = true,
   val callCardStyleId: String = "dark_glass",
-  val callBackgroundId: String = "space_earth",
+  val callBackgroundId: String = "deep_ocean",
   val callCustomBackgroundPath: String = "",
   val skippedUpdateTag: String = "",
   val lastUpdateCheckMs: Long = 0L,
@@ -156,7 +156,7 @@ class PreferencesRepository(private val context: Context) {
         val legacyTone = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
         val rawThemeId = p[Keys.THEME_ID]
         val resolvedThemeId =
-          if (rawThemeId.isNullOrBlank()) PdThemeCatalog.Galaxy.id
+          if (rawThemeId.isNullOrBlank()) PdThemeCatalog.BlueDefault.id
           else PdThemeCatalog.findById(rawThemeId).id
           UserPreferences(
             themeId = resolvedThemeId,
@@ -212,7 +212,7 @@ class PreferencesRepository(private val context: Context) {
             callEdgeLightingEnabled = p[Keys.CALL_EDGE_LIGHTING_ENABLED] ?: false,
             pdCallInterfaceEnabled = p[Keys.PD_CALL_INTERFACE_ENABLED] ?: true,
             callCardStyleId = p[Keys.CALL_CARD_STYLE_ID] ?: "dark_glass",
-            callBackgroundId = p[Keys.CALL_BACKGROUND_ID] ?: "space_earth",
+            callBackgroundId = p[Keys.CALL_BACKGROUND_ID] ?: "deep_ocean",
             callCustomBackgroundPath = p[Keys.CALL_CUSTOM_BG_PATH] ?: "",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
             lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,

@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.ModernAvatarStyle
+import com.example.ui.theme.AvatarPalette
+import com.example.ui.theme.AvatarPaletteDark
 import com.example.ui.theme.LocalPdTheme
 import kotlin.math.PI
 import kotlin.math.cos
@@ -72,6 +75,22 @@ fun ModernAvatarOrb(
         val cy = h * 0.5f
         val radius = minDim * 0.5f
         val variantShift = ((colorIndex % 5) - 2) * 0.04f
+
+        val classicBase = AvatarPaletteDark[kotlin.math.abs(colorIndex) % AvatarPaletteDark.size]
+        val classicDeep = lerp(AvatarPalette[kotlin.math.abs(colorIndex) % AvatarPalette.size], Color.Black, 0.24f)
+        val classicHighlight = lerp(classicBase, Color.White, 0.26f)
+        val classicBg =
+          Brush.linearGradient(
+            colors = listOf(classicHighlight, classicBase, classicDeep),
+            start = Offset(w * 0.14f, h * 0.10f),
+            end = Offset(w * 0.88f, h * 0.92f),
+          )
+        val classicSheen =
+          Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+            center = Offset(w * 0.34f, h * 0.26f),
+            radius = minDim * 0.50f,
+          )
 
         val galaxyBg =
           Brush.linearGradient(
@@ -266,6 +285,11 @@ fun ModernAvatarOrb(
 
         onDrawBehind {
           when (style) {
+            ModernAvatarStyle.CLASSIC -> {
+              drawCircle(brush = classicBg, radius = radius)
+              drawCircle(brush = classicSheen, radius = radius)
+            }
+
             ModernAvatarStyle.GALAXY -> {
               drawCircle(brush = galaxyBg, radius = radius)
               drawCircle(brush = galaxyNebula, radius = radius)
@@ -445,9 +469,9 @@ private fun DrawScope.drawSparkleStar(center: Offset, arm: Float, color: Color) 
 }
 
 /**
- * Reusable global Default Avatar Style selector allowing users to pick among the 5 modern
- * contact avatar styles (Galaxy default, Tech, Flower, Neon, Crystal) with persistent DataStore
- * synchronization and immediate visual preview.
+ * Reusable global Default Avatar Style selector allowing users to pick among the modern
+ * contact avatar styles (Classic default, Crystal, Tech, Flower, Neon, Galaxy) with persistent
+ * DataStore synchronization and immediate visual preview.
  */
 @Composable
 fun DefaultAvatarStyleSelectorSection(

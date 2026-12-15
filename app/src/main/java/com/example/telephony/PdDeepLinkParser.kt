@@ -16,6 +16,8 @@ sealed interface PdLaunchTarget {
 
   data class OpenDialNumber(val phoneNumber: String) : PdLaunchTarget
 
+  data object OpenDialpad : PdLaunchTarget
+
   data object OpenApplicationUpdate : PdLaunchTarget
 }
 
@@ -81,10 +83,11 @@ object PdDeepLinkParser {
     if (scheme == "tel" || intent.action == Intent.ACTION_DIAL) {
       val rawNumber = data?.schemeSpecificPart?.trim().orEmpty()
       val decoded = runCatching { Uri.decode(rawNumber) }.getOrDefault(rawNumber).trim()
-      if (decoded.isNotBlank()) {
-        return PdLaunchTarget.OpenDialNumber(decoded)
+      return if (decoded.isNotBlank()) {
+        PdLaunchTarget.OpenDialNumber(decoded)
+      } else {
+        PdLaunchTarget.OpenDialpad
       }
-      return PdLaunchTarget.OpenNewMessage()
     }
 
     if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {

@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.UserPreferences
 import com.example.telecom.CallBackgroundOption
 import com.example.telecom.CallCardStyle
+import com.example.telecom.CallDialerHelper
 import com.example.ui.components.EdgeLightingPattern
 import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.PdGradientHeader
@@ -82,13 +85,17 @@ fun CallSettingsScreen(
   BackHandler(onBack = onBack)
 
   val theme = LocalPdTheme.current
-  val photoPickerLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+  val context = LocalContext.current
+  val safPhotoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) onSaveCustomCallBackground(uri)
     }
 
   val activeCardStyle = CallCardStyle.fromId(preferences.callCardStyleId)
   val activeBackground = CallBackgroundOption.fromId(preferences.callBackgroundId)
+  val isCustomBgReadable =
+    activeBackground == CallBackgroundOption.CUSTOM &&
+      CallDialerHelper.isCallBackgroundReadable(context, preferences.callCustomBackgroundPath)
 
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(
@@ -178,6 +185,18 @@ fun CallSettingsScreen(
               onCheckedChange = onToggleCallInterface,
               modifier = Modifier.testTag("toggle_pd_call_interface"),
             )
+          }
+          if (isDefaultDialer && !preferences.pdCallInterfaceEnabled) {
+            OutlinedButton(
+              onClick = {
+                runCatching {
+                  context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                }
+              },
+              modifier = Modifier.fillMaxWidth().testTag("open_default_apps_dialer_btn"),
+            ) {
+              Text("Open Android Default Apps to Restore Stock Dialer", fontSize = 12.5.sp)
+            }
           }
           Row(
             modifier =
@@ -281,17 +300,19 @@ fun CallSettingsScreen(
           }
           OutlinedButton(
             onClick = {
-              photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+              safPhotoPickerLauncher.launch(arrayOf("image/*"))
             },
             modifier = Modifier.fillMaxWidth().testTag("call_bg_pick_photo_btn"),
           ) {
             Icon(Icons.Default.Image, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              if (activeBackground == CallBackgroundOption.CUSTOM && preferences.callCustomBackgroundPath.isNotBlank())
-                "Change Custom Call Photo (Active)"
-              else
-                "Choose Custom Call Background Photo"
+              when {
+                isCustomBgReadable -> "Change Custom Call Photo (Active)"
+                activeBackground == CallBackgroundOption.CUSTOM && preferences.callCustomBackgroundPath.isNotBlank() ->
+                  "Custom Photo Unavailable — Tap to Choose New Photo"
+                else -> "Choose Custom Call Background Photo (SAF)"
+              }
             )
           }
         }

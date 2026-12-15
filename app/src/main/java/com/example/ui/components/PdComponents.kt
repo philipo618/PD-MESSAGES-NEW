@@ -505,7 +505,7 @@ fun ThemeSwatchCard(
       )
     }
 
-    if (themeSpec.id == PdThemeCatalog.Galaxy.id || themeSpec.subtitle.equals("Default", ignoreCase = true)) {
+    if (themeSpec.subtitle.equals("Default", ignoreCase = true)) {
       Box(
         modifier =
           Modifier.align(Alignment.TopStart)

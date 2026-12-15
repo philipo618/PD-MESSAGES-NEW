@@ -1402,9 +1402,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveCustomCallBackground(sourceUri: Uri) {
     viewModelScope.launch {
-      val path = withContext(Dispatchers.IO) { CallDialerHelper.saveCustomCallBackgroundFromUri(app, sourceUri) }
-      if (path != null) {
-        prefsRepo.updateCallBackground(CallBackgroundOption.CUSTOM.id, path)
+      val pathOrUri =
+        withContext(Dispatchers.IO) {
+          CallDialerHelper.saveCustomCallBackgroundSafUri(app, sourceUri)
+        }
+      if (pathOrUri != null) {
+        prefsRepo.updateCallBackground(CallBackgroundOption.CUSTOM.id, pathOrUri)
         _uiNotice.value = "Updated Call Screen background photo."
       } else {
         _uiNotice.value = "Could not load selected image."

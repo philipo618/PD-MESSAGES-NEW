@@ -435,12 +435,22 @@ object CallController {
       val displayName =
         contactMatch?.name?.takeIf { it.isNotBlank() }
           ?: details?.callerDisplayName?.takeIf { it.isNotBlank() }
-          ?: details?.contactDisplayName?.takeIf { it.isNotBlank() }
+          ?: details?.let {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+              it.contactDisplayName?.takeIf { name -> name.isNotBlank() }
+            } else {
+              null
+            }
+          }
           ?: rawNumber.ifBlank { "Unknown Caller" }
       val photoUri =
         contactMatch?.photoUri
           ?: details?.let {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) it.contactPhotoUri?.toString() else null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+              it.contactPhotoUri?.toString()
+            } else {
+              null
+            }
           }
       val mappedState = mapPlatformState(call)
       val accountHandle: PhoneAccountHandle? = details?.accountHandle

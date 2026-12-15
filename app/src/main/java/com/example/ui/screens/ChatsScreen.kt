@@ -9,7 +9,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,11 +40,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -53,12 +54,15 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.MarkChatUnread
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.outlined.Sms
@@ -69,11 +73,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -94,9 +100,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -125,7 +130,7 @@ import com.example.ui.components.rememberIs24HourFormat
 import com.example.ui.theme.LocalPdFontWeight
 import com.example.ui.theme.LocalPdTheme
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ChatsScreen(
   conversations: List<ConversationSummary>,
@@ -161,17 +166,24 @@ fun ChatsScreen(
   onOpenGroupInfo: (String) -> Unit = {},
   showUpdateBadge: Boolean = false,
   onOpenUpdate: () -> Unit = {},
+  onOpenContacts: () -> Unit = {},
+  onOpenThemes: () -> Unit = {},
+  onOpenCallSettings: () -> Unit = {},
+  onOpenSmsSettings: () -> Unit = {},
+  onOpenDialpad: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
   var isSearchActive by remember { mutableStateOf(false) }
   var showQuickMenu by remember { mutableStateOf(false) }
+  var showNavMenu by remember { mutableStateOf(false) }
   var pendingDeleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
   val selectedConversations = remember { mutableStateListOf<ConversationSummary>() }
   var confirmBulkDelete by remember { mutableStateOf(false) }
 
-  BackHandler(enabled = selectedConversations.isNotEmpty() || isSearchActive) {
+  BackHandler(enabled = showNavMenu || selectedConversations.isNotEmpty() || isSearchActive) {
     when {
+      showNavMenu -> showNavMenu = false
       selectedConversations.isNotEmpty() -> selectedConversations.clear()
       isSearchActive -> {
         isSearchActive = false
@@ -285,24 +297,18 @@ fun ChatsScreen(
               )
             }
           } else {
-            Box(
-              modifier =
-                Modifier.size(42.dp)
-                  .clip(CircleShape)
-                  .border(
-                    width = 1.5.dp,
-                    brush = Brush.linearGradient(listOf(theme.secondary, theme.accent)),
-                    shape = CircleShape,
-                  )
+            IconButton(
+              onClick = { showNavMenu = true },
+              modifier = Modifier.testTag("inbox_drawer_menu_button"),
             ) {
-              Image(
-                painter = painterResource(id = R.drawable.avatar_modern_galaxy),
-                contentDescription = stringResource(R.string.app_name),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
+              Icon(
+                imageVector = Icons.Default.Menu,
+                contentDescription = "Open navigation menu",
+                tint = theme.onHeader,
+                modifier = Modifier.size(26.dp),
               )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -329,6 +335,7 @@ fun ChatsScreen(
               Text(
                 text = stringResource(R.string.app_tagline_smart),
                 color = theme.onHeader.copy(alpha = 0.78f),
+                fontFamily = FontFamily.SansSerif,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -465,6 +472,7 @@ fun ChatsScreen(
                       selected -> theme.primary
                       else -> theme.onHeader.copy(alpha = 0.88f)
                     },
+                  fontFamily = FontFamily.SansSerif,
                   fontSize = 12.5.sp,
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                   maxLines = 1,
@@ -1136,6 +1144,188 @@ fun ChatsScreen(
       dismissButton = {
         TextButton(onClick = { pendingDeleteTarget = null }) { Text("Cancel") }
       },
+    )
+  }
+
+  if (showNavMenu) {
+    ModalBottomSheet(
+      onDismissRequest = { showNavMenu = false },
+      containerColor = theme.surface,
+      contentColor = theme.textPrimary,
+      modifier = Modifier.testTag("inbox_navigation_menu"),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+          text = brandTitleText,
+          fontFamily = FontFamily.SansSerif,
+          fontSize = 18.sp,
+          fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+          text = "Quick Navigation",
+          fontFamily = FontFamily.SansSerif,
+          fontSize = 12.sp,
+          color = theme.textSecondary,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.65f))
+        InboxNavMenuRow(
+          icon = Icons.Default.Dialpad,
+          label = "Phone Dialpad",
+          tag = "nav_menu_dialpad",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenDialpad()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Group,
+          label = "Contacts",
+          tag = "nav_menu_contacts",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenContacts()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Palette,
+          label = "Themes",
+          tag = "nav_menu_themes",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenThemes()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Call,
+          label = "Call Interface Settings",
+          tag = "nav_menu_call_settings",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenCallSettings()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Sms,
+          label = "SMS & SIM Settings",
+          tag = "nav_menu_sms_settings",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenSmsSettings()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.GroupAdd,
+          label = "Create Group",
+          tag = "nav_menu_create_group",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onCreateGroup()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Campaign,
+          label = "Multiple Text",
+          tag = "nav_menu_multiple_text",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenMultipleText()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Schedule,
+          label = "Scheduled SMS",
+          tag = "nav_menu_scheduled_sms",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenScheduledSms()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Block,
+          label = "Blocked Numbers",
+          tag = "nav_menu_blocked",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenBlockedNumbers()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.SystemUpdate,
+          label = "App Updates",
+          tag = "nav_menu_updates",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenUpdate()
+          },
+        )
+        InboxNavMenuRow(
+          icon = Icons.Default.Settings,
+          label = "Settings",
+          tag = "nav_menu_settings",
+          textColor = theme.textPrimary,
+          iconTint = theme.primary,
+          onClick = {
+            showNavMenu = false
+            onOpenSettings()
+          },
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+      }
+    }
+  }
+}
+
+@Composable
+private fun InboxNavMenuRow(
+  icon: ImageVector,
+  label: String,
+  tag: String,
+  textColor: Color,
+  iconTint: Color,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .defaultMinSize(minHeight = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 10.dp)
+        .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
+    Spacer(modifier = Modifier.width(14.dp))
+    Text(
+      text = label,
+      color = textColor,
+      fontFamily = FontFamily.SansSerif,
+      fontSize = 15.sp,
+      fontWeight = FontWeight.Medium,
     )
   }
 }

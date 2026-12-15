@@ -10,14 +10,15 @@ enum class ModernAvatarStyle(
   val label: String,
   val subtitle: String,
 ) {
-  GALAXY("galaxy", "Galaxy", "Cosmic violet & golden wave"),
+  CLASSIC("classic", "Classic", "Clean adaptive colored gradient"),
+  CRYSTAL("crystal", "Crystal", "Glossy 3D glass gradient"),
   TECH("tech", "Tech", "Digital cyan circuit sphere"),
   FLOWER("flower", "Flower", "Abstract glossy floral petals"),
   NEON("neon", "Neon", "Dark center & glowing neon ring"),
-  CRYSTAL("crystal", "Crystal", "Glossy 3D glass gradient");
+  GALAXY("galaxy", "Galaxy", "Cosmic violet & golden wave");
 
   companion object {
-    val DEFAULT: ModernAvatarStyle = GALAXY
+    val DEFAULT: ModernAvatarStyle = CLASSIC
 
     fun fromId(id: String?): ModernAvatarStyle {
       val clean = id?.trim()?.lowercase(Locale.ROOT).orEmpty()
@@ -26,6 +27,7 @@ enum class ModernAvatarStyle(
 
     fun fromBuiltInId(builtinId: String?): ModernAvatarStyle? =
       when (builtinId) {
+        "modern_classic" -> CLASSIC
         "modern_galaxy" -> GALAXY
         "modern_tech" -> TECH
         "modern_flower" -> FLOWER
@@ -46,11 +48,12 @@ data class BuiltInAvatarSpec(
 object BuiltInAvatarCatalog {
   val ALL: List<BuiltInAvatarSpec> =
     listOf(
-      BuiltInAvatarSpec("modern_galaxy", "Galaxy", "Modern", R.drawable.avatar_modern_galaxy),
+      BuiltInAvatarSpec("modern_classic", "Classic", "Modern", R.drawable.avatar_modern_classic),
+      BuiltInAvatarSpec("modern_crystal", "Crystal", "Modern", R.drawable.avatar_modern_crystal),
       BuiltInAvatarSpec("modern_tech", "Tech", "Modern", R.drawable.avatar_modern_tech),
       BuiltInAvatarSpec("modern_flower", "Flower", "Modern", R.drawable.avatar_modern_flower),
       BuiltInAvatarSpec("modern_neon", "Neon", "Modern", R.drawable.avatar_modern_neon),
-      BuiltInAvatarSpec("modern_crystal", "Crystal", "Modern", R.drawable.avatar_modern_crystal),
+      BuiltInAvatarSpec("modern_galaxy", "Galaxy", "Modern", R.drawable.avatar_modern_galaxy),
       BuiltInAvatarSpec("builtin_01", "Cobalt Crest", "Professional", R.drawable.avatar_builtin_01),
       BuiltInAvatarSpec("builtin_02", "Emerald Studio", "Professional", R.drawable.avatar_builtin_02),
       BuiltInAvatarSpec("builtin_03", "Slate Compass", "Professional", R.drawable.avatar_builtin_03),

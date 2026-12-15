@@ -110,6 +110,6 @@ enum class CallBackgroundOption(
 
   companion object {
     fun fromId(id: String?): CallBackgroundOption =
-      entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: SPACE_EARTH
+      entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: DEEP_OCEAN
   }
 }

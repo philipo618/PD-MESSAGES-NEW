@@ -81,9 +81,11 @@ class CallActivity : ComponentActivity() {
             )
           },
           onOpenSystemDialer = {
-            runCatching {
-              startActivity(Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:") })
-            }
+            CallDialerHelper.openSystemDialFallback(
+              context = this@CallActivity,
+              cleanNumber = "",
+              reason = "Opened system dialer.",
+            )
           },
           onClearStatusMessage = { CallController.clearStatusMessage() },
           onDismissCallScreen = { finish() },

@@ -77,36 +77,36 @@ class V122ThemeAndModernAvatarsTest {
   }
 
   @Test
-  fun galaxyThemeIsFirstAndDefaultWhileBlueThemeIsRetainedBelowGalaxy() {
+  fun blueThemeIsFirstAndDefaultWhileGalaxyThemeIsRetainedAsOptional(): Unit = runBlocking {
     val all = PdThemeCatalog.allThemes
     assertEquals(15, all.size)
-    assertEquals("galaxy", all.first().id)
-    assertEquals("Galaxy", all.first().name)
+    assertEquals("blue", all.first().id)
+    assertEquals("Blue", all.first().name)
     assertEquals("Default", all.first().subtitle)
 
-    val blueIndex = all.indexOfFirst { it.id == "blue" }
-    assertTrue("Blue theme must remain available in catalog", blueIndex > 0)
-    assertEquals("", all[blueIndex].subtitle)
+    val galaxyIndex = all.indexOfFirst { it.id == "galaxy" }
+    assertTrue("Galaxy theme must remain available in catalog", galaxyIndex > 0)
+    assertEquals("", all[galaxyIndex].subtitle)
 
-    // Invalid / blank IDs safely fall back to Galaxy without throwing
-    assertEquals("galaxy", PdThemeCatalog.findById("").id)
-    assertEquals("galaxy", PdThemeCatalog.findById("unknown_theme_xyz").id)
-    // Existing saved Blue theme still resolves accurately
-    assertEquals("blue", PdThemeCatalog.findById("blue").id)
+    // Invalid / blank IDs safely fall back to Blue without throwing
+    assertEquals("blue", PdThemeCatalog.findById("").id)
+    assertEquals("blue", PdThemeCatalog.findById("unknown_theme_xyz").id)
+    // Existing saved Galaxy theme still resolves accurately
+    assertEquals("galaxy", PdThemeCatalog.findById("galaxy").id)
   }
 
   @Test
-  fun freshInstallDefaultsToGalaxyAndPreservesSavedThemeAndAvatarPreferences(): Unit = runBlocking {
+  fun freshInstallDefaultsToBlueAndPreservesSavedThemeAndAvatarPreferences(): Unit = runBlocking {
     val prefsRepo = PreferencesRepository(context)
     val initial = prefsRepo.preferencesFlow.first()
-    assertEquals("galaxy", initial.themeId)
-    assertEquals(ModernAvatarStyle.GALAXY, initial.defaultAvatarStyle)
+    assertEquals("blue", initial.themeId)
+    assertEquals(ModernAvatarStyle.CLASSIC, initial.defaultAvatarStyle)
 
-    // Existing saved Blue preference is preserved across reads
-    prefsRepo.updateTheme("blue")
-    assertEquals("blue", prefsRepo.preferencesFlow.first().themeId)
+    // Existing saved Galaxy preference is preserved across reads
+    prefsRepo.updateTheme("galaxy")
+    assertEquals("galaxy", prefsRepo.preferencesFlow.first().themeId)
 
-    // Default avatar style persists across all 5 modern options
+    // Default avatar style persists across all modern options including Galaxy
     ModernAvatarStyle.entries.forEach { style ->
       prefsRepo.updateDefaultAvatarStyle(style)
       assertEquals(style, prefsRepo.preferencesFlow.first().defaultAvatarStyle)
@@ -142,7 +142,7 @@ class V122ThemeAndModernAvatarsTest {
       )
     val restoredLegacy = legacyBackup.toUserPreferences(current)
     assertEquals("blue", restoredLegacy.themeId)
-    assertEquals(ModernAvatarStyle.GALAXY, restoredLegacy.defaultAvatarStyle)
+    assertEquals(ModernAvatarStyle.CLASSIC, restoredLegacy.defaultAvatarStyle)
 
     val neonBackup =
       legacyBackup.copy(
@@ -199,12 +199,12 @@ class V122ThemeAndModernAvatarsTest {
   }
 
   @Test
-  fun themesScreenDisplaysGalaxyDefaultBadgeAndAllowsSwitchingToBlue() {
+  fun themesScreenDisplaysBlueDefaultBadgeAndAllowsSwitchingToGalaxy() {
     var appliedThemeId: String? = null
     composeRule.setContent {
       PdMessagesTheme {
         ThemesScreen(
-          activeThemeId = "galaxy",
+          activeThemeId = "blue",
           showBackButton = false,
           onBack = {},
           onSelectTheme = { appliedThemeId = it },
@@ -214,18 +214,18 @@ class V122ThemeAndModernAvatarsTest {
       }
     }
 
-    composeRule.onNodeWithTag("theme_card_galaxy").assertIsDisplayed()
-    composeRule.onNodeWithTag("theme_default_badge_galaxy", useUnmergedTree = true).assertIsDisplayed()
     composeRule.onNodeWithTag("theme_card_blue").assertIsDisplayed()
+    composeRule.onNodeWithTag("theme_default_badge_blue", useUnmergedTree = true).assertIsDisplayed()
+    composeRule.onNodeWithTag("theme_card_galaxy").performScrollTo().assertIsDisplayed()
 
-    composeRule.onNodeWithTag("theme_card_blue").performClick()
+    composeRule.onNodeWithTag("theme_card_galaxy").performClick()
     composeRule.onNodeWithTag("apply_theme_button").performClick()
-    assertEquals("blue", appliedThemeId)
+    assertEquals("galaxy", appliedThemeId)
   }
 
   @Test
   fun customizationScreenAllowsSelectingAllFiveModernAvatarStyles() {
-    var selectedStyle = ModernAvatarStyle.GALAXY
+    var selectedStyle = ModernAvatarStyle.CLASSIC
     composeRule.setContent {
       PdMessagesTheme(defaultAvatarStyle = selectedStyle) {
         CustomizationScreen(
