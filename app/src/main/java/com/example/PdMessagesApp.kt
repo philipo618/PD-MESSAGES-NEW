@@ -9,6 +9,8 @@ import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.WallpaperRepository
 import com.example.data.sms.SmsRepository
+import com.example.telecom.CallController
+import com.example.telecom.CallNotificationHelper
 import com.example.telephony.NotificationHelper
 import com.example.telephony.SimManager
 import com.example.telephony.SmsEngine
@@ -56,10 +58,12 @@ class PdMessagesApp : Application() {
   override fun onCreate() {
     super.onCreate()
     NotificationHelper.ensureChannels(this)
+    CallNotificationHelper.ensureCallChannel(this)
     MessageTonePlayer.warmUp(this)
     database = PdDatabase.getInstance(this)
     preferencesRepository = PreferencesRepository(this)
     contactsRepository = ContactsRepository(this)
+    CallController.initialize(this, contactsRepository, database.contactAvatarDao())
     simManager = SimManager(this)
     smsRepository =
       SmsRepository(

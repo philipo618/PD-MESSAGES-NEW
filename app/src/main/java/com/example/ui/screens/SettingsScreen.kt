@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -86,6 +87,7 @@ fun SettingsScreen(
   onOpenThemes: () -> Unit,
   onOpenCustomization: () -> Unit,
   onOpenNotifications: () -> Unit,
+  onOpenCallSettings: () -> Unit = {},
   onOpenSmsSettings: () -> Unit,
   onOpenBackupRestore: () -> Unit,
   onOpenBlockedNumbers: () -> Unit,
@@ -142,12 +144,20 @@ fun SettingsScreen(
         onClick = onOpenCustomization,
       ),
       SettingsEntry(
-        title = "Notifications",
-        subtitle = "Channels, previews, vibration & alerts",
+        title = "Notifications & Edge Lighting",
+        subtitle = "Channels, previews, vibration, tones & edge glow",
         icon = Icons.Default.Notifications,
         iconBg = Color(0xFFF59E0B),
         tag = "settings_notifications",
         onClick = onOpenNotifications,
+      ),
+      SettingsEntry(
+        title = "PD MESSAGES Call Interface",
+        subtitle = "SIM calling screen, card style, proximity & call edge glow",
+        icon = Icons.Default.Call,
+        iconBg = Color(0xFF0EA5E9),
+        tag = "settings_call_interface",
+        onClick = onOpenCallSettings,
       ),
       SettingsEntry(
         title = "SMS Settings",

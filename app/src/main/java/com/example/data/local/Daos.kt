@@ -55,6 +55,33 @@ interface ThreadPreferenceDao {
       )
     }
   }
+
+  @Transaction
+  suspend fun setCustomNotificationSound(
+    addressKey: String,
+    threadId: Long,
+    soundUri: String?,
+    soundLabel: String?,
+  ) {
+    val existing = getByKey(addressKey)
+    if (existing != null) {
+      upsert(
+        existing.copy(
+          customNotificationSoundUri = soundUri?.takeIf { it.isNotBlank() },
+          customNotificationSoundLabel = soundLabel?.takeIf { it.isNotBlank() },
+        )
+      )
+    } else if (!soundUri.isNullOrBlank()) {
+      upsert(
+        ThreadPreferenceEntity(
+          addressKey = addressKey,
+          threadId = threadId,
+          customNotificationSoundUri = soundUri,
+          customNotificationSoundLabel = soundLabel?.takeIf { it.isNotBlank() },
+        )
+      )
+    }
+  }
 }
 
 @Dao

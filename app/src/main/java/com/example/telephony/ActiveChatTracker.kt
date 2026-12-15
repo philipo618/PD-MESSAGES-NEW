@@ -17,6 +17,8 @@ data class IncomingSmsVisualEvent(
   val timestamp: Long,
   val isMuted: Boolean,
   val isActiveChat: Boolean,
+  val effectiveToneId: String = "",
+  val effectiveCustomUri: String = "",
 )
 
 object ActiveChatTracker {
@@ -115,6 +117,8 @@ object ActiveChatTracker {
     timestamp: Long,
     isMuted: Boolean,
     context: Context? = null,
+    effectiveToneId: String = "",
+    effectiveCustomUri: String = "",
   ) {
     val key = Categorizer.matchKey(senderAddress)
     val isActive =
@@ -127,6 +131,8 @@ object ActiveChatTracker {
         timestamp = timestamp,
         isMuted = isMuted,
         isActiveChat = isActive,
+        effectiveToneId = effectiveToneId,
+        effectiveCustomUri = effectiveCustomUri,
       )
     )
   }

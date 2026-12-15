@@ -1,0 +1,114 @@
+package com.example.telecom
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.PdMessagesApp
+import com.example.data.local.UserPreferences
+import com.example.ui.screens.CallScreen
+import com.example.ui.theme.PdMessagesTheme
+import com.example.ui.theme.PdThemeCatalog
+import kotlinx.coroutines.delay
+
+class CallActivity : ComponentActivity() {
+
+  private var proximityManager: CallProximityManager? = null
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    configureLockScreenWindow()
+    enableEdgeToEdge()
+
+    val app = applicationContext as PdMessagesApp
+    proximityManager = CallProximityManager(this)
+
+    setContent {
+      val preferences by app.preferencesRepository.preferencesFlow.collectAsStateWithLifecycle(
+        initialValue = UserPreferences()
+      )
+      val callState by CallController.uiState.collectAsStateWithLifecycle()
+      val contacts by app.contactsRepository.contacts.collectAsStateWithLifecycle()
+      val activeTheme = PdThemeCatalog.findById(preferences.themeId)
+
+      LaunchedEffect(callState.shouldUseProximitySensor) {
+        proximityManager?.updateForCallState(callState.shouldUseProximitySensor)
+      }
+
+      LaunchedEffect(callState.hasCalls) {
+        if (!callState.hasCalls) {
+          delay(650L)
+          if (!CallController.uiState.value.hasCalls) {
+            finish()
+          }
+        }
+      }
+
+      PdMessagesTheme(
+        pdTheme = activeTheme,
+        fontStyle = preferences.fontStyle,
+        fontWeightOption = preferences.fontWeight,
+        fontSizeSp = preferences.fontSizeSp,
+        defaultAvatarStyle = preferences.defaultAvatarStyle,
+      ) {
+        CallScreen(
+          callState = callState,
+          preferences = preferences,
+          contacts = contacts,
+          onAnswerCall = { CallController.answerPrimaryCall() },
+          onRejectOrEndCall = { CallController.rejectOrEndPrimaryCall() },
+          onToggleHold = { CallController.toggleHoldPrimaryCall() },
+          onToggleMute = { CallController.toggleMute() },
+          onToggleSpeaker = { CallController.toggleSpeaker() },
+          onSelectAudioRoute = { route -> CallController.selectAudioRoute(route) },
+          onSwapCalls = { CallController.swapCalls() },
+          onMergeCalls = { CallController.mergeCalls() },
+          onPlayDtmf = { digit -> CallController.playDtmf(digit) },
+          onStopDtmf = { CallController.stopDtmf() },
+          onDialAdditionalNumber = { number ->
+            CallDialerHelper.placeCall(
+              context = this@CallActivity,
+              rawNumber = number,
+              preferredSubId = preferences.defaultSubscriptionId,
+              allowPermissionPrompt = false,
+            )
+          },
+          onOpenSystemDialer = {
+            runCatching {
+              startActivity(Intent(Intent.ACTION_DIAL).apply { data = Uri.parse("tel:") })
+            }
+          },
+          onClearStatusMessage = { CallController.clearStatusMessage() },
+          onDismissCallScreen = { finish() },
+        )
+      }
+    }
+  }
+
+  private fun configureLockScreenWindow() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      setShowWhenLocked(true)
+      setTurnScreenOn(true)
+    } else {
+      @Suppress("DEPRECATION")
+      window.addFlags(
+        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+          WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+      )
+    }
+  }
+
+  override fun onDestroy() {
+    proximityManager?.releaseProximity()
+    proximityManager = null
+    super.onDestroy()
+  }
+}

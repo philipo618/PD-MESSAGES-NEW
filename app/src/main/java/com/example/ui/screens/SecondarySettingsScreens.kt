@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -93,6 +94,7 @@ import com.example.data.local.UserPreferences
 import com.example.domain.Categorizer
 import com.example.security.AppLockManager
 import com.example.telephony.NotificationHelper
+import com.example.ui.components.EdgeLightingPattern
 import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.PdGradientHeader
@@ -121,10 +123,13 @@ fun NotificationSettingsScreen(
   onRestoreDefaultReceivedTone: () -> Unit = {},
   onToggleEdgeLighting: (Boolean) -> Unit = {},
   onSelectEdgeLightingStyle: (String) -> Unit = {},
+  onSelectEdgeLightingPattern: (String) -> Unit = {},
+  onOpenCallSettings: () -> Unit = {},
   onPreviewEdgeLighting: () -> Unit = {},
   onSelectCustomIncomingSound: (uri: String, label: String) -> Unit = { _, _ -> },
   onToneNotice: (String) -> Unit = {},
 ) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   val context = LocalContext.current
   val activePreviewKey by MessageTonePlayer.activePreviewKey.collectAsStateWithLifecycle()
@@ -548,14 +553,40 @@ fun NotificationSettingsScreen(
             }
           }
 
-          OutlinedButton(
-            onClick = onPreviewEdgeLighting,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().testTag("preview_edge_lighting_btn"),
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = theme.primary)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Preview Edge Lighting", color = theme.primary)
+            EdgeLightingPattern.entries.forEach { pat ->
+              FilterChip(
+                selected = preferences.edgeLightingPatternId == pat.id,
+                onClick = { onSelectEdgeLightingPattern(pat.id) },
+                label = { Text(pat.label, fontSize = 12.sp) },
+                modifier = Modifier.testTag("edge_pattern_chip_${pat.id}"),
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedButton(
+              onClick = onPreviewEdgeLighting,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).testTag("preview_edge_lighting_btn"),
+            ) {
+              Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = theme.primary, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Preview", color = theme.primary, fontSize = 12.5.sp)
+            }
+            OutlinedButton(
+              onClick = onOpenCallSettings,
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.weight(1f).testTag("open_call_edge_settings_btn"),
+            ) {
+              Text("Speed & Call Glow", color = theme.primary, fontSize = 12.5.sp, maxLines = 1)
+            }
           }
 
           Text(
@@ -686,6 +717,7 @@ fun BlockedNumbersScreen(
   onDeleteFilteredMessage: (Long) -> Unit,
   onClearFiltered: () -> Unit,
 ) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   val is24Hour = rememberIs24HourFormat()
   var selectedTab by remember { mutableIntStateOf(0) }
@@ -894,6 +926,7 @@ fun AppLockSetupScreen(
   onToggleBiometrics: (Boolean) -> Unit,
   onVerifyCurrentPin: (String) -> Boolean,
 ) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   val context = LocalContext.current
   val activity = context as? FragmentActivity
@@ -1112,6 +1145,7 @@ fun AboutScreen(
   onBack: () -> Unit,
   onCheckUpdates: () -> Unit = {},
 ) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   val context = LocalContext.current
   val installedVersion =
@@ -1195,6 +1229,7 @@ fun AboutScreen(
 
 @Composable
 fun HelpSupportScreen(onBack: () -> Unit) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(title = "Help & Support", onBack = onBack)
@@ -1246,7 +1281,7 @@ private fun HelpCard(title: String, body: String) {
   }
 }
 
-private fun resolveAudioDisplayName(context: Context, uri: Uri): String {
+internal fun resolveAudioDisplayName(context: Context, uri: Uri): String {
   val queriedName =
     runCatching {
       context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->

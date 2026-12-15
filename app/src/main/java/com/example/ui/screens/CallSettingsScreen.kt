@@ -1,0 +1,407 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.UserPreferences
+import com.example.telecom.CallBackgroundOption
+import com.example.telecom.CallCardStyle
+import com.example.ui.components.EdgeLightingPattern
+import com.example.ui.components.EdgeLightingStyle
+import com.example.ui.components.PdGradientHeader
+import com.example.ui.theme.LocalPdTheme
+import com.example.ui.theme.PdSuccessGreen
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CallSettingsScreen(
+  preferences: UserPreferences,
+  isDefaultDialer: Boolean,
+  onBack: () -> Unit,
+  onRequestDefaultDialer: () -> Unit,
+  onToggleCallInterface: (Boolean) -> Unit,
+  onSelectCallCardStyle: (String) -> Unit,
+  onSelectCallBackground: (String) -> Unit,
+  onSaveCustomCallBackground: (Uri) -> Unit,
+  onToggleCallEdgeLighting: (Boolean) -> Unit,
+  onSelectEdgeLightingStyle: (String) -> Unit,
+  onSelectEdgeLightingPattern: (String) -> Unit,
+  onUpdateEdgeLightingDuration: (Int) -> Unit,
+  onUpdateEdgeLightingSpeed: (Float) -> Unit,
+  onUpdateEdgeLightingIntensity: (Float) -> Unit,
+  onPreviewEdgeLighting: () -> Unit,
+) {
+  BackHandler(onBack = onBack)
+
+  val theme = LocalPdTheme.current
+  val photoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) onSaveCustomCallBackground(uri)
+    }
+
+  val activeCardStyle = CallCardStyle.fromId(preferences.callCardStyleId)
+  val activeBackground = CallBackgroundOption.fromId(preferences.callBackgroundId)
+
+  Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
+    PdGradientHeader(
+      title = "PD MESSAGES Call Interface",
+      subtitle = "SIM Calling UI, Proximity & Edge Lighting",
+      onBack = onBack,
+    )
+
+    Column(
+      modifier =
+        Modifier.weight(1f)
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      // Role status card
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.Call,
+              contentDescription = null,
+              tint = if (isDefaultDialer) PdSuccessGreen else theme.primary,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isDefaultDialer) "Default Phone App Active" else "System Phone Role Required for Full Call UI",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text =
+                  if (isDefaultDialer)
+                    "PD MESSAGES handles incoming and outgoing SIM calls with its custom call interface."
+                  else
+                    "Android only lets an app display its custom SIM call screen when set as the Default Phone App. With your permission, PD MESSAGES places SIM calls and displays the custom screen cleanly.",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+          }
+          if (!isDefaultDialer) {
+            Button(
+              onClick = onRequestDefaultDialer,
+              colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
+              modifier = Modifier.fillMaxWidth().testTag("request_default_dialer_btn"),
+            ) {
+              Text("Set as Default Phone App", color = Color.White)
+            }
+          }
+        }
+      }
+
+      // Enable Call Interface + Proximity note
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "PD MESSAGES Call Interface",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text = "Show custom glassmorphism SIM call screen for calls",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+            Switch(
+              checked = preferences.pdCallInterfaceEnabled,
+              onCheckedChange = onToggleCallInterface,
+              modifier = Modifier.testTag("toggle_pd_call_interface"),
+            )
+          }
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(theme.primary.copy(alpha = 0.08f))
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Default.Sensors, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Proximity sensor automatically turns the screen off near your ear on Earpiece calls and wakes immediately on Speaker or Bluetooth.",
+              fontSize = 11.5.sp,
+              color = theme.textSecondary,
+            )
+          }
+        }
+      }
+
+      // 5 Caller Card Styles
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Call Card Style (${activeCardStyle.label})",
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.5.sp,
+            color = theme.textPrimary,
+          )
+          CallCardStyle.entries.forEach { style ->
+            val selected = activeCardStyle == style
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(
+                    if (selected) theme.primary.copy(alpha = 0.12f)
+                    else theme.background.copy(alpha = 0.45f)
+                  )
+                  .border(
+                    width = 1.dp,
+                    color = if (selected) theme.primary else theme.cardBorder,
+                    shape = RoundedCornerShape(14.dp),
+                  )
+                  .clickable { onSelectCallCardStyle(style.id) }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("call_card_style_${style.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Brush.verticalGradient(listOf(style.cardTopColor, style.cardBottomColor)))
+                    .border(1.dp, style.borderColor, RoundedCornerShape(10.dp))
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(text = style.label, fontWeight = FontWeight.SemiBold, color = theme.textPrimary, fontSize = 14.sp)
+                Text(text = style.description, color = theme.textSecondary, fontSize = 11.5.sp)
+              }
+              Icon(
+                imageVector = if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) theme.primary else theme.textSecondary,
+              )
+            }
+          }
+        }
+      }
+
+      // Call Background Selector + Photo Picker
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Call Screen Background",
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.5.sp,
+            color = theme.textPrimary,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            CallBackgroundOption.entries.filterNot { it == CallBackgroundOption.CUSTOM }.forEach { bg ->
+              FilterChip(
+                selected = activeBackground == bg,
+                onClick = { onSelectCallBackground(bg.id) },
+                label = { Text(bg.label) },
+                modifier = Modifier.testTag("call_bg_${bg.id}"),
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            modifier = Modifier.fillMaxWidth().testTag("call_bg_pick_photo_btn"),
+          ) {
+            Icon(Icons.Default.Image, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              if (activeBackground == CallBackgroundOption.CUSTOM && preferences.callCustomBackgroundPath.isNotBlank())
+                "Change Custom Call Photo (Active)"
+              else
+                "Choose Custom Call Background Photo"
+            )
+          }
+        }
+      }
+
+      // Customizable Edge Lighting for SMS & Calls
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Edge Lighting During Calls",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text = "Show animated luminous edge glow around the active call screen",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+            Switch(
+              checked = preferences.callEdgeLightingEnabled,
+              onCheckedChange = onToggleCallEdgeLighting,
+              modifier = Modifier.testTag("toggle_call_edge_lighting"),
+            )
+          }
+
+          Text(text = "Color Preset", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EdgeLightingStyle.entries.forEach { preset ->
+              val selected = preferences.edgeLightingStyle == preset.id
+              FilterChip(
+                selected = selected,
+                onClick = { onSelectEdgeLightingStyle(preset.id) },
+                leadingIcon = {
+                  Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(preset.previewColor))
+                },
+                label = { Text(preset.label) },
+              )
+            }
+          }
+
+          Text(text = "Animation Pattern", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EdgeLightingPattern.entries.forEach { pat ->
+              FilterChip(
+                selected = preferences.edgeLightingPatternId == pat.id,
+                onClick = { onSelectEdgeLightingPattern(pat.id) },
+                label = { Text(pat.label) },
+              )
+            }
+          }
+
+          Text(
+            text = "SMS Burst Duration: ${preferences.edgeLightingDurationSec}s",
+            fontSize = 12.5.sp,
+            color = theme.textPrimary,
+          )
+          Slider(
+            value = preferences.edgeLightingDurationSec.toFloat(),
+            onValueChange = { onUpdateEdgeLightingDuration(it.roundToInt()) },
+            valueRange = 2f..15f,
+            steps = 12,
+          )
+
+          Text(
+            text = "Animation Speed: ${String.format(java.util.Locale.US, "%.1fx", preferences.edgeLightingSpeed)}",
+            fontSize = 12.5.sp,
+            color = theme.textPrimary,
+          )
+          Slider(
+            value = preferences.edgeLightingSpeed,
+            onValueChange = onUpdateEdgeLightingSpeed,
+            valueRange = 0.6f..1.8f,
+          )
+
+          Text(
+            text = "Glow Intensity: ${(preferences.edgeLightingIntensity * 100).roundToInt()}%",
+            fontSize = 12.5.sp,
+            color = theme.textPrimary,
+          )
+          Slider(
+            value = preferences.edgeLightingIntensity,
+            onValueChange = onUpdateEdgeLightingIntensity,
+            valueRange = 0.35f..1.0f,
+          )
+
+          OutlinedButton(
+            onClick = onPreviewEdgeLighting,
+            modifier = Modifier.fillMaxWidth().testTag("call_edge_preview_btn"),
+          ) {
+            Text("Preview Edge Lighting Effect")
+          }
+
+          Text(
+            text = "Note: On Android lock screens or when display is powered off, edge lighting renders inside PD MESSAGES and wake-enabled incoming call overlays only (Android OS prohibits drawing arbitrary overlays above third-party apps without special overlay privileges).",
+            fontSize = 11.sp,
+            color = theme.textSecondary,
+          )
+        }
+      }
+    }
+  }
+}

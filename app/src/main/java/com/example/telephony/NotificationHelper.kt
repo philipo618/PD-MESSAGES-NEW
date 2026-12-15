@@ -19,7 +19,17 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.audio.ReceivedToneOption
+import com.example.data.local.ThreadPreferenceEntity
+import com.example.data.local.UserPreferences
 import com.example.domain.Categorizer
+
+data class EffectiveIncomingSound(
+  val toneId: String,
+  val customUri: String,
+  val displayLabel: String,
+  val isConversationOverride: Boolean,
+)
 
 object NotificationHelper {
 
@@ -52,6 +62,53 @@ object NotificationHelper {
     return 10_000 + ((key.hashCode() and 0x3FFF_FFFF) % 1_000_000)
   }
 
+  fun resolveEffectiveIncomingSound(
+    preferences: UserPreferences,
+    threadPref: ThreadPreferenceEntity?,
+  ): EffectiveIncomingSound {
+    val threadSoundUri = threadPref?.customNotificationSoundUri?.trim().orEmpty()
+    if (threadSoundUri.isNotBlank()) {
+      if (threadSoundUri.startsWith("builtin:")) {
+        val option = ReceivedToneOption.fromId(threadSoundUri.removePrefix("builtin:"))
+        val label =
+          threadPref?.customNotificationSoundLabel?.takeIf { it.isNotBlank() } ?: option.label
+        return EffectiveIncomingSound(
+          toneId = option.id,
+          customUri = "",
+          displayLabel = label,
+          isConversationOverride = true,
+        )
+      }
+      val label =
+        threadPref?.customNotificationSoundLabel?.takeIf { it.isNotBlank() } ?: "Custom Audio"
+      return EffectiveIncomingSound(
+        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+        customUri = threadSoundUri,
+        displayLabel = label,
+        isConversationOverride = true,
+      )
+    }
+
+    if (ReceivedToneOption.isCustomStorage(preferences.receivedToneId) &&
+      preferences.receivedToneCustomUri.isNotBlank()
+    ) {
+      return EffectiveIncomingSound(
+        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+        customUri = preferences.receivedToneCustomUri,
+        displayLabel = preferences.receivedToneCustomLabel.ifBlank { "Custom Audio" },
+        isConversationOverride = false,
+      )
+    }
+
+    val globalOption = ReceivedToneOption.fromId(preferences.receivedToneId)
+    return EffectiveIncomingSound(
+      toneId = globalOption.id,
+      customUri = "",
+      displayLabel = globalOption.label,
+      isConversationOverride = false,
+    )
+  }
+
   internal fun resolveIncomingChannelId(
     useSystemChannelSound: Boolean,
     vibrate: Boolean,
@@ -62,6 +119,80 @@ object NotificationHelper {
       !useSystemChannelSound && vibrate -> CHANNEL_INCOMING_SMS_SILENT
       else -> CHANNEL_INCOMING_SMS_MUTED
     }
+
+  internal fun resolveSoundUriForChannel(
+    context: Context,
+    toneId: String,
+    customToneUri: String,
+  ): Uri? {
+    if (customToneUri.isNotBlank()) {
+      val parsed = runCatching { Uri.parse(customToneUri) }.getOrNull()
+      if (parsed != null) return parsed
+    }
+    if (toneId.isNotBlank() && !ReceivedToneOption.isCustomStorage(toneId)) {
+      val option = ReceivedToneOption.fromId(toneId)
+      if (option != ReceivedToneOption.DEFAULT) {
+        return Uri.parse("android.resource://${context.packageName}/${option.rawResId}")
+      }
+    }
+    return null
+  }
+
+  internal fun resolveOrCreateSoundChannelId(
+    context: Context,
+    soundEnabled: Boolean,
+    onlyAlertOnce: Boolean,
+    vibrate: Boolean,
+    toneId: String,
+    customToneUri: String,
+  ): String {
+    val useSystemChannelSound = !onlyAlertOnce && soundEnabled
+    if (!useSystemChannelSound) {
+      return resolveIncomingChannelId(useSystemChannelSound = false, vibrate = vibrate)
+    }
+    val customUri = resolveSoundUriForChannel(context, toneId, customToneUri)
+      ?: return resolveIncomingChannelId(useSystemChannelSound = true, vibrate = vibrate)
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      return resolveIncomingChannelId(useSystemChannelSound = true, vibrate = vibrate)
+    }
+
+    val manager = context.getSystemService(NotificationManager::class.java)
+      ?: return resolveIncomingChannelId(useSystemChannelSound = true, vibrate = vibrate)
+    val hash = (customUri.toString().hashCode() and 0x7FFF_FFFF).toString(16)
+    val channelId = "pd_incoming_sms_snd_${hash}_v${if (vibrate) 1 else 0}"
+    if (manager.getNotificationChannel(channelId) == null) {
+      val audioAttrs =
+        AudioAttributes.Builder()
+          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+          .build()
+      val label =
+        if (toneId.isNotBlank() && !ReceivedToneOption.isCustomStorage(toneId)) {
+          ReceivedToneOption.fromId(toneId).label
+        } else {
+          "Custom Audio"
+        }
+      val channel =
+        NotificationChannel(
+            channelId,
+            "${context.getString(R.string.notification_channel_sms_name)} ($label)",
+            NotificationManager.IMPORTANCE_HIGH,
+          )
+          .apply {
+            description = context.getString(R.string.notification_channel_sms_desc)
+            enableVibration(vibrate)
+            if (vibrate) vibrationPattern = longArrayOf(0L, 220L, 100L, 220L)
+            enableLights(true)
+            lightColor = android.graphics.Color.CYAN
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            setSound(customUri, audioAttrs)
+            setShowBadge(true)
+          }
+      manager.createNotificationChannel(channel)
+    }
+    return channelId
+  }
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -275,9 +406,15 @@ object NotificationHelper {
         subscriptionId = subscriptionId,
       )
 
-    // System SMS notifications use Android's NotificationChannel audio independently from in-app chat sounds.
-    val useSystemChannelSound = !onlyAlertOnce && soundEnabled
-    val channelId = resolveIncomingChannelId(useSystemChannelSound = useSystemChannelSound, vibrate = vibrate)
+    val channelId =
+      resolveOrCreateSoundChannelId(
+        context = context,
+        soundEnabled = soundEnabled,
+        onlyAlertOnce = onlyAlertOnce,
+        vibrate = vibrate,
+        toneId = toneId,
+        customToneUri = customToneUri,
+      )
 
     val displayTitle = if (showPreview) senderTitle else "PD MESSAGES"
     val bodyText = if (showPreview) messagePreview else "New SMS message received"
@@ -339,6 +476,11 @@ object NotificationHelper {
     }
     if (onlyAlertOnce || !soundEnabled) {
       builder.setSound(null)
+    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      val legacyUri = resolveSoundUriForChannel(context, toneId, customToneUri)
+      if (legacyUri != null) {
+        builder.setSound(legacyUri)
+      }
     }
 
     try {

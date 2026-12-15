@@ -50,6 +50,8 @@ import com.example.security.AppLockManager
 import com.example.security.BackupPayload
 import com.example.security.EncryptedBackupManager
 import com.example.security.EncryptedBackupManager.toUserPreferences
+import com.example.telecom.CallBackgroundOption
+import com.example.telecom.CallDialerHelper
 import com.example.telephony.CarrierMmsCapability
 import com.example.telephony.DefaultSmsHelper
 import com.example.telephony.NotificationHelper
@@ -178,6 +180,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _isDefaultSmsApp = MutableStateFlow(DefaultSmsHelper.isDefaultSmsApp(app))
   val isDefaultSmsApp: StateFlow<Boolean> = _isDefaultSmsApp.asStateFlow()
 
+  private val _isDefaultDialer = MutableStateFlow(CallDialerHelper.isDefaultDialer(app))
+  val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
+
   private val _hasSmsPermissions =
     MutableStateFlow(smsEngine.hasReadSmsPermission() && smsEngine.hasSendSmsPermission())
   val hasSmsPermissions: StateFlow<Boolean> = _hasSmsPermissions.asStateFlow()
@@ -234,6 +239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun refreshEnvironmentState() {
     _isDefaultSmsApp.value = DefaultSmsHelper.isDefaultSmsApp(app)
+    _isDefaultDialer.value = CallDialerHelper.isDefaultDialer(app)
     _hasSmsPermissions.value = smsEngine.hasReadSmsPermission() && smsEngine.hasSendSmsPermission()
     _hasContactsPermission.value = contactsRepo.hasContactsPermission()
     _hasNotificationPermission.value = NotificationHelper.hasNotificationPermission(app)
@@ -1140,6 +1146,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun updateConversationNotificationSound(
+    address: String,
+    threadId: Long,
+    soundUri: String?,
+    soundLabel: String?,
+  ) {
+    viewModelScope.launch {
+      val key = Categorizer.matchKey(address).ifBlank { address.trim() }
+      db.threadPreferenceDao()
+        .setCustomNotificationSound(
+          addressKey = key,
+          threadId = threadId,
+          soundUri = soundUri,
+          soundLabel = soundLabel,
+        )
+      _uiNotice.value =
+        if (soundUri.isNullOrBlank()) {
+          "Notification sound reset to Global Default."
+        } else {
+          "Conversation sound set to ${soundLabel ?: "Custom sound"}."
+        }
+    }
+  }
+
   fun updateSendReactionsAsSms(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.updateSendReactionsAsSms(enabled) }
   }
@@ -1331,6 +1361,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun updateEdgeLightingStyle(style: String) {
     viewModelScope.launch { prefsRepo.updateEdgeLightingStyle(style) }
+  }
+
+  fun updateEdgeLightingPattern(patternId: String) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingPattern(patternId) }
+  }
+
+  fun updateEdgeLightingDuration(durationSec: Int) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingDuration(durationSec) }
+  }
+
+  fun updateEdgeLightingSpeed(speed: Float) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingSpeed(speed) }
+  }
+
+  fun updateEdgeLightingIntensity(intensity: Float) {
+    viewModelScope.launch { prefsRepo.updateEdgeLightingIntensity(intensity) }
+  }
+
+  fun updateCallEdgeLightingEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateCallEdgeLightingEnabled(enabled) }
+  }
+
+  fun updatePdCallInterfaceEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updatePdCallInterfaceEnabled(enabled) }
+  }
+
+  fun updateCallCardStyle(styleId: String) {
+    viewModelScope.launch { prefsRepo.updateCallCardStyle(styleId) }
+  }
+
+  fun updateCallBackground(backgroundId: String) {
+    viewModelScope.launch {
+      if (backgroundId != CallBackgroundOption.CUSTOM.id) {
+        CallDialerHelper.clearCustomCallBackgroundFiles(app)
+      }
+      prefsRepo.updateCallBackground(backgroundId)
+    }
+  }
+
+  fun saveCustomCallBackground(sourceUri: Uri) {
+    viewModelScope.launch {
+      val path = withContext(Dispatchers.IO) { CallDialerHelper.saveCustomCallBackgroundFromUri(app, sourceUri) }
+      if (path != null) {
+        prefsRepo.updateCallBackground(CallBackgroundOption.CUSTOM.id, path)
+        _uiNotice.value = "Updated Call Screen background photo."
+      } else {
+        _uiNotice.value = "Could not load selected image."
+      }
+    }
   }
 
   // App Updates (GitHub Releases)

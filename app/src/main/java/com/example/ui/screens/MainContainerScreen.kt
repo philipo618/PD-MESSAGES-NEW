@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -121,39 +122,42 @@ fun MainContainerScreen(
         containerColor = theme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-          NavigationBar(
-            containerColor = theme.navBarBackground,
-            tonalElevation = 4.dp,
-            windowInsets = WindowInsets.navigationBars,
-          ) {
-            PD_NAV_TABS.forEach { tab ->
-              val selected = selectedTab == tab.index
-              NavigationBarItem(
-                selected = selected,
-                onClick = { selectedTab = tab.index },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                    contentDescription = stringResource(tab.labelRes),
-                  )
-                },
-                label = {
-                  Text(
-                    text = stringResource(tab.labelRes),
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                  )
-                },
-                colors =
-                  NavigationBarItemDefaults.colors(
-                    selectedIconColor = theme.navSelected,
-                    selectedTextColor = theme.navSelected,
-                    unselectedIconColor = theme.navUnselected,
-                    unselectedTextColor = theme.navUnselected,
-                    indicatorColor = theme.primary.copy(alpha = 0.12f),
-                  ),
-                modifier = Modifier.testTag(tab.tag),
-              )
+          androidx.compose.foundation.layout.Column {
+            HorizontalDivider(thickness = 0.8.dp, color = theme.cardBorder.copy(alpha = 0.65f))
+            NavigationBar(
+              containerColor = theme.navBarBackground,
+              tonalElevation = 0.dp,
+              windowInsets = WindowInsets.navigationBars,
+            ) {
+              PD_NAV_TABS.forEach { tab ->
+                val selected = selectedTab == tab.index
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { selectedTab = tab.index },
+                  icon = {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = stringResource(tab.labelRes),
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = stringResource(tab.labelRes),
+                      fontSize = 11.sp,
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    )
+                  },
+                  colors =
+                    NavigationBarItemDefaults.colors(
+                      selectedIconColor = theme.navSelected,
+                      selectedTextColor = theme.navSelected,
+                      unselectedIconColor = theme.navUnselected,
+                      unselectedTextColor = theme.navUnselected,
+                      indicatorColor = theme.primary.copy(alpha = if (theme.isDark) 0.22f else 0.14f),
+                    ),
+                  modifier = Modifier.testTag(tab.tag),
+                )
+              }
             }
           }
         },

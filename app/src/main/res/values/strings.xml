@@ -2,8 +2,9 @@
 <resources>
     <string name="app_name">PD MESSAGES</string>
     <string name="app_tagline">Chat • Connect • Share</string>
+    <string name="app_tagline_smart">Your Smart SMS &amp; Chat App</string>
     <string name="developer_name">Philipo Dickson</string>
-    <string name="nav_chats">Chats</string>
+    <string name="nav_chats">Inbox</string>
     <string name="nav_contacts">Contacts</string>
     <string name="nav_themes">Themes</string>
     <string name="nav_settings">Settings</string>

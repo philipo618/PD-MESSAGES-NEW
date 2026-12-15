@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,10 +73,13 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wallpaper
@@ -89,6 +93,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,6 +101,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,7 +139,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.MessageTonePlayer
+import com.example.audio.ReceivedToneOption
 import com.example.data.local.UserPreferences
 import com.example.domain.AvatarTarget
 import com.example.domain.BubbleStyleOption
@@ -152,11 +160,13 @@ import com.example.domain.ResolvedWallpaper
 import com.example.domain.SimCardInfo
 import com.example.telephony.ActiveChatTracker
 import com.example.telephony.SimEnvironmentState
+import com.example.ui.components.AnimatedEmojiBubble
 import com.example.ui.components.ChatWallpaperContainer
 import com.example.ui.components.ContactAttachmentDialog
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.ConversationWallpaperDialog
 import com.example.ui.components.DoubleBorderReactionBar
+import com.example.ui.components.EmojiMessageDetector
 import com.example.ui.components.ExtendedReactionEmojiPickerDialog
 import com.example.ui.components.InlineReactionBadge
 import com.example.ui.components.PdDateFormatter
@@ -204,6 +214,8 @@ fun ConversationScreen(
       fitMode = preferences.wallpaperFitMode,
       isIndividualOverride = false,
     ),
+  customNotificationSoundUri: String? = null,
+  customNotificationSoundLabel: String? = null,
   activeSims: List<SimCardInfo>,
   simEnvironmentState: SimEnvironmentState = SimEnvironmentState(),
   selectedSubId: Int,
@@ -224,6 +236,7 @@ fun ConversationScreen(
   onSaveChatCroppedWallpaper: (uri: Uri, scale: Float, oxFrac: Float, oyFrac: Float, dimAlpha: Float, fitMode: String) -> Unit = { _, _, _, _, _, _ -> },
   onUpdateChatWallpaperDimAndFit: (dimAlpha: Float, fitMode: String) -> Unit = { _, _ -> },
   onResetChatWallpaper: () -> Unit = {},
+  onUpdateNotificationSound: (soundUri: String?, soundLabel: String?) -> Unit = { _, _ -> },
   onRefreshContacts: () -> Unit = {},
   onReactToMessage: (message: ChatMessage, emoji: String) -> Unit = { _, _ -> },
   onShowNotice: (String) -> Unit,
@@ -244,8 +257,8 @@ fun ConversationScreen(
   var showEmojiQuickBar by remember { mutableStateOf(false) }
   var showOverflowMenu by remember { mutableStateOf(false) }
   var showWallpaperDialog by remember { mutableStateOf(false) }
+  var showSoundPickerDialog by remember { mutableStateOf(false) }
   var showContactAttachmentDialog by remember { mutableStateOf(false) }
-  var showCallConfirmDialog by remember { mutableStateOf(false) }
   var selectedMessageForActions by remember { mutableStateOf<ChatMessage?>(null) }
   var messageForEmojiPicker by remember { mutableStateOf<ChatMessage?>(null) }
   var messageForReactionDetails by remember { mutableStateOf<ChatMessage?>(null) }
@@ -255,6 +268,27 @@ fun ConversationScreen(
   var confirmBulkMessageDelete by remember { mutableStateOf(false) }
   var pendingMmsHandoffUri by remember { mutableStateOf<Pair<Uri, String>?>(null) }
   var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+  BackHandler {
+    when {
+      messageForEmojiPicker != null -> messageForEmojiPicker = null
+      messageForReactionDetails != null -> messageForReactionDetails = null
+      selectedMessageForActions != null -> selectedMessageForActions = null
+      messageForTextSelection != null -> messageForTextSelection = null
+      messageForDetails != null -> messageForDetails = null
+      showSoundPickerDialog -> showSoundPickerDialog = false
+      showWallpaperDialog -> showWallpaperDialog = false
+      showContactAttachmentDialog -> showContactAttachmentDialog = false
+      pendingMmsHandoffUri != null -> pendingMmsHandoffUri = null
+      confirmBulkMessageDelete -> confirmBulkMessageDelete = false
+      showConfirmReplyDialog -> showConfirmReplyDialog = false
+      selectedMessages.isNotEmpty() -> selectedMessages.clear()
+      showAttachmentTray -> showAttachmentTray = false
+      showEmojiQuickBar -> showEmojiQuickBar = false
+      activeReplyTarget != null -> activeReplyTarget = null
+      else -> onBack()
+    }
+  }
 
   val showSaveContactAction =
     remember(isSavedContact, address) {
@@ -328,10 +362,26 @@ fun ConversationScreen(
   val subtitleText =
     if (showSaveContactAction) "Unknown contact • $baseSubtitle" else baseSubtitle
 
-  LaunchedEffect(messages.size) {
-    if (messages.isNotEmpty()) {
-      listState.animateScrollToItem(messages.lastIndex)
+  var hasInitiallyPositioned by remember(address) { mutableStateOf(false) }
+  var previousMessageCount by remember(address) { mutableIntStateOf(0) }
+  LaunchedEffect(address, messages.size) {
+    if (messages.isEmpty()) {
+      previousMessageCount = 0
+      return@LaunchedEffect
     }
+    val lastIndex = messages.lastIndex
+    if (!hasInitiallyPositioned) {
+      listState.scrollToItem(lastIndex)
+      hasInitiallyPositioned = true
+    } else if (messages.size > previousMessageCount) {
+      val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+      val isNearBottom = lastVisible >= (previousMessageCount - 2).coerceAtLeast(0)
+      val newestIsOutgoing = messages.lastOrNull()?.isOutgoing == true
+      if (isNearBottom || newestIsOutgoing) {
+        listState.animateScrollToItem(lastIndex)
+      }
+    }
+    previousMessageCount = messages.size
   }
 
   // Pickers for 6-item Attachment Tray
@@ -394,11 +444,26 @@ fun ConversationScreen(
 
   val callPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-      val callIntent =
-        if (granted) Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(address)}"))
-        else Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(address)}"))
-      runCatching { context.startActivity(callIntent) }
-      if (!granted) onShowNotice("Call permission was not granted. Opened the dialer instead.")
+      val result =
+        if (granted) {
+          com.example.telecom.CallDialerHelper.placeCall(
+            context = context,
+            rawNumber = address,
+            preferredSubId = selectedSubId,
+            allowPermissionPrompt = false,
+          )
+        } else {
+          com.example.telecom.CallDialerHelper.openSystemDialFallback(
+            context = context,
+            cleanNumber = com.example.telecom.CallDialerHelper.sanitizeDialNumber(address),
+            reason = "Call permission was not granted. Opened the dialer instead.",
+          )
+        }
+      when (result) {
+        is com.example.telecom.CallDispatchResult.OpenedDialerFallback -> onShowNotice(result.reason)
+        is com.example.telecom.CallDispatchResult.Failed -> onShowNotice(result.reason)
+        else -> {}
+      }
     }
 
   fun toggleSelectedMessage(message: ChatMessage) {
@@ -532,7 +597,28 @@ fun ConversationScreen(
           }
         }
         IconButton(
-          onClick = { showCallConfirmDialog = true },
+          onClick = {
+            when (
+              val result =
+                com.example.telecom.CallDialerHelper.placeCall(
+                  context = context,
+                  rawNumber = address,
+                  preferredSubId = selectedSubId,
+                  allowPermissionPrompt = true,
+                )
+            ) {
+              is com.example.telecom.CallDispatchResult.NeedsCallPermission -> {
+                callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+              }
+              is com.example.telecom.CallDispatchResult.OpenedDialerFallback -> {
+                onShowNotice(result.reason)
+              }
+              is com.example.telecom.CallDispatchResult.Failed -> {
+                onShowNotice(result.reason)
+              }
+              is com.example.telecom.CallDispatchResult.PlacedViaTelecom -> {}
+            }
+          },
           modifier = Modifier.testTag("conversation_call_btn"),
         ) {
           Icon(
@@ -569,6 +655,23 @@ fun ConversationScreen(
                 showWallpaperDialog = true
               },
               modifier = Modifier.testTag("menu_chat_wallpaper"),
+            )
+            DropdownMenuItem(
+              text = {
+                Text(
+                  if (!customNotificationSoundUri.isNullOrBlank()) {
+                    "Notification Sound (Custom)"
+                  } else {
+                    "Notification Sound"
+                  }
+                )
+              },
+              leadingIcon = { Icon(Icons.Default.Notifications, contentDescription = null) },
+              onClick = {
+                showOverflowMenu = false
+                showSoundPickerDialog = true
+              },
+              modifier = Modifier.testTag("menu_conversation_sound"),
             )
             DropdownMenuItem(
               text = { Text("Change contact avatar") },
@@ -1193,37 +1296,6 @@ fun ConversationScreen(
     }
   }
 
-  // Call Confirmation Dialog (prevents accidental calls)
-  if (showCallConfirmDialog) {
-    AlertDialog(
-      onDismissRequest = { showCallConfirmDialog = false },
-      title = { Text("Start Phone Call?") },
-      text = { Text("Call $displayTitle ($address)?") },
-      confirmButton = {
-        Button(
-          onClick = {
-            showCallConfirmDialog = false
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
-              PackageManager.PERMISSION_GRANTED
-            ) {
-              runCatching {
-                context.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(address)}")))
-              }.onFailure { onShowNotice("Unable to start the call. Check your SIM and phone permissions.") }
-            } else {
-              callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-            }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = theme.primary),
-        ) {
-          Text("Call", color = Color.White)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showCallConfirmDialog = false }) { Text("Cancel") }
-      },
-    )
-  }
-
   // Contact / Phone Number Attachment Dialog with Pre-Send Preview & Confirmation
   if (showContactAttachmentDialog) {
     ContactAttachmentDialog(
@@ -1629,6 +1701,18 @@ fun ConversationScreen(
     )
   }
 
+  if (showSoundPickerDialog) {
+    ConversationSoundPickerDialog(
+      contactDisplayName = displayTitle,
+      preferences = preferences,
+      customSoundUri = customNotificationSoundUri,
+      customSoundLabel = customNotificationSoundLabel,
+      onUpdateNotificationSound = onUpdateNotificationSound,
+      onShowNotice = onShowNotice,
+      onDismiss = { showSoundPickerDialog = false },
+    )
+  }
+
   pendingMmsHandoffUri?.let { (uri, mime) ->
     AlertDialog(
       onDismissRequest = { pendingMmsHandoffUri = null },
@@ -1663,6 +1747,191 @@ fun ConversationScreen(
       },
     )
   }
+}
+
+@Composable
+private fun ConversationSoundPickerDialog(
+  contactDisplayName: String,
+  preferences: UserPreferences,
+  customSoundUri: String?,
+  customSoundLabel: String?,
+  onUpdateNotificationSound: (soundUri: String?, soundLabel: String?) -> Unit,
+  onShowNotice: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val theme = LocalPdTheme.current
+  val context = LocalContext.current
+  val activePreviewKey by MessageTonePlayer.activePreviewKey.collectAsStateWithLifecycle()
+
+  DisposableEffect(Unit) {
+    MessageTonePlayer.warmUp(context)
+    onDispose { MessageTonePlayer.stopPlayback() }
+  }
+
+  val pickAudioLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        val label = resolveAudioDisplayName(context, uri)
+        onUpdateNotificationSound(uri.toString(), label)
+      }
+    }
+
+  val globalLabel =
+    if (ReceivedToneOption.isCustomStorage(preferences.receivedToneId)) {
+      preferences.receivedToneCustomLabel.ifBlank { ReceivedToneOption.CUSTOM_STORAGE_LABEL }
+    } else {
+      ReceivedToneOption.fromId(preferences.receivedToneId).label
+    }
+  val isUsingGlobal = customSoundUri.isNullOrBlank()
+  val isStorageOverride = !isUsingGlobal && !customSoundUri.startsWith("builtin:")
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = {
+      Column {
+        Text("Notification Sound", fontWeight = FontWeight.Bold)
+        Text(
+          text = "For $contactDisplayName",
+          fontSize = 12.sp,
+          color = theme.textSecondary,
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(if (isUsingGlobal) theme.primary.copy(alpha = 0.12f) else theme.background)
+              .border(
+                width = 1.dp,
+                color = if (isUsingGlobal) theme.primary else theme.cardBorder,
+                shape = RoundedCornerShape(12.dp),
+              )
+              .clickable { onUpdateNotificationSound(null, null) }
+              .padding(horizontal = 10.dp, vertical = 8.dp)
+              .testTag("conv_sound_global_default"),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          RadioButton(selected = isUsingGlobal, onClick = { onUpdateNotificationSound(null, null) })
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Use Global Default", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = theme.textPrimary)
+            Text("Currently: $globalLabel", fontSize = 11.5.sp, color = theme.textSecondary)
+          }
+        }
+
+        ReceivedToneOption.entries.forEach { option ->
+          val isSelected = customSoundUri == "builtin:${option.id}"
+          val isPlaying = activePreviewKey == "received:${option.id}"
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (isSelected) theme.primary.copy(alpha = 0.12f) else theme.background)
+                .border(
+                  width = 1.dp,
+                  color = if (isSelected) theme.primary else theme.cardBorder,
+                  shape = RoundedCornerShape(12.dp),
+                )
+                .clickable { onUpdateNotificationSound("builtin:${option.id}", option.label) }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .testTag("conv_sound_option_${option.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(
+              selected = isSelected,
+              onClick = { onUpdateNotificationSound("builtin:${option.id}", option.label) },
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(option.label, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = theme.textPrimary)
+            }
+            IconButton(
+              onClick = {
+                MessageTonePlayer.previewReceivedTone(
+                  context = context,
+                  toneId = option.id,
+                  onErrorFallback = onShowNotice,
+                )
+              },
+            ) {
+              Icon(
+                imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                contentDescription = if (isPlaying) "Stop" else "Preview ${option.label}",
+                tint = theme.primary,
+              )
+            }
+          }
+        }
+
+        if (isStorageOverride) {
+          Surface(
+            color = theme.primary.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, theme.primary, RoundedCornerShape(12.dp)),
+          ) {
+            Row(
+              modifier = Modifier.padding(10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
+              Spacer(modifier = Modifier.width(8.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Custom Audio File", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+                Text(
+                  text = customSoundLabel?.takeIf { it.isNotBlank() } ?: "Selected audio",
+                  fontSize = 11.5.sp,
+                  color = theme.textSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              IconButton(
+                onClick = {
+                  MessageTonePlayer.previewReceivedTone(
+                    context = context,
+                    toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+                    customUri = customSoundUri.orEmpty(),
+                    onErrorFallback = onShowNotice,
+                  )
+                },
+              ) {
+                val isPlayingCustom =
+                  activePreviewKey == "received:${ReceivedToneOption.CUSTOM_STORAGE_ID}"
+                Icon(
+                  imageVector = if (isPlayingCustom) Icons.Default.Stop else Icons.Default.PlayArrow,
+                  contentDescription = "Preview custom audio",
+                  tint = theme.primary,
+                )
+              }
+            }
+          }
+        }
+
+        OutlinedButton(
+          onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth().testTag("conv_sound_storage_btn"),
+        ) {
+          Icon(Icons.Default.Folder, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Choose Audio File From Storage", color = theme.primary, fontSize = 12.5.sp)
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) { Text("Done") }
+    },
+  )
 }
 
 @Composable
@@ -1848,154 +2117,213 @@ private fun SwipeableMessageBubble(
         remember(message.id, message.trackingKey) {
           if (message.id > 0) message.id.toString() else message.trackingKey
         }
+      val standaloneEmojis =
+        remember(message.body) { EmojiMessageDetector.parseStandaloneEmojis(message.body) }
 
       Column(
         horizontalAlignment = if (message.isOutgoing) Alignment.End else Alignment.Start,
       ) {
         Box {
-          Column(
-            modifier =
-              bubbleModifier
-                .scale(highlightScale)
-                .then(
-                  if (isReactionHighlighted) {
-                    Modifier.border(2.dp, theme.primary.copy(alpha = 0.85f), bubbleShape)
-                  } else {
-                    Modifier
-                  }
-                )
-                .combinedClickable(
-                  onClick = { onTapMessage() },
-                  onLongClick = onLongPress,
-                )
-                .padding(
-                  start = 13.dp,
-                  end = 13.dp,
-                  top = 10.dp,
-                  bottom = if (message.reactions.isNotEmpty()) 13.dp else 10.dp,
-                )
-                .testTag("message_bubble_${message.id}")
-          ) {
-          if (isRepliedMessage) {
-            val quoteBoxBg =
-              if (theme.isDark) Color(0xFF251B42) else Color(0xFFF3EEFF)
-            val quoteBorder =
-              if (theme.isDark) Color(0xFF4C3575) else Color(0xFFDCD0FA)
-            val quotePurpleAccent =
-              if (theme.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED)
-            val quoteTextColor =
-              if (theme.isDark) Color(0xFFF3EEFF) else Color(0xFF2B2438)
-
-            Row(
+          if (standaloneEmojis != null) {
+            AnimatedEmojiBubble(
+              emojis = standaloneEmojis,
+              isOutgoing = message.isOutgoing,
+              replyToSnippet = message.replyToSnippet,
+              testTagPrefix = "message_bubble",
+              messageTagId = message.id.toString(),
+              isSelected = isSelected,
+              isReactionHighlighted = isReactionHighlighted,
+              onClick = { onTapMessage() },
+              onLongClick = onLongPress,
               modifier =
-                Modifier.fillMaxWidth()
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(quoteBoxBg)
-                  .border(1.dp, quoteBorder, RoundedCornerShape(10.dp))
-                  .padding(horizontal = 10.dp, vertical = 8.dp)
-                  .testTag("style5_reply_quote_${message.id}"),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
-                modifier =
-                  Modifier.width(3.5.dp)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(quotePurpleAccent)
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Icon(
-                    imageVector = Icons.Default.SubdirectoryArrowRight,
-                    contentDescription = null,
-                    tint = quotePurpleAccent,
-                    modifier = Modifier.size(14.dp),
-                  )
-                  Spacer(modifier = Modifier.width(4.dp))
+                Modifier.scale(highlightScale)
+                  .padding(bottom = if (message.reactions.isNotEmpty()) 12.dp else 0.dp),
+              footerContent = {
+                Row(
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(6.dp))
+                      .combinedClickable(
+                        enabled = message.isOutgoing,
+                        onClick = { onTapDetails() },
+                        onLongClick = onLongPress,
+                      ),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  val timeToShow =
+                    if (
+                      preferences.showDeliveryTimestamp &&
+                        message.status == MessageStatus.DELIVERED &&
+                        message.deliveryTimestamp != null
+                    ) {
+                      "Del. ${PdDateFormatter.formatBubbleTime(message.deliveryTimestamp, is24Hour)}"
+                    } else {
+                      PdDateFormatter.formatBubbleTime(message.timestamp, is24Hour)
+                    }
+
                   Text(
-                    text = "In reply to",
-                    color = quotePurpleAccent,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    fontSize = 12.sp,
-                    maxLines = 1,
+                    text = timeToShow,
+                    color = theme.textSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.5.sp,
+                  )
+
+                  if (message.isOutgoing && preferences.deliveryReportsEnabled) {
+                    DeliveryStatusIndicator(
+                      status = message.status,
+                      isEmulatorSimulated = message.isEmulatorSimulated,
+                      style = preferences.deliveryDisplayStyle,
+                      tint = theme.textPrimary,
+                    )
+                  }
+                }
+              },
+            )
+          } else {
+            Column(
+              modifier =
+                bubbleModifier
+                  .scale(highlightScale)
+                  .then(
+                    if (isReactionHighlighted) {
+                      Modifier.border(2.dp, theme.primary.copy(alpha = 0.85f), bubbleShape)
+                    } else {
+                      Modifier
+                    }
+                  )
+                  .combinedClickable(
+                    onClick = { onTapMessage() },
+                    onLongClick = onLongPress,
+                  )
+                  .padding(
+                    start = 13.dp,
+                    end = 13.dp,
+                    top = 10.dp,
+                    bottom = if (message.reactions.isNotEmpty()) 13.dp else 10.dp,
+                  )
+                  .testTag("message_bubble_${message.id}")
+            ) {
+            if (isRepliedMessage) {
+              val quoteBoxBg =
+                if (theme.isDark) Color(0xFF251B42) else Color(0xFFF3EEFF)
+              val quoteBorder =
+                if (theme.isDark) Color(0xFF4C3575) else Color(0xFFDCD0FA)
+              val quotePurpleAccent =
+                if (theme.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED)
+              val quoteTextColor =
+                if (theme.isDark) Color(0xFFF3EEFF) else Color(0xFF2B2438)
+
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(quoteBoxBg)
+                    .border(1.dp, quoteBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .testTag("style5_reply_quote_${message.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(
+                  modifier =
+                    Modifier.width(3.5.dp)
+                      .height(38.dp)
+                      .clip(RoundedCornerShape(2.dp))
+                      .background(quotePurpleAccent)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                      imageVector = Icons.Default.SubdirectoryArrowRight,
+                      contentDescription = null,
+                      tint = quotePurpleAccent,
+                      modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                      text = "In reply to",
+                      color = quotePurpleAccent,
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                      fontSize = 12.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                    text = message.replyToSnippet.orEmpty(),
+                    color = quoteTextColor,
+                    style =
+                      MaterialTheme.typography.bodyMedium.copy(
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = activeFontWeight,
+                        fontSize = (preferences.fontSizeSp * 0.9f).coerceAtLeast(12f).sp,
+                      ),
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                  text = message.replyToSnippet.orEmpty(),
-                  color = quoteTextColor,
-                  style =
-                    MaterialTheme.typography.bodyMedium.copy(
-                      fontStyle = FontStyle.Italic,
-                      fontWeight = activeFontWeight,
-                      fontSize = (preferences.fontSizeSp * 0.9f).coerceAtLeast(12f).sp,
-                    ),
-                  maxLines = 3,
-                  overflow = TextOverflow.Ellipsis,
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            SmartLinkText(
+              text = message.body,
+              textColor = bodyTextColor,
+              linkColor = linkAccentColor,
+              style =
+                MaterialTheme.typography.bodyLarge.copy(
+                  fontSize = preferences.fontSizeSp.sp,
+                  lineHeight = (preferences.fontSizeSp * 1.35f).sp,
+                  fontWeight = activeFontWeight,
+                ),
+              onNonLinkTap = onTapMessage,
+              onLongPress = onLongPress,
+              onShowNotice = onShowNotice,
+            )
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            Row(
+              modifier =
+                Modifier.align(Alignment.End)
+                  .clip(RoundedCornerShape(6.dp))
+                  .combinedClickable(
+                    enabled = message.isOutgoing,
+                    onClick = { onTapDetails() },
+                    onLongClick = onLongPress,
+                  ),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              val timeToShow =
+                if (
+                  preferences.showDeliveryTimestamp &&
+                    message.status == MessageStatus.DELIVERED &&
+                    message.deliveryTimestamp != null
+                ) {
+                  "Del. ${PdDateFormatter.formatBubbleTime(message.deliveryTimestamp, is24Hour)}"
+                } else {
+                  PdDateFormatter.formatBubbleTime(message.timestamp, is24Hour)
+                }
+
+              Text(
+                text = timeToShow,
+                color = bodyTextColor.copy(alpha = 0.72f),
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.5.sp,
+              )
+
+              if (message.isOutgoing && preferences.deliveryReportsEnabled) {
+                DeliveryStatusIndicator(
+                  status = message.status,
+                  isEmulatorSimulated = message.isEmulatorSimulated,
+                  style = preferences.deliveryDisplayStyle,
+                  tint = bodyTextColor,
                 )
               }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-          }
-
-          SmartLinkText(
-            text = message.body,
-            textColor = bodyTextColor,
-            linkColor = linkAccentColor,
-            style =
-              MaterialTheme.typography.bodyLarge.copy(
-                fontSize = preferences.fontSizeSp.sp,
-                lineHeight = (preferences.fontSizeSp * 1.35f).sp,
-                fontWeight = activeFontWeight,
-              ),
-            onNonLinkTap = onTapMessage,
-            onLongPress = onLongPress,
-            onShowNotice = onShowNotice,
-          )
-
-          Spacer(modifier = Modifier.height(5.dp))
-
-          Row(
-            modifier =
-              Modifier.align(Alignment.End)
-                .clip(RoundedCornerShape(6.dp))
-                .combinedClickable(
-                  enabled = message.isOutgoing,
-                  onClick = { onTapDetails() },
-                  onLongClick = onLongPress,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            val timeToShow =
-              if (
-                preferences.showDeliveryTimestamp &&
-                  message.status == MessageStatus.DELIVERED &&
-                  message.deliveryTimestamp != null
-              ) {
-                "Del. ${PdDateFormatter.formatBubbleTime(message.deliveryTimestamp, is24Hour)}"
-              } else {
-                PdDateFormatter.formatBubbleTime(message.timestamp, is24Hour)
-              }
-
-            Text(
-              text = timeToShow,
-              color = bodyTextColor.copy(alpha = 0.72f),
-              style = MaterialTheme.typography.labelSmall,
-              fontSize = 10.5.sp,
-            )
-
-            if (message.isOutgoing && preferences.deliveryReportsEnabled) {
-              DeliveryStatusIndicator(
-                status = message.status,
-                isEmulatorSimulated = message.isEmulatorSimulated,
-                style = preferences.deliveryDisplayStyle,
-                tint = bodyTextColor,
-              )
             }
-          }
           }
 
           if (message.reactions.isNotEmpty()) {

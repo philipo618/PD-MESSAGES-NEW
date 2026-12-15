@@ -253,12 +253,15 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
           val threadPref = db.threadPreferenceDao().getByKey(normalizedKey)
           val isMuted = threadPref?.isMuted == true
+          val effectiveSound = NotificationHelper.resolveEffectiveIncomingSound(prefs, threadPref)
 
           ActiveChatTracker.emitIncomingSms(
             senderAddress = sender,
             timestamp = timestamp,
             isMuted = isMuted,
             context = appContext,
+            effectiveToneId = effectiveSound.toneId,
+            effectiveCustomUri = effectiveSound.customUri,
           )
           (appContext as? PdMessagesApp)?.let { app ->
             runCatching { app.smsRepository.refreshFromProvider() }
@@ -266,9 +269,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
           val isActiveChat = ActiveChatTracker.isConversationVisibleToUser(appContext, sender)
           if (prefs.notificationsEnabled && !isMuted && !isActiveChat) {
-            val useCustomStorageTone =
-              ReceivedToneOption.isCustomStorage(prefs.receivedToneId) &&
-                prefs.receivedToneCustomUri.isNotBlank()
+            val isCustomUriSound = effectiveSound.customUri.isNotBlank()
             NotificationHelper.postIncomingSmsNotification(
               context = appContext,
               address = sender,
@@ -277,15 +278,16 @@ class SmsDeliverReceiver : BroadcastReceiver() {
               threadId = threadId,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
-              soundEnabled = !useCustomStorageTone,
-              toneId = prefs.receivedToneId,
-              customToneUri = prefs.receivedToneCustomUri,
+              soundEnabled = true,
+              toneId = effectiveSound.toneId,
+              customToneUri = effectiveSound.customUri,
               subscriptionId = subId,
             )
-            if (useCustomStorageTone) {
+            // Keep pre-O custom fallback clean when channel sound isn't natively played
+            if (isCustomUriSound && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
               MessageTonePlayer.playCustomIncomingNotificationTone(
                 context = appContext,
-                customUri = prefs.receivedToneCustomUri,
+                customUri = effectiveSound.customUri,
                 eventKey = "${normalizedKey}|$timestamp",
               )
             }

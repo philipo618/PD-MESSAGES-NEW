@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Campaign
@@ -50,7 +53,6 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.MarkChatRead
 import androidx.compose.material.icons.filled.MarkChatUnread
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
@@ -80,27 +82,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.compose.material.icons.filled.AccountCircle
 import com.example.R
 import com.example.domain.AvatarTarget
 import com.example.domain.ContactAvatarResolver
@@ -160,7 +170,46 @@ fun ChatsScreen(
   val selectedConversations = remember { mutableStateListOf<ConversationSummary>() }
   var confirmBulkDelete by remember { mutableStateOf(false) }
 
+  BackHandler(enabled = selectedConversations.isNotEmpty() || isSearchActive) {
+    when {
+      selectedConversations.isNotEmpty() -> selectedConversations.clear()
+      isSearchActive -> {
+        isSearchActive = false
+        onSearchQueryChange("")
+      }
+    }
+  }
+
   val totalUnreadThreads = remember(conversations) { conversations.count { it.unreadCount > 0 } }
+  val brandTitleText =
+    remember(theme.onHeader) {
+      buildAnnotatedString {
+        withStyle(
+          SpanStyle(
+            color = Color(0xFFFF385C),
+            fontWeight = FontWeight.Black,
+            fontStyle = FontStyle.Italic,
+            fontFamily = FontFamily.SansSerif,
+            shadow = Shadow(
+              color = Color.Black.copy(alpha = 0.45f),
+              offset = Offset(0f, 1.5f),
+              blurRadius = 3f,
+            ),
+          )
+        ) {
+          append("PD")
+        }
+        withStyle(
+          SpanStyle(
+            color = theme.onHeader,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = FontFamily.SansSerif,
+          )
+        ) {
+          append(" MESSAGES")
+        }
+      }
+    }
 
   val filteredConversations =
     remember(conversations, selectedCategory, searchQuery) {
@@ -189,7 +238,7 @@ fun ChatsScreen(
 
   Box(modifier = Modifier.fillMaxSize().background(theme.background)) {
     Column(modifier = Modifier.fillMaxSize()) {
-      // Header + Pill Tabs matching Reference Screen 1
+      // Header + Pill Tabs matching Reference Screen A
       Column(
         modifier =
           Modifier.fillMaxWidth()
@@ -197,78 +246,9 @@ fun ChatsScreen(
             .windowInsetsPadding(WindowInsets.statusBars)
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp),
+          modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Box {
-            IconButton(
-              onClick = { showQuickMenu = true },
-              modifier = Modifier.testTag("inbox_menu_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Default.Menu,
-                contentDescription = "Menu",
-                tint = theme.onHeader,
-              )
-            }
-            DropdownMenu(
-              expanded = showQuickMenu,
-              onDismissRequest = { showQuickMenu = false },
-            ) {
-              DropdownMenuItem(
-                text = { Text("Create Group") },
-                leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onCreateGroup()
-                },
-                modifier = Modifier.testTag("menu_create_group"),
-              )
-              DropdownMenuItem(
-                text = { Text("Multiple Text") },
-                leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onOpenMultipleText()
-                },
-                modifier = Modifier.testTag("menu_multiple_text"),
-              )
-              DropdownMenuItem(
-                text = { Text("Scheduled SMS") },
-                leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onOpenScheduledSms()
-                },
-              )
-              DropdownMenuItem(
-                text = { Text("Blocked Numbers") },
-                leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onOpenBlockedNumbers()
-                },
-              )
-              DropdownMenuItem(
-                text = { Text("App Updates") },
-                leadingIcon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onOpenUpdate()
-                },
-                modifier = Modifier.testTag("menu_app_updates"),
-              )
-              DropdownMenuItem(
-                text = { Text("Settings") },
-                leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
-                onClick = {
-                  showQuickMenu = false
-                  onOpenSettings()
-                },
-              )
-            }
-          }
-
           if (isSearchActive) {
             OutlinedTextField(
               value = searchQuery,
@@ -289,7 +269,7 @@ fun ChatsScreen(
                   unfocusedBorderColor = theme.onHeader.copy(alpha = 0.35f),
                   cursorColor = theme.onHeader,
                 ),
-              modifier = Modifier.weight(1f).padding(vertical = 4.dp).testTag("inbox_search_input"),
+              modifier = Modifier.weight(1f).padding(vertical = 2.dp).testTag("inbox_search_input"),
             )
             IconButton(
               onClick = {
@@ -305,30 +285,55 @@ fun ChatsScreen(
               )
             }
           } else {
-            Row(
-              modifier = Modifier.weight(1f).padding(start = 4.dp),
-              verticalAlignment = Alignment.CenterVertically,
+            Box(
+              modifier =
+                Modifier.size(42.dp)
+                  .clip(CircleShape)
+                  .border(
+                    width = 1.5.dp,
+                    brush = Brush.linearGradient(listOf(theme.secondary, theme.accent)),
+                    shape = CircleShape,
+                  )
             ) {
+              Image(
+                painter = painterResource(id = R.drawable.avatar_modern_galaxy),
+                contentDescription = stringResource(R.string.app_name),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = brandTitleText,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  style =
+                    MaterialTheme.typography.titleLarge.copy(
+                      fontFamily = FontFamily.SansSerif,
+                      fontWeight = FontWeight.ExtraBold,
+                      fontSize = 19.sp,
+                      letterSpacing = 0.4.sp,
+                    ),
+                  modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showUpdateBadge) {
+                  Spacer(modifier = Modifier.width(6.dp))
+                  HeaderUpdatePulseBadge(
+                    onClick = onOpenUpdate,
+                    modifier = Modifier.zIndex(1f),
+                  )
+                }
+              }
               Text(
-                text = stringResource(R.string.app_name),
-                color = theme.onHeader,
+                text = stringResource(R.string.app_tagline_smart),
+                color = theme.onHeader.copy(alpha = 0.78f),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style =
-                  MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 19.sp,
-                    letterSpacing = 0.4.sp,
-                  ),
-                modifier = Modifier.weight(1f, fill = false),
               )
-              if (showUpdateBadge) {
-                Spacer(modifier = Modifier.width(6.dp))
-                HeaderUpdatePulseBadge(
-                  onClick = onOpenUpdate,
-                  modifier = Modifier.zIndex(1f),
-                )
-              }
             }
             IconButton(
               onClick = { isSearchActive = true },
@@ -340,43 +345,131 @@ fun ChatsScreen(
                 tint = theme.onHeader,
               )
             }
+            Box {
+              IconButton(
+                onClick = { showQuickMenu = true },
+                modifier = Modifier.testTag("inbox_menu_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.MoreVert,
+                  contentDescription = "More options",
+                  tint = theme.onHeader,
+                )
+              }
+              DropdownMenu(
+                expanded = showQuickMenu,
+                onDismissRequest = { showQuickMenu = false },
+              ) {
+                DropdownMenuItem(
+                  text = { Text("Create Group") },
+                  leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onCreateGroup()
+                  },
+                  modifier = Modifier.testTag("menu_create_group"),
+                )
+                DropdownMenuItem(
+                  text = { Text("Multiple Text") },
+                  leadingIcon = { Icon(Icons.Default.Campaign, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onOpenMultipleText()
+                  },
+                  modifier = Modifier.testTag("menu_multiple_text"),
+                )
+                DropdownMenuItem(
+                  text = { Text("Scheduled SMS") },
+                  leadingIcon = { Icon(Icons.Default.Schedule, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onOpenScheduledSms()
+                  },
+                )
+                DropdownMenuItem(
+                  text = { Text("Blocked Numbers") },
+                  leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onOpenBlockedNumbers()
+                  },
+                )
+                DropdownMenuItem(
+                  text = { Text("App Updates") },
+                  leadingIcon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onOpenUpdate()
+                  },
+                  modifier = Modifier.testTag("menu_app_updates"),
+                )
+                DropdownMenuItem(
+                  text = { Text("Settings") },
+                  leadingIcon = { Icon(Icons.Default.Security, contentDescription = null) },
+                  onClick = {
+                    showQuickMenu = false
+                    onOpenSettings()
+                  },
+                )
+              }
+            }
           }
         }
 
-        // Category pill tabs matching Reference Screen 1 ("All", "Unread (3)", "Contacts", "Groups", + "Alerts & OTP")
-        Row(
+        // Sleek rounded pill track housing all 5 conversation categories
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = theme.onHeader.copy(alpha = if (theme.isDark) 0.10f else 0.18f),
           modifier =
             Modifier.fillMaxWidth()
-              .horizontalScroll(rememberScrollState())
-              .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 2.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
+              .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)
+              .border(1.dp, theme.onHeader.copy(alpha = 0.14f), RoundedCornerShape(50)),
         ) {
-          ConversationCategory.entries.forEach { cat ->
-            val selected = selectedCategory == cat
-            val label =
-              if (cat == ConversationCategory.UNREAD && totalUnreadThreads > 0) {
-                "Unread ($totalUnreadThreads)"
-              } else {
-                cat.label
+          Row(
+            modifier =
+              Modifier.fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            ConversationCategory.entries.forEach { cat ->
+              val selected = selectedCategory == cat
+              val label =
+                if (cat == ConversationCategory.UNREAD && totalUnreadThreads > 0) {
+                  "Unread ($totalUnreadThreads)"
+                } else {
+                  cat.label
+                }
+              val chipBackground =
+                when {
+                  selected && theme.isDark ->
+                    Brush.horizontalGradient(listOf(theme.primary, theme.secondary))
+                  selected -> Brush.horizontalGradient(listOf(theme.onHeader, theme.onHeader))
+                  else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                }
+              Box(
+                modifier =
+                  Modifier.clip(RoundedCornerShape(50))
+                    .background(chipBackground)
+                    .clickable { onSelectCategory(cat) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .testTag("category_tab_${cat.id}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = label,
+                  color =
+                    when {
+                      selected && theme.isDark -> Color.White
+                      selected -> theme.primary
+                      else -> theme.onHeader.copy(alpha = 0.88f)
+                    },
+                  fontSize = 12.5.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  maxLines = 1,
+                )
               }
-            Box(
-              modifier =
-                Modifier.clip(RoundedCornerShape(50))
-                  .background(
-                    if (selected) theme.onHeader else Color.Transparent
-                  )
-                  .clickable { onSelectCategory(cat) }
-                  .padding(horizontal = 14.dp, vertical = 6.dp)
-                  .testTag("category_tab_${cat.id}"),
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(
-                text = label,
-                color = if (selected) theme.primary else theme.onHeader.copy(alpha = 0.88f),
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              )
             }
           }
         }
@@ -716,7 +809,7 @@ fun ChatsScreen(
                   GroupAvatar(
                     groupName = convo.displayName,
                     avatarPath = convo.groupAvatarPath,
-                    size = 50.dp,
+                    size = 52.dp,
                     onClick = { onOpenGroupInfo(convo.groupId) },
                     modifier = Modifier.testTag("conversation_group_avatar_${convo.groupId}"),
                   )
@@ -724,7 +817,7 @@ fun ChatsScreen(
                   ContactAvatar(
                     displayName = convo.displayName,
                     photoUri = convo.contactPhotoUri,
-                    size = 50.dp,
+                    size = 52.dp,
                     address = convo.address,
                     isSavedContact = convo.isSavedContact,
                     contactId = convo.contactId,
@@ -967,8 +1060,8 @@ fun ChatsScreen(
               }
             }
             HorizontalDivider(
-              modifier = Modifier.padding(start = 78.dp, end = 16.dp),
-              color = theme.cardBorder.copy(alpha = 0.65f),
+              modifier = Modifier.padding(start = 80.dp, end = 16.dp),
+              color = theme.cardBorder.copy(alpha = 0.55f),
             )
           }
         }

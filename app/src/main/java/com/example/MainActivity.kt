@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +46,8 @@ import com.example.data.local.GroupSendResult
 import com.example.data.local.WallpaperRepository
 import com.example.domain.AvatarTarget
 import com.example.domain.ContactAvatarResolver
+import com.example.telecom.CallDialerHelper
+import com.example.telecom.CallDispatchResult
 import com.example.telephony.ActiveChatTracker
 import com.example.telephony.DefaultSmsHelper
 import com.example.telephony.MmsHelper
@@ -56,6 +62,7 @@ import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AppLockSetupScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.BlockedNumbersScreen
+import com.example.ui.screens.CallSettingsScreen
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.ContactsScreen
 import com.example.ui.screens.ConversationScreen
@@ -127,6 +134,7 @@ private fun PdMessagesRoot(
   val filteredMessages by vm.filteredMessages.collectAsStateWithLifecycle()
   val scheduledMessages by vm.scheduledMessages.collectAsStateWithLifecycle()
   val isDefaultSmsApp by vm.isDefaultSmsApp.collectAsStateWithLifecycle()
+  val isDefaultDialer by vm.isDefaultDialer.collectAsStateWithLifecycle()
   val hasSmsPermissions by vm.hasSmsPermissions.collectAsStateWithLifecycle()
   val hasContactsPermission by vm.hasContactsPermission.collectAsStateWithLifecycle()
   val hasNotificationPermission by vm.hasNotificationPermission.collectAsStateWithLifecycle()
@@ -148,6 +156,7 @@ private fun PdMessagesRoot(
     }
 
   var activeAvatarTarget by remember { mutableStateOf<AvatarTarget?>(null) }
+  var pendingDialPromptNumber by remember { mutableStateOf<String?>(null) }
   var edgeLightingTriggerKey by remember { mutableLongStateOf(0L) }
   var isPreviewEdgeLighting by remember { mutableStateOf(false) }
 
@@ -157,6 +166,15 @@ private fun PdMessagesRoot(
   val lifecycleOwner = LocalLifecycleOwner.current
   val context = androidx.compose.ui.platform.LocalContext.current
   val latestPrefs by rememberUpdatedState(preferences)
+
+  fun safePopBackStack() {
+    val canPop =
+      navController.previousBackStackEntry != null &&
+        navController.currentBackStackEntry?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+    if (canPop) {
+      navController.popBackStack()
+    }
+  }
 
   // Refresh permissions, SIMs, SMS state & foreground tracker on resume/pause
   DisposableEffect(lifecycleOwner) {
@@ -193,11 +211,15 @@ private fun PdMessagesRoot(
           event.isActiveChat &&
             ActiveChatTracker.isConversationVisibleToUser(context, event.senderAddress)
         if (visibleInActiveChat && p.inChatIncomingSoundEnabled) {
+          val resolvedToneId = event.effectiveToneId.ifBlank { p.receivedToneId }
+          val resolvedCustomUri =
+            if (event.effectiveToneId.isNotBlank()) event.effectiveCustomUri
+            else p.receivedToneCustomUri
           MessageTonePlayer.playReceivedIfEnabled(
             context = context,
             enabled = true,
-            toneId = p.receivedToneId,
-            customUri = p.receivedToneCustomUri,
+            toneId = resolvedToneId,
+            customUri = resolvedCustomUri,
             eventKey = "${event.normalizedKey}|${event.timestamp}",
             onErrorFallback = { msg -> vm.showNotice(msg) },
           )
@@ -270,6 +292,9 @@ private fun PdMessagesRoot(
           popUpTo<PdRoute.MainTabs> { inclusive = false }
         }
       }
+      is PdLaunchTarget.OpenDialNumber -> {
+        pendingDialPromptNumber = target.phoneNumber
+      }
       PdLaunchTarget.OpenApplicationUpdate -> {
         vm.clearAppUpdateNotification()
         navController.navigate(PdRoute.ApplicationUpdate) {
@@ -303,6 +328,36 @@ private fun PdMessagesRoot(
       vm.refreshEnvironmentState()
     }
 
+  val defaultDialerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+      vm.refreshEnvironmentState()
+    }
+
+  val dialCallPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      val num = pendingDialPromptNumber
+      pendingDialPromptNumber = null
+      if (!num.isNullOrBlank()) {
+        if (granted) {
+          when (
+            val res =
+              CallDialerHelper.placeCall(
+                context = context,
+                rawNumber = num,
+                preferredSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+                allowPermissionPrompt = false,
+              )
+          ) {
+            is CallDispatchResult.OpenedDialerFallback -> vm.showNotice(res.reason)
+            is CallDispatchResult.Failed -> vm.showNotice(res.reason)
+            else -> {}
+          }
+        } else {
+          vm.showNotice("Call permission denied.")
+        }
+      }
+    }
+
   fun requestSmsPermissions() {
     val perms =
       buildList {
@@ -325,6 +380,19 @@ private fun PdMessagesRoot(
       defaultSmsLauncher.launch(DefaultSmsHelper.createDefaultSmsIntent(context))
     }.onFailure {
       vm.showNotice("Could not launch Default SMS App selector on this device.")
+    }
+  }
+
+  fun requestDefaultDialerRole() {
+    val intent = CallDialerHelper.createRequestDialerRoleIntent(context)
+    if (intent == null) {
+      vm.showNotice("Default Phone App role request is not available on this device.")
+      return
+    }
+    runCatching {
+      defaultDialerLauncher.launch(intent)
+    }.onFailure {
+      vm.showNotice("Could not launch Default Phone App selector.")
     }
   }
 
@@ -520,6 +588,7 @@ private fun PdMessagesRoot(
                   onOpenThemes = { navController.navigate(PdRoute.Themes) },
                   onOpenCustomization = { navController.navigate(PdRoute.Customization) },
                   onOpenNotifications = { navController.navigate(PdRoute.NotificationSettings) },
+                  onOpenCallSettings = { navController.navigate(PdRoute.CallSettings) },
                   onOpenSmsSettings = { navController.navigate(PdRoute.SmsSettings) },
                   onOpenBackupRestore = { navController.navigate(PdRoute.BackupRestore) },
                   onOpenBlockedNumbers = { navController.navigate(PdRoute.BlockedNumbers) },
@@ -546,7 +615,7 @@ private fun PdMessagesRoot(
               initialDraft = args.initialDraft,
               customAvatarsByIdentity = customAvatarsByIdentity,
               customAvatarsByPhone = customAvatarsByPhone,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onRequestContactsPermission = {
                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
               },
@@ -587,7 +656,7 @@ private fun PdMessagesRoot(
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
               customAvatarsByIdentity = customAvatarsByIdentity,
               customAvatarsByPhone = customAvatarsByPhone,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onSelectSim = vm::setSelectedSimOverride,
               onOpenChatWithDraft = { target, draft ->
                 if (!target.groupId.isNullOrBlank()) {
@@ -693,7 +762,7 @@ private fun PdMessagesRoot(
               activeSims = activeSims,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
               onInspectMmsCapability = vm::inspectCarrierMmsCapability,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onOpenGroupInfo = { navController.navigate(PdRoute.GroupInfo(groupId = args.groupId)) },
               onSelectSim = vm::setSelectedSimOverride,
               onSwitchDeliveryMode = { mode -> vm.updateGroupDeliveryMode(args.groupId, mode) },
@@ -773,7 +842,7 @@ private fun PdMessagesRoot(
               activeSims = activeSims,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
               onInspectMmsCapability = vm::inspectCarrierMmsCapability,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onRenameGroup = { newName -> vm.renameGroup(args.groupId, newName) },
               onUpdateAvatar = { uri -> vm.updateGroupAvatar(args.groupId, uri) },
               onClearAvatar = { vm.clearGroupAvatar(args.groupId) },
@@ -874,6 +943,8 @@ private fun PdMessagesRoot(
               messages = messages,
               preferences = preferences,
               resolvedWallpaper = resolvedWallpaper,
+              customNotificationSoundUri = threadPref?.customNotificationSoundUri,
+              customNotificationSoundLabel = threadPref?.customNotificationSoundLabel,
               activeSims = activeSims,
               simEnvironmentState = simEnvironmentState,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
@@ -884,7 +955,7 @@ private fun PdMessagesRoot(
               onRequestContactsPermission = {
                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
               },
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onSendMessage = { body, replyTarget, onSent ->
                 if (!hasSmsPermissions) {
                   requestSmsPermissions()
@@ -899,7 +970,7 @@ private fun PdMessagesRoot(
               onDeleteMessages = vm::deleteMessages,
               onBlockContact = {
                 vm.blockNumber(args.address, contactName ?: args.address)
-                navController.popBackStack()
+                safePopBackStack()
               },
               onOpenScheduleForContact = { navController.navigate(PdRoute.ScheduledSms) },
               onCustomizeAvatar = { target -> activeAvatarTarget = target },
@@ -922,6 +993,9 @@ private fun PdMessagesRoot(
                 vm.updateConversationWallpaperDimAndFit(args.address, dim, fit)
               },
               onResetChatWallpaper = { vm.resetConversationWallpaper(args.address) },
+              onUpdateNotificationSound = { soundUri, soundLabel ->
+                vm.updateConversationNotificationSound(args.address, args.threadId, soundUri, soundLabel)
+              },
               onRefreshContacts = { vm.refreshEnvironmentState() },
               onReactToMessage = { msg, emoji ->
                 vm.toggleOrSetMessageReaction(args.address, msg, emoji)
@@ -934,10 +1008,10 @@ private fun PdMessagesRoot(
             ThemesScreen(
               activeThemeId = preferences.themeId,
               showBackButton = true,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onSelectTheme = vm::selectTheme,
               onOpenCustomization = { navController.navigate(PdRoute.Customization) },
-              onApplyCompleted = { navController.popBackStack() },
+              onApplyCompleted = { safePopBackStack() },
             )
           }
 
@@ -945,7 +1019,7 @@ private fun PdMessagesRoot(
             CustomizationScreen(
               preferences = preferences,
               individualWallpaperCount = individualWallpaperCount,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onFontSizeChange = vm::updateFontSize,
               onFontStyleChange = vm::updateFontStyle,
               onFontWeightChange = vm::updateFontWeight,
@@ -974,7 +1048,7 @@ private fun PdMessagesRoot(
               isDefaultSmsApp = isDefaultSmsApp,
               activeSims = activeSims,
               simEnvironmentState = simEnvironmentState,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onRequestDefaultSms = ::requestDefaultSmsRole,
               onSelectDefaultSim = vm::updateDefaultSim,
               onToggleDeliveryReports = vm::updateDeliveryReportsEnabled,
@@ -995,7 +1069,7 @@ private fun PdMessagesRoot(
             NotificationSettingsScreen(
               preferences = preferences,
               hasNotificationPermission = hasNotificationPermission,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onRequestNotificationPermission = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                   notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -1013,6 +1087,8 @@ private fun PdMessagesRoot(
               onRestoreDefaultReceivedTone = vm::restoreDefaultReceivedTone,
               onToggleEdgeLighting = vm::updateEdgeLightingEnabled,
               onSelectEdgeLightingStyle = vm::updateEdgeLightingStyle,
+              onSelectEdgeLightingPattern = vm::updateEdgeLightingPattern,
+              onOpenCallSettings = { navController.navigate(PdRoute.CallSettings) },
               onPreviewEdgeLighting = {
                 isPreviewEdgeLighting = true
                 edgeLightingTriggerKey = System.currentTimeMillis()
@@ -1022,11 +1098,34 @@ private fun PdMessagesRoot(
             )
           }
 
+          composable<PdRoute.CallSettings> {
+            CallSettingsScreen(
+              preferences = preferences,
+              isDefaultDialer = isDefaultDialer,
+              onBack = { safePopBackStack() },
+              onRequestDefaultDialer = ::requestDefaultDialerRole,
+              onToggleCallInterface = vm::updatePdCallInterfaceEnabled,
+              onSelectCallCardStyle = vm::updateCallCardStyle,
+              onSelectCallBackground = vm::updateCallBackground,
+              onSaveCustomCallBackground = vm::saveCustomCallBackground,
+              onToggleCallEdgeLighting = vm::updateCallEdgeLightingEnabled,
+              onSelectEdgeLightingStyle = vm::updateEdgeLightingStyle,
+              onSelectEdgeLightingPattern = vm::updateEdgeLightingPattern,
+              onUpdateEdgeLightingDuration = vm::updateEdgeLightingDuration,
+              onUpdateEdgeLightingSpeed = vm::updateEdgeLightingSpeed,
+              onUpdateEdgeLightingIntensity = vm::updateEdgeLightingIntensity,
+              onPreviewEdgeLighting = {
+                isPreviewEdgeLighting = true
+                edgeLightingTriggerKey = System.currentTimeMillis()
+              },
+            )
+          }
+
           composable<PdRoute.BlockedNumbers> {
             BlockedNumbersScreen(
               blockedNumbers = blockedNumbers,
               filteredMessages = filteredMessages,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onBlockNumber = vm::blockNumber,
               onUnblockNumber = vm::unblockNumber,
               onDeleteFilteredMessage = vm::deleteFilteredMessage,
@@ -1039,7 +1138,7 @@ private fun PdMessagesRoot(
               scheduledList = scheduledMessages,
               contacts = contacts,
               activeSims = activeSims,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onScheduleSms = vm::scheduleSms,
               onCancelScheduled = vm::cancelScheduledSms,
               onDeleteScheduled = vm::deleteScheduledSmsRecord,
@@ -1049,7 +1148,7 @@ private fun PdMessagesRoot(
           composable<PdRoute.BackupRestore> {
             BackupRestoreScreen(
               isDefaultSmsApp = isDefaultSmsApp,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onExportBackup = vm::exportBackup,
               onPreviewBackup = vm::previewEncryptedBackup,
               onApplyRestore = vm::applyRestoredBackup,
@@ -1059,7 +1158,7 @@ private fun PdMessagesRoot(
           composable<PdRoute.AppLockSetup> {
             AppLockSetupScreen(
               preferences = preferences,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onEnableWithPin = vm::enableAppLockWithPin,
               onDisableAppLock = vm::disableAppLock,
               onToggleBiometrics = vm::updateAppLockBiometrics,
@@ -1069,7 +1168,7 @@ private fun PdMessagesRoot(
 
           composable<PdRoute.About> {
             AboutScreen(
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onCheckUpdates = {
                 vm.checkForUpdates(manual = true)
                 navController.navigate(PdRoute.ApplicationUpdate)
@@ -1078,13 +1177,13 @@ private fun PdMessagesRoot(
           }
 
           composable<PdRoute.HelpSupport> {
-            HelpSupportScreen(onBack = { navController.popBackStack() })
+            HelpSupportScreen(onBack = { safePopBackStack() })
           }
 
           composable<PdRoute.ApplicationUpdate> {
             UpdateScreen(
               updateState = updateState,
-              onBack = { navController.popBackStack() },
+              onBack = { safePopBackStack() },
               onCheckNow = { vm.checkForUpdates(manual = true) },
               onStartDownload = vm::startUpdateDownload,
               onCancelDownload = vm::cancelUpdateDownload,
@@ -1098,8 +1197,62 @@ private fun PdMessagesRoot(
           triggerKey = edgeLightingTriggerKey,
           enabled = preferences.edgeLightingEnabled || isPreviewEdgeLighting,
           styleId = preferences.edgeLightingStyle,
+          patternId = preferences.edgeLightingPatternId,
+          durationSec = preferences.edgeLightingDurationSec,
+          speed = preferences.edgeLightingSpeed,
+          intensity = preferences.edgeLightingIntensity,
         )
       }
+    }
+
+    pendingDialPromptNumber?.let { dialNum ->
+      AlertDialog(
+        onDismissRequest = { pendingDialPromptNumber = null },
+        title = { Text("Phone Number") },
+        text = { Text("Choose how to connect with $dialNum via PD MESSAGES.") },
+        confirmButton = {
+          Button(
+            onClick = {
+              when (
+                val res =
+                  CallDialerHelper.placeCall(
+                    context = context,
+                    rawNumber = dialNum,
+                    preferredSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+                    allowPermissionPrompt = true,
+                  )
+              ) {
+                is CallDispatchResult.NeedsCallPermission -> {
+                  dialCallPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                }
+                is CallDispatchResult.OpenedDialerFallback -> {
+                  pendingDialPromptNumber = null
+                  vm.showNotice(res.reason)
+                }
+                is CallDispatchResult.Failed -> {
+                  pendingDialPromptNumber = null
+                  vm.showNotice(res.reason)
+                }
+                is CallDispatchResult.PlacedViaTelecom -> {
+                  pendingDialPromptNumber = null
+                }
+              }
+            }
+          ) {
+            Text("Call")
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = {
+              pendingDialPromptNumber = null
+              navController.navigate(PdRoute.Conversation(address = dialNum, threadId = -1L))
+            }
+          ) {
+            Text("Send SMS")
+          }
+        },
+      )
     }
 
     activeAvatarTarget?.let { target ->

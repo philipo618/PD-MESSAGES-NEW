@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,6 +84,15 @@ fun SmsSettingsScreen(
   var showSimPicker by remember { mutableStateOf(false) }
   var showAdvancedDialog by remember { mutableStateOf(false) }
   var showDeliveryStyleDialog by remember { mutableStateOf(false) }
+
+  BackHandler {
+    when {
+      showSimPicker -> showSimPicker = false
+      showDeliveryStyleDialog -> showDeliveryStyleDialog = false
+      showAdvancedDialog -> showAdvancedDialog = false
+      else -> onBack()
+    }
+  }
 
   val systemDefaultSim =
     activeSims.firstOrNull { it.subscriptionId == simEnvironmentState.systemDefaultSmsSubId }

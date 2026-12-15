@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -103,6 +104,15 @@ fun ScheduledSmsScreen(
   }
   var showDatePicker by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
+
+  BackHandler {
+    when {
+      showTimePicker -> showTimePicker = false
+      showDatePicker -> showDatePicker = false
+      showCreateDialog -> showCreateDialog = false
+      else -> onBack()
+    }
+  }
 
   Column(modifier = Modifier.fillMaxSize().background(theme.background)) {
     PdGradientHeader(
@@ -400,6 +410,14 @@ fun BackupRestoreScreen(
   var selectedRestoreUri by remember { mutableStateOf<Uri?>(null) }
   var pendingPayload by remember { mutableStateOf<BackupPayload?>(null) }
   var restoreSystemSms by remember { mutableStateOf(false) }
+
+  BackHandler {
+    if (pendingPayload != null) {
+      pendingPayload = null
+    } else {
+      onBack()
+    }
+  }
 
   val createDocLauncher =
     rememberLauncherForActivityResult(

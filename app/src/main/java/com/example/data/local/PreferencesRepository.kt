@@ -64,6 +64,15 @@ data class UserPreferences(
   val sendReactionsAsSms: Boolean = true,
   val edgeLightingEnabled: Boolean = true,
   val edgeLightingStyle: String = "theme",
+  val edgeLightingPatternId: String = "sweep",
+  val edgeLightingDurationSec: Int = 5,
+  val edgeLightingSpeed: Float = 1.0f,
+  val edgeLightingIntensity: Float = 0.85f,
+  val callEdgeLightingEnabled: Boolean = false,
+  val pdCallInterfaceEnabled: Boolean = true,
+  val callCardStyleId: String = "dark_glass",
+  val callBackgroundId: String = "space_earth",
+  val callCustomBackgroundPath: String = "",
   val skippedUpdateTag: String = "",
   val lastUpdateCheckMs: Long = 0L,
   val lastNotifiedUpdateTag: String = "",
@@ -116,6 +125,15 @@ class PreferencesRepository(private val context: Context) {
     val SEND_REACTIONS_AS_SMS = booleanPreferencesKey("send_reactions_as_sms")
     val EDGE_LIGHTING_ENABLED = booleanPreferencesKey("edge_lighting_enabled")
     val EDGE_LIGHTING_STYLE = stringPreferencesKey("edge_lighting_style")
+    val EDGE_LIGHTING_PATTERN = stringPreferencesKey("edge_lighting_pattern")
+    val EDGE_LIGHTING_DURATION_SEC = intPreferencesKey("edge_lighting_duration_sec")
+    val EDGE_LIGHTING_SPEED = floatPreferencesKey("edge_lighting_speed")
+    val EDGE_LIGHTING_INTENSITY = floatPreferencesKey("edge_lighting_intensity")
+    val CALL_EDGE_LIGHTING_ENABLED = booleanPreferencesKey("call_edge_lighting_enabled")
+    val PD_CALL_INTERFACE_ENABLED = booleanPreferencesKey("pd_call_interface_enabled")
+    val CALL_CARD_STYLE_ID = stringPreferencesKey("call_card_style_id")
+    val CALL_BACKGROUND_ID = stringPreferencesKey("call_background_id")
+    val CALL_CUSTOM_BG_PATH = stringPreferencesKey("call_custom_bg_path")
     val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
     val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
@@ -187,6 +205,15 @@ class PreferencesRepository(private val context: Context) {
             sendReactionsAsSms = p[Keys.SEND_REACTIONS_AS_SMS] ?: true,
             edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
+            edgeLightingPatternId = p[Keys.EDGE_LIGHTING_PATTERN] ?: "sweep",
+            edgeLightingDurationSec = (p[Keys.EDGE_LIGHTING_DURATION_SEC] ?: 5).coerceIn(2, 15),
+            edgeLightingSpeed = (p[Keys.EDGE_LIGHTING_SPEED] ?: 1.0f).coerceIn(0.6f, 1.8f),
+            edgeLightingIntensity = (p[Keys.EDGE_LIGHTING_INTENSITY] ?: 0.85f).coerceIn(0.35f, 1.0f),
+            callEdgeLightingEnabled = p[Keys.CALL_EDGE_LIGHTING_ENABLED] ?: false,
+            pdCallInterfaceEnabled = p[Keys.PD_CALL_INTERFACE_ENABLED] ?: true,
+            callCardStyleId = p[Keys.CALL_CARD_STYLE_ID] ?: "dark_glass",
+            callBackgroundId = p[Keys.CALL_BACKGROUND_ID] ?: "space_earth",
+            callCustomBackgroundPath = p[Keys.CALL_CUSTOM_BG_PATH] ?: "",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
             lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             lastNotifiedUpdateTag = p[Keys.LAST_NOTIFIED_UPDATE_TAG] ?: "",
@@ -415,6 +442,45 @@ class PreferencesRepository(private val context: Context) {
 
   suspend fun updateEdgeLightingStyle(style: String) {
     context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_STYLE] = style }
+  }
+
+  suspend fun updateEdgeLightingPattern(patternId: String) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_PATTERN] = patternId }
+  }
+
+  suspend fun updateEdgeLightingDuration(durationSec: Int) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_DURATION_SEC] = durationSec.coerceIn(2, 15) }
+  }
+
+  suspend fun updateEdgeLightingSpeed(speed: Float) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_SPEED] = speed.coerceIn(0.6f, 1.8f) }
+  }
+
+  suspend fun updateEdgeLightingIntensity(intensity: Float) {
+    context.pdDataStore.edit { it[Keys.EDGE_LIGHTING_INTENSITY] = intensity.coerceIn(0.35f, 1.0f) }
+  }
+
+  suspend fun updateCallEdgeLightingEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.CALL_EDGE_LIGHTING_ENABLED] = enabled }
+  }
+
+  suspend fun updatePdCallInterfaceEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.PD_CALL_INTERFACE_ENABLED] = enabled }
+  }
+
+  suspend fun updateCallCardStyle(styleId: String) {
+    context.pdDataStore.edit { it[Keys.CALL_CARD_STYLE_ID] = styleId }
+  }
+
+  suspend fun updateCallBackground(backgroundId: String, customPath: String? = null) {
+    context.pdDataStore.edit {
+      it[Keys.CALL_BACKGROUND_ID] = backgroundId
+      if (customPath != null) {
+        it[Keys.CALL_CUSTOM_BG_PATH] = customPath
+      } else if (backgroundId != "custom") {
+        it[Keys.CALL_CUSTOM_BG_PATH] = ""
+      }
+    }
   }
 
   suspend fun updateSkippedUpdateTag(tag: String) {

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +91,14 @@ fun NewMessageScreen(
   var selectedSubId by remember(defaultSubId) { mutableIntStateOf(defaultSubId) }
   var showMoreMenu by remember { mutableStateOf(false) }
   var showCallConfirm by remember { mutableStateOf(false) }
+
+  BackHandler {
+    when {
+      showCallConfirm -> showCallConfirm = false
+      showMoreMenu -> showMoreMenu = false
+      else -> onBack()
+    }
+  }
 
   val isValidPhone = remember(input) { Categorizer.isValidRecipient(input) }
 

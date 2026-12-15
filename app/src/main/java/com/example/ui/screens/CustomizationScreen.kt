@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +110,15 @@ fun CustomizationScreen(
   var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
   var showTypographyPicker by remember { mutableStateOf(false) }
   var showResetAllWallpapersDialog by remember { mutableStateOf(false) }
+
+  BackHandler {
+    when {
+      pendingCropUri != null -> pendingCropUri = null
+      showTypographyPicker -> showTypographyPicker = false
+      showResetAllWallpapersDialog -> showResetAllWallpapersDialog = false
+      else -> onBack()
+    }
+  }
 
   val photoPicker =
     rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->

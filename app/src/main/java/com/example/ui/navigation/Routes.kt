@@ -42,6 +42,8 @@ sealed interface PdRoute {
 
   @Serializable data object NotificationSettings : PdRoute
 
+  @Serializable data object CallSettings : PdRoute
+
   @Serializable data object BlockedNumbers : PdRoute
 
   @Serializable data object ScheduledSms : PdRoute

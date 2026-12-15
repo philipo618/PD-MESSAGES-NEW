@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,6 +69,7 @@ fun UpdateScreen(
   onInstallApk: (File) -> Unit,
   onLater: () -> Unit,
 ) {
+  BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
   val release = updateState.availableRelease
   val status = updateState.status

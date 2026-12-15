@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,6 +107,14 @@ fun MultipleTextScreen(
   var showConfirmDialog by remember { mutableStateOf(false) }
   var isSubmitting by remember { mutableStateOf(false) }
   var focusedOperationId by remember { mutableStateOf<String?>(null) }
+
+  BackHandler {
+    if (showConfirmDialog) {
+      showConfirmDialog = false
+    } else {
+      onBack()
+    }
+  }
 
   var selectedByKey by remember(preselectedCandidates) {
     val map = LinkedHashMap<String, Categorizer.RecipientCandidate>()

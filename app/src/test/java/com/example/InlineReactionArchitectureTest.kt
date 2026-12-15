@@ -521,14 +521,19 @@ class InlineReactionArchitectureTest {
     val vm = MainViewModel(app)
     vm.refreshEnvironmentState()
     @Suppress("DEPRECATION")
-    val shadowSmsMgr = Shadows.shadowOf(SmsManager.getSmsManagerForSubscriptionId(7))
+    val smsMgr = SmsManager.getSmsManagerForSubscriptionId(7)
+    val shadowSmsMgr = Shadows.shadowOf(smsMgr)
     shadowSmsMgr.clearLastSentTextMessageParams()
+    shadowSmsMgr.clearLastSentMultipartTextMessageParams()
 
     // 1. Recipient is unverified (default false): MUST send ONLY readable SMS fallback, NEVER PD packet
     val targetMsg = app.smsRepository.observeMessagesForAddress(address).first().first()
     vm.toggleOrSetMessageReaction(address, targetMsg, "❤️")
-    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
-    val firstSentText = shadowSmsMgr.lastSentTextMessageParams.text
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null || shadowSmsMgr.lastSentMultipartTextMessageParams != null }
+    val firstSentText =
+      shadowSmsMgr.lastSentTextMessageParams?.text
+        ?: shadowSmsMgr.lastSentMultipartTextMessageParams?.parts?.joinToString("")
+        ?: ""
     assertFalse("Unverified recipient must NOT receive raw PD packet", ReactionProtocol.isRawPdReactionPayload(firstSentText))
     assertEquals("Reacted ❤️ to: \"Hello, how are you?\"", firstSentText)
     assertEquals("No local chat bubble for outgoing reaction", 1, app.smsRepository.observeMessagesForAddress(address).first().size)
@@ -590,9 +595,13 @@ class InlineReactionArchitectureTest {
 
     // 4. Now that thread is PD-compatible, reacting locally sends ONLY PD_REACT_V1 (not readable SMS)
     shadowSmsMgr.clearLastSentTextMessageParams()
+    shadowSmsMgr.clearLastSentMultipartTextMessageParams()
     vm.toggleOrSetMessageReaction(address, afterPd.first(), "😮")
-    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
-    val secondSentText = shadowSmsMgr.lastSentTextMessageParams.text
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null || shadowSmsMgr.lastSentMultipartTextMessageParams != null }
+    val secondSentText =
+      shadowSmsMgr.lastSentTextMessageParams?.text
+        ?: shadowSmsMgr.lastSentMultipartTextMessageParams?.parts?.joinToString("")
+        ?: ""
     assertTrue("Verified PD thread must send PD_REACT_V1 packet", ReactionProtocol.isRawPdReactionPayload(secondSentText))
     val parsedSentPd = ReactionProtocol.parsePdReactionPacket(secondSentText)
     assertNotNull(parsedSentPd)
@@ -601,10 +610,15 @@ class InlineReactionArchitectureTest {
 
     // Removing on verified PD thread sends REMOVE packet
     shadowSmsMgr.clearLastSentTextMessageParams()
+    shadowSmsMgr.clearLastSentMultipartTextMessageParams()
     val latestTarget = app.smsRepository.observeMessagesForAddress(address).first().first()
     vm.toggleOrSetMessageReaction(address, latestTarget, "😮")
-    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null }
-    val rmPacket = ReactionProtocol.parsePdReactionPacket(shadowSmsMgr.lastSentTextMessageParams.text)
+    waitUntil { shadowSmsMgr.lastSentTextMessageParams != null || shadowSmsMgr.lastSentMultipartTextMessageParams != null }
+    val thirdSentText =
+      shadowSmsMgr.lastSentTextMessageParams?.text
+        ?: shadowSmsMgr.lastSentMultipartTextMessageParams?.parts?.joinToString("")
+        ?: ""
+    val rmPacket = ReactionProtocol.parsePdReactionPacket(thirdSentText)
     assertNotNull(rmPacket)
     assertEquals(ReactionProtocol.ReactionOp.REMOVE, rmPacket!!.op)
     assertEquals("😮", rmPacket.emoji)
@@ -660,16 +674,16 @@ class InlineReactionArchitectureTest {
               `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
               `eventId` TEXT NOT NULL,
               `messageTrackingKey` TEXT NOT NULL,
-              `messageProviderId` INTEGER NOT NULL DEFAULT -1,
-              `threadId` INTEGER NOT NULL DEFAULT -1,
+              `messageProviderId` INTEGER NOT NULL,
+              `threadId` INTEGER NOT NULL,
               `addressKey` TEXT NOT NULL,
               `reactorKey` TEXT NOT NULL,
               `reactorName` TEXT NOT NULL,
               `emoji` TEXT NOT NULL,
               `isFromMe` INTEGER NOT NULL,
-              `targetPreview` TEXT NOT NULL DEFAULT '',
+              `targetPreview` TEXT NOT NULL,
               `timestamp` INTEGER NOT NULL,
-              `sourceProtocol` TEXT NOT NULL DEFAULT 'LOCAL'
+              `sourceProtocol` TEXT NOT NULL
             )"""
           )
           db.execSQL("CREATE INDEX IF NOT EXISTS `index_message_reactions_addressKey_messageTrackingKey` ON `message_reactions` (`addressKey`, `messageTrackingKey`)")
@@ -691,7 +705,7 @@ class InlineReactionArchitectureTest {
 
     val db1 =
       Room.databaseBuilder(app, PdDatabase::class.java, dbName)
-        .addMigrations(PdDatabase.MIGRATION_6_7)
+        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8)
         .allowMainThreadQueries()
         .build()
 
@@ -725,7 +739,7 @@ class InlineReactionArchitectureTest {
 
     val db2 =
       Room.databaseBuilder(app, PdDatabase::class.java, dbName)
-        .addMigrations(PdDatabase.MIGRATION_6_7)
+        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8)
         .allowMainThreadQueries()
         .build()
     val persisted = db2.messageReactionDao().getForMessageAndReactor("sms_99", "me")
@@ -740,7 +754,7 @@ class InlineReactionArchitectureTest {
   // =========================================================================
   @Test
   fun testH_regressionNormalSmsReplyThemesAndDeleteCleanup(): Unit = runBlocking {
-    val lightTheme = PdThemeCatalog.findById(PdThemeCatalog.BlueDefault.id)
+    val lightTheme = PdThemeCatalog.findById("blue")
     assertFalse(lightTheme.isDark)
 
     var deletedMsg: ChatMessage? = null
@@ -806,10 +820,10 @@ class InlineReactionArchitectureTest {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
       Shadows.shadowOf(Looper.getMainLooper()).idle()
-      if (condition()) break
+      if (condition()) return
       delay(25L)
+      Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
-    Shadows.shadowOf(Looper.getMainLooper()).idle()
   }
 
   private class FakeSmsContentProvider : ContentProvider() {
