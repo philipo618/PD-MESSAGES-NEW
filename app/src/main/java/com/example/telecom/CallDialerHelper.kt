@@ -9,14 +9,17 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.example.domain.Categorizer
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 sealed interface CallDispatchResult {
   data class PlacedViaTelecom(val formattedNumber: String) : CallDispatchResult
@@ -29,6 +32,19 @@ sealed interface CallDispatchResult {
 }
 
 object CallDialerHelper {
+
+  private const val CALL_DEBOUNCE_WINDOW_MS = 1800L
+  private val debounceLock = Any()
+
+  @Volatile private var lastDialedKey: String = ""
+  @Volatile private var lastDialedTimestampMs: Long = 0L
+
+  internal fun resetDebounceForTest() {
+    synchronized(debounceLock) {
+      lastDialedKey = ""
+      lastDialedTimestampMs = 0L
+    }
+  }
 
   fun isDefaultDialer(context: Context): Boolean {
     return try {
@@ -67,6 +83,22 @@ object CallDialerHelper {
     ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
       PackageManager.PERMISSION_GRANTED
 
+  fun hasReadCallLogPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+      PackageManager.PERMISSION_GRANTED
+
+  fun hasWriteCallLogPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALL_LOG) ==
+      PackageManager.PERMISSION_GRANTED
+
+  fun hasReadContactsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+      PackageManager.PERMISSION_GRANTED
+
+  fun hasWriteContactsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
+      PackageManager.PERMISSION_GRANTED
+
   fun hasAnswerPhoneCallsPermission(context: Context): Boolean =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) ==
@@ -74,6 +106,16 @@ object CallDialerHelper {
     } else {
       true
     }
+
+  fun hasTelephonyHardware(context: Context): Boolean =
+    runCatching {
+      context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+    }.getOrDefault(false)
+
+  fun isAirplaneModeOn(context: Context): Boolean =
+    runCatching {
+      Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+    }.getOrDefault(false)
 
   fun sanitizeDialNumber(raw: String): String {
     val trimmed = raw.trim()
@@ -87,6 +129,47 @@ object CallDialerHelper {
     return sb.toString()
   }
 
+  fun isEmergencyNumber(context: Context, rawNumber: String): Boolean {
+    val clean = sanitizeDialNumber(rawNumber)
+    if (clean.isBlank()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val telephony = context.getSystemService(TelephonyManager::class.java)
+      val platformResult =
+        runCatching { telephony?.isEmergencyNumber(clean) == true }.getOrDefault(false)
+      if (platformResult) return true
+    }
+    @Suppress("DEPRECATION")
+    return runCatching { PhoneNumberUtils.isEmergencyNumber(clean) }.getOrDefault(false)
+  }
+
+  fun isDialableNumber(context: Context, rawNumber: String): Boolean {
+    val clean = sanitizeDialNumber(rawNumber)
+    if (clean.isBlank()) return false
+    if (isEmergencyNumber(context, clean)) return true
+    val digits = clean.count { it.isDigit() }
+    val isMmiOrUssd = (clean.contains('*') || clean.contains('#')) && digits >= 1
+    return isMmiOrUssd || Categorizer.isValidRecipient(clean)
+  }
+
+  fun formatDisplayNumber(
+    context: Context,
+    rawNumber: String,
+    preferredCountryIso: String? = null,
+  ): String {
+    val trimmed = rawNumber.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.contains('*') || trimmed.contains('#')) return trimmed
+    val telephony = context.getSystemService(TelephonyManager::class.java)
+    val countryIso =
+      preferredCountryIso?.trim()?.takeIf { it.length == 2 }?.uppercase(Locale.US)
+        ?: telephony?.networkCountryIso?.trim()?.takeIf { it.length == 2 }?.uppercase(Locale.US)
+        ?: telephony?.simCountryIso?.trim()?.takeIf { it.length == 2 }?.uppercase(Locale.US)
+        ?: Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase(Locale.US)
+        ?: "US"
+    val formatted = runCatching { PhoneNumberUtils.formatNumber(trimmed, countryIso) }.getOrNull()
+    return formatted?.takeIf { it.isNotBlank() } ?: trimmed
+  }
+
   @SuppressLint("MissingPermission")
   fun placeCall(
     context: Context,
@@ -95,12 +178,56 @@ object CallDialerHelper {
     allowPermissionPrompt: Boolean = true,
   ): CallDispatchResult {
     val cleanNumber = sanitizeDialNumber(rawNumber)
-    if (cleanNumber.isBlank() || !Categorizer.isValidRecipient(rawNumber)) {
-      return CallDispatchResult.Failed("Phone number is invalid or not callable.")
+    if (!isDialableNumber(context, cleanNumber)) {
+      return CallDispatchResult.Failed("Phone number is invalid or too short to dial.")
+    }
+
+    val isEmergency = isEmergencyNumber(context, cleanNumber)
+    if (!isEmergency) {
+      if (!hasTelephonyHardware(context)) {
+        return CallDispatchResult.Failed("This device does not have cellular calling hardware.")
+      }
+      if (isAirplaneModeOn(context)) {
+        return CallDispatchResult.Failed("Airplane Mode is active. Turn off Airplane Mode to place calls.")
+      }
+      val simError = checkSimReadinessFailure(context, preferredSubId)
+      if (simError != null) {
+        return CallDispatchResult.Failed(simError)
+      }
+    }
+
+    val matchKey = Categorizer.matchKey(cleanNumber).ifBlank { cleanNumber }
+    val activePrimary = CallController.uiState.value.primaryCall
+    if (activePrimary != null &&
+      !activePrimary.state.isTerminal &&
+      (activePrimary.state == ManagedCallState.DIALING || activePrimary.state == ManagedCallState.CONNECTING) &&
+      Categorizer.matchKey(activePrimary.phoneNumber) == matchKey
+    ) {
+      return CallDispatchResult.Failed("Already dialing ${formatDisplayNumber(context, cleanNumber)}.")
+    }
+
+    val now = System.currentTimeMillis()
+    synchronized(debounceLock) {
+      if (lastDialedKey == matchKey && (now - lastDialedTimestampMs) < CALL_DEBOUNCE_WINDOW_MS) {
+        return CallDispatchResult.Failed("Call request already sent. Please wait a moment.")
+      }
+      lastDialedKey = matchKey
+      lastDialedTimestampMs = now
     }
 
     if (!hasCallPhonePermission(context)) {
+      if (isEmergency) {
+        return openSystemDialFallback(
+          context = context,
+          cleanNumber = cleanNumber,
+          reason = "Emergency number prepared in system dialer.",
+        )
+      }
       if (allowPermissionPrompt) {
+        synchronized(debounceLock) {
+          lastDialedKey = ""
+          lastDialedTimestampMs = 0L
+        }
         return CallDispatchResult.NeedsCallPermission(cleanNumber)
       }
       return openSystemDialFallback(
@@ -139,9 +266,49 @@ object CallDialerHelper {
       openSystemDialFallback(
         context = context,
         cleanNumber = cleanNumber,
-        reason = "Direct SIM call could not start automatically. Opened dialer.",
+        reason =
+          if (isEmergency) "Emergency call handed off to system emergency dialer."
+          else "Direct SIM call could not start automatically. Opened dialer.",
       )
     }
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun checkSimReadinessFailure(
+    context: Context,
+    preferredSubId: Int,
+  ): String? {
+    val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+    val telephony = context.getSystemService(TelephonyManager::class.java)
+    val hasPhoneState =
+      ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+        PackageManager.PERMISSION_GRANTED
+
+    if (hasPhoneState) {
+      val subManager = context.getSystemService(SubscriptionManager::class.java)
+      val activeSubs = runCatching { subManager?.activeSubscriptionInfoList.orEmpty() }.getOrDefault(emptyList())
+      val accounts =
+        if (hasCallPhonePermission(context)) {
+          runCatching { telecom?.callCapablePhoneAccounts.orEmpty() }.getOrDefault(emptyList())
+        } else {
+          emptyList()
+        }
+      if (activeSubs.isEmpty() && accounts.isEmpty()) {
+        val simState = runCatching { telephony?.simState ?: TelephonyManager.SIM_STATE_ABSENT }.getOrDefault(TelephonyManager.SIM_STATE_ABSENT)
+        if (simState != TelephonyManager.SIM_STATE_READY) {
+          return "No active SIM card detected. Insert or enable a SIM card to place calls."
+        }
+      }
+      if (preferredSubId > 0 && activeSubs.isNotEmpty() && activeSubs.none { it.subscriptionId == preferredSubId }) {
+        return "Selected SIM is no longer active. Choose another SIM to place this call."
+      }
+    } else {
+      val simState = runCatching { telephony?.simState ?: TelephonyManager.SIM_STATE_UNKNOWN }.getOrDefault(TelephonyManager.SIM_STATE_UNKNOWN)
+      if (simState == TelephonyManager.SIM_STATE_ABSENT) {
+        return "No SIM card detected. Insert a SIM card to place calls."
+      }
+    }
+    return null
   }
 
   fun openSystemDialFallback(
@@ -165,7 +332,7 @@ object CallDialerHelper {
           ?.packageName
       if (!externalPkg.isNullOrBlank()) {
         dialIntent.setPackage(externalPkg)
-      } else if (isDefaultDialer(context)) {
+      } else if (isDefaultDialer(context) || candidates.none { it.activityInfo?.packageName != context.packageName }) {
         return CallDispatchResult.Failed("No external dialer app is available on this device.")
       }
       context.startActivity(dialIntent)
@@ -190,15 +357,26 @@ object CallDialerHelper {
     return try {
       val accounts = telecom.callCapablePhoneAccounts
       val telephony = context.getSystemService(TelephonyManager::class.java)
+      val subManager = context.getSystemService(SubscriptionManager::class.java)
+      val targetSub =
+        runCatching { subManager?.activeSubscriptionInfoList.orEmpty() }
+          .getOrDefault(emptyList())
+          .firstOrNull { it.subscriptionId == preferredSubId }
+      val targetIccId = targetSub?.iccId?.trim().orEmpty()
+
       accounts.firstOrNull { handle ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && telephony != null) {
-          runCatching {
-            val tmForHandle = telephony.createForPhoneAccountHandle(handle)
-            tmForHandle?.subscriptionId == preferredSubId
-          }.getOrDefault(false)
-        } else {
-          handle.id.contains(preferredSubId.toString())
+          val byTm =
+            runCatching {
+              val tmForHandle = telephony.createForPhoneAccountHandle(handle)
+              tmForHandle?.subscriptionId == preferredSubId
+            }.getOrDefault(false)
+          if (byTm) return@firstOrNull true
         }
+        val handleId = handle.id.trim()
+        handleId == preferredSubId.toString() ||
+          handleId.contains(preferredSubId.toString()) ||
+          (targetIccId.isNotEmpty() && handleId.contains(targetIccId, ignoreCase = true))
       }
     } catch (_: Throwable) {
       null

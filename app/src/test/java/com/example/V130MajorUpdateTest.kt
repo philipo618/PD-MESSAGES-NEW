@@ -1006,7 +1006,7 @@ class V130MajorUpdateTest {
         MainContainerScreen(
           chatsContent = { Text("Inbox Body") },
           contactsContent = { Text("Contacts Body") },
-          themesContent = { Text("Themes Body") },
+          phoneContent = { Text("Phone Body") },
           settingsContent = { Text("Settings Body") },
         )
       }
@@ -1015,14 +1015,14 @@ class V130MajorUpdateTest {
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("tab_chats").assertIsDisplayed()
     composeRule.onNodeWithTag("tab_contacts").assertIsDisplayed()
-    composeRule.onNodeWithTag("tab_themes").assertIsDisplayed()
+    composeRule.onNodeWithTag("tab_phone").assertIsDisplayed()
     composeRule.onNodeWithTag("tab_settings").assertIsDisplayed()
 
     composeRule.onNodeWithTag("tab_contacts").performClick()
     composeRule.onNodeWithText("Contacts Body").assertIsDisplayed()
 
-    composeRule.onNodeWithTag("tab_themes").performClick()
-    composeRule.onNodeWithText("Themes Body").assertIsDisplayed()
+    composeRule.onNodeWithTag("tab_phone").performClick()
+    composeRule.onNodeWithText("Phone Body").assertIsDisplayed()
 
     composeRule.onNodeWithTag("tab_settings").performClick()
     composeRule.onNodeWithText("Settings Body").assertIsDisplayed()

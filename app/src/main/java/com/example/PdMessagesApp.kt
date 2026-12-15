@@ -8,6 +8,7 @@ import com.example.data.local.GroupAndBulkRepository
 import com.example.data.local.PdDatabase
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.WallpaperRepository
+import com.example.data.phone.PhoneRepository
 import com.example.data.sms.SmsRepository
 import com.example.telecom.CallController
 import com.example.telecom.CallNotificationHelper
@@ -35,6 +36,9 @@ class PdMessagesApp : Application() {
     private set
 
   lateinit var simManager: SimManager
+    private set
+
+  lateinit var phoneRepository: PhoneRepository
     private set
 
   lateinit var smsRepository: SmsRepository
@@ -65,6 +69,7 @@ class PdMessagesApp : Application() {
     contactsRepository = ContactsRepository(this)
     CallController.initialize(this, contactsRepository, database.contactAvatarDao())
     simManager = SimManager(this)
+    phoneRepository = PhoneRepository(this, contactsRepository, simManager)
     smsRepository =
       SmsRepository(
         context = this,

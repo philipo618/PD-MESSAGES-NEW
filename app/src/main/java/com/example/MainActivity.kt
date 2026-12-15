@@ -9,62 +9,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,6 +45,7 @@ import com.example.data.local.GroupSendResult
 import com.example.data.local.WallpaperRepository
 import com.example.domain.AvatarTarget
 import com.example.domain.ContactAvatarResolver
+import com.example.domain.PhoneSectionTab
 import com.example.telecom.CallDialerHelper
 import com.example.telecom.CallDispatchResult
 import com.example.telephony.ActiveChatTracker
@@ -110,6 +75,7 @@ import com.example.ui.screens.MainContainerScreen
 import com.example.ui.screens.MultipleTextScreen
 import com.example.ui.screens.NewMessageScreen
 import com.example.ui.screens.NotificationSettingsScreen
+import com.example.ui.screens.PhoneScreen
 import com.example.ui.screens.ScheduledSmsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShareRecipientScreen
@@ -161,6 +127,10 @@ private fun PdMessagesRoot(
   val preferences by vm.preferences.collectAsStateWithLifecycle()
   val conversations by vm.conversations.collectAsStateWithLifecycle()
   val contacts by vm.contacts.collectAsStateWithLifecycle()
+  val groupedContacts by vm.groupedContacts.collectAsStateWithLifecycle()
+  val callLogEntries by vm.callLogEntries.collectAsStateWithLifecycle()
+  val isLoadingCallLog by vm.isLoadingCallLog.collectAsStateWithLifecycle()
+  val callLogError by vm.callLogError.collectAsStateWithLifecycle()
   val customAvatarsByIdentity by vm.customAvatarsByIdentity.collectAsStateWithLifecycle()
   val customAvatarsByPhone by vm.customAvatarsByPhone.collectAsStateWithLifecycle()
   val activeSims by vm.activeSims.collectAsStateWithLifecycle()
@@ -172,6 +142,9 @@ private fun PdMessagesRoot(
   val isDefaultDialer by vm.isDefaultDialer.collectAsStateWithLifecycle()
   val hasSmsPermissions by vm.hasSmsPermissions.collectAsStateWithLifecycle()
   val hasContactsPermission by vm.hasContactsPermission.collectAsStateWithLifecycle()
+  val hasWriteContactsPermission by vm.hasWriteContactsPermission.collectAsStateWithLifecycle()
+  val hasReadCallLogPermission by vm.hasReadCallLogPermission.collectAsStateWithLifecycle()
+  val hasWriteCallLogPermission by vm.hasWriteCallLogPermission.collectAsStateWithLifecycle()
   val hasNotificationPermission by vm.hasNotificationPermission.collectAsStateWithLifecycle()
   val isAppUnlocked by vm.isAppUnlocked.collectAsStateWithLifecycle()
   val selectedCategory by vm.selectedCategory.collectAsStateWithLifecycle()
@@ -191,8 +164,11 @@ private fun PdMessagesRoot(
     }
 
   var activeAvatarTarget by remember { mutableStateOf<AvatarTarget?>(null) }
-  var pendingDialPromptNumber by remember { mutableStateOf<String?>(null) }
-  var showDialpadSheet by remember { mutableStateOf(false) }
+  var pendingDialPermissionNumber by remember { mutableStateOf<String?>(null) }
+  var pendingDialPreferredSubId by remember { mutableIntStateOf(-1) }
+  var phoneDialNumber by rememberSaveable { mutableStateOf("") }
+  var requestedMainTab by rememberSaveable { mutableStateOf<Int?>(null) }
+  var requestedPhoneSection by rememberSaveable { mutableStateOf<PhoneSectionTab?>(null) }
   var edgeLightingTriggerKey by remember { mutableLongStateOf(0L) }
   var isPreviewEdgeLighting by remember { mutableStateOf(false) }
 
@@ -200,7 +176,7 @@ private fun PdMessagesRoot(
   val navController = rememberNavController()
   val snackbarHostState = remember { SnackbarHostState() }
   val lifecycleOwner = LocalLifecycleOwner.current
-  val context = androidx.compose.ui.platform.LocalContext.current
+  val context = LocalContext.current
   val latestPrefs by rememberUpdatedState(preferences)
 
   fun safePopBackStack() {
@@ -329,10 +305,19 @@ private fun PdMessagesRoot(
         }
       }
       is PdLaunchTarget.OpenDialNumber -> {
-        pendingDialPromptNumber = target.phoneNumber
+        phoneDialNumber = CallDialerHelper.sanitizeDialNumber(target.phoneNumber)
+        requestedPhoneSection = PhoneSectionTab.KEYPAD
+        requestedMainTab = 2
+        if (!currentRoutePattern.contains("MainTabs")) {
+          navController.popBackStack<PdRoute.MainTabs>(inclusive = false)
+        }
       }
       PdLaunchTarget.OpenDialpad -> {
-        showDialpadSheet = true
+        requestedPhoneSection = PhoneSectionTab.KEYPAD
+        requestedMainTab = 2
+        if (!currentRoutePattern.contains("MainTabs")) {
+          navController.popBackStack<PdRoute.MainTabs>(inclusive = false)
+        }
       }
       PdLaunchTarget.OpenApplicationUpdate -> {
         vm.clearAppUpdateNotification()
@@ -357,6 +342,30 @@ private fun PdMessagesRoot(
       }
     }
 
+  val writeContactsPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      vm.refreshEnvironmentState()
+      if (!granted) {
+        vm.showNotice("Contacts write permission denied. You can use the System Contacts editor instead.")
+      }
+    }
+
+  val readCallLogPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      vm.refreshEnvironmentState()
+      if (!granted) {
+        vm.showNotice("Call Log permission denied. Recents will stay hidden until allowed.")
+      }
+    }
+
+  val writeCallLogPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      vm.refreshEnvironmentState()
+      if (!granted) {
+        vm.showNotice("Call Log modification permission denied.")
+      }
+    }
+
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
       vm.refreshEnvironmentState()
@@ -374,8 +383,10 @@ private fun PdMessagesRoot(
 
   val dialCallPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-      val num = pendingDialPromptNumber
-      pendingDialPromptNumber = null
+      val num = pendingDialPermissionNumber
+      val subId = pendingDialPreferredSubId
+      pendingDialPermissionNumber = null
+      pendingDialPreferredSubId = -1
       if (!num.isNullOrBlank()) {
         if (granted) {
           when (
@@ -383,7 +394,7 @@ private fun PdMessagesRoot(
               CallDialerHelper.placeCall(
                 context = context,
                 rawNumber = num,
-                preferredSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+                preferredSubId = subId.takeIf { it > 0 } ?: selectedSimOverride ?: preferences.defaultSubscriptionId,
                 allowPermissionPrompt = false,
               )
           ) {
@@ -395,7 +406,30 @@ private fun PdMessagesRoot(
           vm.showNotice("Call permission denied.")
         }
       }
+      vm.refreshEnvironmentState()
     }
+
+  fun dispatchPhoneCall(rawNumber: String, preferredSubId: Int = -1) {
+    val effectiveSub = preferredSubId.takeIf { it > 0 } ?: selectedSimOverride ?: preferences.defaultSubscriptionId
+    when (
+      val res =
+        CallDialerHelper.placeCall(
+          context = context,
+          rawNumber = rawNumber,
+          preferredSubId = effectiveSub,
+          allowPermissionPrompt = true,
+        )
+    ) {
+      is CallDispatchResult.NeedsCallPermission -> {
+        pendingDialPermissionNumber = rawNumber
+        pendingDialPreferredSubId = effectiveSub
+        dialCallPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+      }
+      is CallDispatchResult.OpenedDialerFallback -> vm.showNotice(res.reason)
+      is CallDispatchResult.Failed -> vm.showNotice(res.reason)
+      is CallDispatchResult.PlacedViaTelecom -> {}
+    }
+  }
 
   fun requestSmsPermissions() {
     val perms =
@@ -485,6 +519,8 @@ private fun PdMessagesRoot(
             val args = entry.toRoute<PdRoute.MainTabs>()
             MainContainerScreen(
               initialTab = args.initialTab,
+              requestedTab = requestedMainTab,
+              onConsumeRequestedTab = { requestedMainTab = null },
               chatsContent = { onSwitchTab ->
                 ChatsScreen(
                   conversations = conversations,
@@ -556,10 +592,13 @@ private fun PdMessagesRoot(
                     navController.navigate(PdRoute.ApplicationUpdate)
                   },
                   onOpenContacts = { onSwitchTab(1) },
-                  onOpenThemes = { onSwitchTab(2) },
+                  onOpenThemes = { navController.navigate(PdRoute.Themes) },
                   onOpenCallSettings = { navController.navigate(PdRoute.CallSettings) },
                   onOpenSmsSettings = { navController.navigate(PdRoute.SmsSettings) },
-                  onOpenDialpad = { showDialpadSheet = true },
+                  onOpenDialpad = {
+                    requestedPhoneSection = PhoneSectionTab.KEYPAD
+                    onSwitchTab(2)
+                  },
                 )
               },
               contactsContent = {
@@ -595,14 +634,54 @@ private fun PdMessagesRoot(
                   onShowNotice = vm::showNotice,
                 )
               },
-              themesContent = { onApplied ->
-                ThemesScreen(
-                  activeThemeId = preferences.themeId,
-                  showBackButton = false,
-                  onBack = {},
-                  onSelectTheme = vm::selectTheme,
-                  onOpenCustomization = { navController.navigate(PdRoute.Customization) },
-                  onApplyCompleted = onApplied,
+              phoneContent = {
+                PhoneScreen(
+                  dialNumber = phoneDialNumber,
+                  onDialNumberChange = { phoneDialNumber = it },
+                  requestedSection = requestedPhoneSection,
+                  onConsumeRequestedSection = { requestedPhoneSection = null },
+                  contacts = contacts,
+                  groupedContacts = groupedContacts,
+                  callLogEntries = callLogEntries,
+                  isLoadingCallLog = isLoadingCallLog,
+                  callLogError = callLogError,
+                  hasContactsPermission = hasContactsPermission,
+                  hasWriteContactsPermission = hasWriteContactsPermission,
+                  hasReadCallLogPermission = hasReadCallLogPermission,
+                  hasWriteCallLogPermission = hasWriteCallLogPermission,
+                  isDefaultDialer = isDefaultDialer,
+                  activeSims = activeSims,
+                  simEnvironmentState = simEnvironmentState,
+                  selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
+                  customAvatarsByIdentity = customAvatarsByIdentity,
+                  customAvatarsByPhone = customAvatarsByPhone,
+                  onSelectSim = vm::setSelectedSimOverride,
+                  onCallNumber = ::dispatchPhoneCall,
+                  onSendSms = { number ->
+                    navController.navigate(PdRoute.Conversation(address = number, threadId = -1L))
+                  },
+                  onRequestContactsPermission = {
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                  },
+                  onRequestWriteContactsPermission = {
+                    writeContactsPermissionLauncher.launch(Manifest.permission.WRITE_CONTACTS)
+                  },
+                  onRequestReadCallLogPermission = {
+                    readCallLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                  },
+                  onRequestWriteCallLogPermission = {
+                    writeCallLogPermissionLauncher.launch(Manifest.permission.WRITE_CALL_LOG)
+                  },
+                  onRequestDefaultDialer = ::requestDefaultDialerRole,
+                  onRefreshCallLog = vm::refreshCallLog,
+                  onDeleteCallLogEntry = vm::deleteCallLogEntry,
+                  onClearCallLog = vm::clearCallLog,
+                  onCheckDuplicateContact = vm::checkDuplicateContact,
+                  onSaveNewContact = vm::saveNewContact,
+                  onUpdateExistingContact = vm::updateExistingContact,
+                  onBlockNumber = vm::blockNumber,
+                  onOpenCallSettings = { navController.navigate(PdRoute.CallSettings) },
+                  onShowNotice = vm::showNotice,
                 )
               },
               settingsContent = {
@@ -1249,56 +1328,6 @@ private fun PdMessagesRoot(
       }
     }
 
-    pendingDialPromptNumber?.let { dialNum ->
-      AlertDialog(
-        onDismissRequest = { pendingDialPromptNumber = null },
-        title = { Text("Phone Number") },
-        text = { Text("Choose how to connect with $dialNum via PD MESSAGES.") },
-        confirmButton = {
-          Button(
-            onClick = {
-              when (
-                val res =
-                  CallDialerHelper.placeCall(
-                    context = context,
-                    rawNumber = dialNum,
-                    preferredSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
-                    allowPermissionPrompt = true,
-                  )
-              ) {
-                is CallDispatchResult.NeedsCallPermission -> {
-                  dialCallPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-                }
-                is CallDispatchResult.OpenedDialerFallback -> {
-                  pendingDialPromptNumber = null
-                  vm.showNotice(res.reason)
-                }
-                is CallDispatchResult.Failed -> {
-                  pendingDialPromptNumber = null
-                  vm.showNotice(res.reason)
-                }
-                is CallDispatchResult.PlacedViaTelecom -> {
-                  pendingDialPromptNumber = null
-                }
-              }
-            }
-          ) {
-            Text("Call")
-          }
-        },
-        dismissButton = {
-          TextButton(
-            onClick = {
-              pendingDialPromptNumber = null
-              navController.navigate(PdRoute.Conversation(address = dialNum, threadId = -1L))
-            }
-          ) {
-            Text("Send SMS")
-          }
-        },
-      )
-    }
-
     activeAvatarTarget?.let { target ->
       val identityKey =
         remember(target.contactId, target.contactLookupKey, target.address) {
@@ -1329,174 +1358,6 @@ private fun PdMessagesRoot(
         onRestoreAutomaticInitial = { vm.restoreAutomaticInitialAvatar(target) },
         onRemoveCustomAvatar = { vm.removeCustomAvatar(target) },
       )
-    }
-
-    if (showDialpadSheet) {
-      PdDialpadBottomSheet(
-        theme = activeTheme,
-        onDismiss = { showDialpadSheet = false },
-        onPlaceCall = { number ->
-          showDialpadSheet = false
-          pendingDialPromptNumber = number
-          when (
-            val res =
-              CallDialerHelper.placeCall(
-                context = context,
-                rawNumber = number,
-                preferredSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
-                allowPermissionPrompt = true,
-              )
-          ) {
-            is CallDispatchResult.NeedsCallPermission -> {
-              dialCallPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-            }
-            is CallDispatchResult.OpenedDialerFallback -> {
-              pendingDialPromptNumber = null
-              vm.showNotice(res.reason)
-            }
-            is CallDispatchResult.Failed -> {
-              pendingDialPromptNumber = null
-              vm.showNotice(res.reason)
-            }
-            is CallDispatchResult.PlacedViaTelecom -> {
-              pendingDialPromptNumber = null
-            }
-          }
-        },
-        onSendSms = { number ->
-          showDialpadSheet = false
-          navController.navigate(PdRoute.Conversation(address = number, threadId = -1L))
-        },
-      )
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PdDialpadBottomSheet(
-  theme: com.example.ui.theme.PdThemeSpec,
-  onDismiss: () -> Unit,
-  onPlaceCall: (String) -> Unit,
-  onSendSms: (String) -> Unit,
-) {
-  var number by remember { mutableStateOf("") }
-  val padRows =
-    listOf(
-      listOf("1" to "", "2" to "ABC", "3" to "DEF"),
-      listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-      listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-      listOf("*" to "", "0" to "+", "#" to ""),
-    )
-
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = theme.surface,
-    contentColor = theme.textPrimary,
-    modifier = Modifier.testTag("pd_dialpad_sheet"),
-  ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 22.dp, vertical = 10.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = number.ifBlank { "Enter phone number" },
-          fontFamily = FontFamily.SansSerif,
-          color = if (number.isBlank()) theme.textSecondary else theme.textPrimary,
-          fontSize = 24.sp,
-          fontWeight = FontWeight.Bold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f).testTag("dialpad_number_display"),
-        )
-        if (number.isNotEmpty()) {
-          IconButton(
-            onClick = { number = number.dropLast(1) },
-            modifier = Modifier.testTag("dialpad_backspace_btn"),
-          ) {
-            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete digit", tint = theme.textPrimary)
-          }
-        }
-      }
-
-      padRows.forEach { row ->
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-          row.forEach { (digit, letters) ->
-            Box(
-              modifier =
-                Modifier.size(64.dp)
-                  .clip(CircleShape)
-                  .background(theme.background)
-                  .border(1.dp, theme.cardBorder, CircleShape)
-                  .clickable { number += digit }
-                  .testTag("dialpad_key_$digit"),
-              contentAlignment = Alignment.Center,
-            ) {
-              Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                  text = digit,
-                  fontFamily = FontFamily.SansSerif,
-                  color = theme.textPrimary,
-                  fontSize = 21.sp,
-                  fontWeight = FontWeight.SemiBold,
-                )
-                if (letters.isNotEmpty()) {
-                  Text(
-                    text = letters,
-                    fontFamily = FontFamily.SansSerif,
-                    color = theme.textSecondary,
-                    fontSize = 9.sp,
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        TextButton(onClick = { number += "+" }) {
-          Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-        OutlinedButton(
-          onClick = { if (number.isNotBlank()) onSendSms(number) },
-          enabled = number.isNotBlank(),
-          shape = RoundedCornerShape(24.dp),
-          modifier = Modifier.weight(1f).testTag("dialpad_sms_btn"),
-        ) {
-          Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("SMS")
-        }
-        Button(
-          onClick = { if (number.isNotBlank()) onPlaceCall(number) },
-          enabled = number.isNotBlank(),
-          shape = RoundedCornerShape(24.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-          modifier = Modifier.weight(1f).testTag("dialpad_call_btn"),
-        ) {
-          Icon(Icons.Default.Call, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Call", color = Color.White, fontWeight = FontWeight.Bold)
-        }
-      }
     }
   }
 }

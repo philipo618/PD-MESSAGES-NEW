@@ -30,16 +30,19 @@ import com.example.data.local.ThreadPreferenceEntity
 import com.example.data.local.UserPreferences
 import com.example.domain.AvatarTarget
 import com.example.domain.BubbleStyleOption
+import com.example.domain.CallLogEntry
 import com.example.domain.Categorizer
 import com.example.domain.CharacterCounterMode
 import com.example.domain.ChatMessage
 import com.example.domain.ContactAvatarResolver
 import com.example.domain.ContactInfo
+import com.example.domain.ContactWriteResult
 import com.example.domain.ConversationCategory
 import com.example.domain.ConversationSummary
 import com.example.domain.CustomAvatarRecord
 import com.example.domain.DeliveryDisplayStyle
 import com.example.domain.GroupDeliveryMode
+import com.example.domain.GroupedContact
 import com.example.domain.MessageReactionItem
 import com.example.domain.ModernAvatarStyle
 import com.example.domain.ReactionProtocol
@@ -81,6 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val prefsRepo = app.preferencesRepository
   private val contactsRepo = app.contactsRepository
   private val simManager = app.simManager
+  private val phoneRepo = app.phoneRepository
   private val smsRepo = app.smsRepository
   private val smsEngine = app.smsEngine
   private val avatarRepo = app.contactAvatarRepository
@@ -105,6 +109,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
   val contacts: StateFlow<List<ContactInfo>> = contactsRepo.contacts
+
+  val groupedContacts: StateFlow<List<GroupedContact>> =
+    contactsRepo.contacts
+      .map { phoneRepo.groupContacts(it) }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList(),
+      )
+
+  val callLogEntries: StateFlow<List<CallLogEntry>> = phoneRepo.callLogEntries
+  val isLoadingCallLog: StateFlow<Boolean> = phoneRepo.isLoadingCallLog
+  val callLogError: StateFlow<String?> = phoneRepo.callLogError
 
   val customAvatarList: StateFlow<List<CustomAvatarRecord>> =
     avatarRepo.customAvatarsFlow.stateIn(
@@ -190,6 +207,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _hasContactsPermission = MutableStateFlow(contactsRepo.hasContactsPermission())
   val hasContactsPermission: StateFlow<Boolean> = _hasContactsPermission.asStateFlow()
 
+  private val _hasWriteContactsPermission = MutableStateFlow(phoneRepo.hasWriteContactsPermission())
+  val hasWriteContactsPermission: StateFlow<Boolean> = _hasWriteContactsPermission.asStateFlow()
+
+  private val _hasCallPhonePermission = MutableStateFlow(CallDialerHelper.hasCallPhonePermission(app))
+  val hasCallPhonePermission: StateFlow<Boolean> = _hasCallPhonePermission.asStateFlow()
+
+  private val _hasReadCallLogPermission = MutableStateFlow(phoneRepo.hasReadCallLogPermission())
+  val hasReadCallLogPermission: StateFlow<Boolean> = _hasReadCallLogPermission.asStateFlow()
+
+  private val _hasWriteCallLogPermission = MutableStateFlow(phoneRepo.hasWriteCallLogPermission())
+  val hasWriteCallLogPermission: StateFlow<Boolean> = _hasWriteCallLogPermission.asStateFlow()
+
   private val _hasNotificationPermission =
     MutableStateFlow(NotificationHelper.hasNotificationPermission(app))
   val hasNotificationPermission: StateFlow<Boolean> = _hasNotificationPermission.asStateFlow()
@@ -242,6 +271,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _isDefaultDialer.value = CallDialerHelper.isDefaultDialer(app)
     _hasSmsPermissions.value = smsEngine.hasReadSmsPermission() && smsEngine.hasSendSmsPermission()
     _hasContactsPermission.value = contactsRepo.hasContactsPermission()
+    _hasWriteContactsPermission.value = phoneRepo.hasWriteContactsPermission()
+    _hasCallPhonePermission.value = CallDialerHelper.hasCallPhonePermission(app)
+    _hasReadCallLogPermission.value = phoneRepo.hasReadCallLogPermission()
+    _hasWriteCallLogPermission.value = phoneRepo.hasWriteCallLogPermission()
     _hasNotificationPermission.value = NotificationHelper.hasNotificationPermission(app)
     simManager.startListening()
     if (smsEngine.hasReadSmsPermission()) {
@@ -250,6 +283,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     if (contactsRepo.hasContactsPermission()) {
       contactsRepo.startObserving()
       viewModelScope.launch { contactsRepo.refreshContacts() }
+    }
+    if (phoneRepo.hasReadCallLogPermission()) {
+      phoneRepo.startObserving()
+      viewModelScope.launch { phoneRepo.refreshCallLog() }
     }
     updateManager.refreshInstalledVersion()
   }
@@ -1789,10 +1826,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun refreshCallLog() {
+    viewModelScope.launch { phoneRepo.refreshCallLog() }
+  }
+
+  fun deleteCallLogEntry(entryId: Long) {
+    viewModelScope.launch {
+      val (_, msg) = phoneRepo.deleteCallLogEntry(entryId)
+      _uiNotice.value = msg
+    }
+  }
+
+  fun clearCallLog() {
+    viewModelScope.launch {
+      val (_, msg) = phoneRepo.clearCallLog()
+      _uiNotice.value = msg
+    }
+  }
+
+  fun checkDuplicateContact(phoneNumber: String): ContactInfo? =
+    phoneRepo.checkDuplicateContact(phoneNumber)
+
+  fun saveNewContact(
+    name: String,
+    phoneNumber: String,
+    phoneType: Int = android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+    allowDuplicate: Boolean = false,
+    onResult: (ContactWriteResult) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val res = phoneRepo.saveNewContact(name, phoneNumber, phoneType, allowDuplicate)
+      if (res is ContactWriteResult.Saved) _uiNotice.value = res.message
+      onResult(res)
+    }
+  }
+
+  fun updateExistingContact(
+    contactId: Long,
+    newName: String,
+    originalPhoneNumber: String,
+    newPhoneNumber: String,
+    phoneType: Int = android.provider.ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+    onResult: (ContactWriteResult) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val res =
+        phoneRepo.updateExistingContact(
+          contactId = contactId,
+          newName = newName,
+          originalPhoneNumber = originalPhoneNumber,
+          newPhoneNumber = newPhoneNumber,
+          phoneType = phoneType,
+        )
+      if (res is ContactWriteResult.Saved) _uiNotice.value = res.message
+      onResult(res)
+    }
+  }
+
   override fun onCleared() {
     super.onCleared()
     simManager.stopListening()
     smsRepo.stopObserving()
     contactsRepo.stopObserving()
+    phoneRepo.stopObserving()
   }
 }
