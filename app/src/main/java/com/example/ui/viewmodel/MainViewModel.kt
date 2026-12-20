@@ -616,6 +616,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateThemeAppearanceMode(mode) }
   }
 
+  fun recordRecentPickerEmoji(emoji: String) {
+    viewModelScope.launch { prefsRepo.recordRecentPickerEmoji(emoji) }
+  }
+
   fun updatePhoneCustomFontEnabled(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.updatePhoneCustomFontEnabled(enabled) }
   }

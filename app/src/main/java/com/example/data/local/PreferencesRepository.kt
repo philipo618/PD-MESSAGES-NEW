@@ -29,8 +29,8 @@ import kotlinx.coroutines.flow.map
 private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(name = "pd_messages_prefs")
 
 data class UserPreferences(
-  val themeId: String = PdThemeCatalog.BlueDefault.id,
-  val themeAppearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.SYSTEM,
+  val themeId: String = PdThemeCatalog.ChristmasMidnight.id,
+  val themeAppearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.CUSTOM,
   val defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   val fontSizeSp: Float = 15f,
   val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
@@ -63,6 +63,7 @@ data class UserPreferences(
   val receivedToneCustomUri: String = "",
   val receivedToneCustomLabel: String = "",
   val recentReactionEmojis: String = "❤️,👍,😂,😮,😢,🙏",
+  val recentPickerEmojis: String = "😂,😍,🥳,❤️,🎁,🎉,👍,🙏",
   val sendReactionsAsSms: Boolean = true,
   val edgeLightingEnabled: Boolean = true,
   val edgeLightingStyle: String = "theme",
@@ -106,6 +107,7 @@ class PreferencesRepository(private val context: Context) {
   private object Keys {
     val THEME_ID = stringPreferencesKey("theme_id")
     val THEME_APPEARANCE_MODE = stringPreferencesKey("theme_appearance_mode")
+    val THEME_MIGRATION_V131_COMPLETED = booleanPreferencesKey("theme_migration_v131_completed")
     val DEFAULT_AVATAR_STYLE = stringPreferencesKey("default_avatar_style")
     val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
     val FONT_STYLE = stringPreferencesKey("font_style")
@@ -138,6 +140,7 @@ class PreferencesRepository(private val context: Context) {
     val RECEIVED_TONE_CUSTOM_URI = stringPreferencesKey("received_tone_custom_uri")
     val RECEIVED_TONE_CUSTOM_LABEL = stringPreferencesKey("received_tone_custom_label")
     val RECENT_REACTION_EMOJIS = stringPreferencesKey("recent_reaction_emojis")
+    val RECENT_PICKER_EMOJIS = stringPreferencesKey("recent_picker_emojis")
     val SEND_REACTIONS_AS_SMS = booleanPreferencesKey("send_reactions_as_sms")
     val EDGE_LIGHTING_ENABLED = booleanPreferencesKey("edge_lighting_enabled")
     val EDGE_LIGHTING_STYLE = stringPreferencesKey("edge_lighting_style")
@@ -185,7 +188,7 @@ class PreferencesRepository(private val context: Context) {
         val legacyTone = (p[Keys.MESSAGE_TONE_STYLE] ?: "classic").takeIf { it in setOf("soft", "classic", "digital") } ?: "classic"
         val rawThemeId = p[Keys.THEME_ID]
         val resolvedThemeId =
-          if (rawThemeId.isNullOrBlank()) PdThemeCatalog.BlueDefault.id
+          if (rawThemeId.isNullOrBlank()) PdThemeCatalog.ChristmasMidnight.id
           else PdThemeCatalog.findById(rawThemeId).id
           UserPreferences(
             themeId = resolvedThemeId,
@@ -232,6 +235,7 @@ class PreferencesRepository(private val context: Context) {
             receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
             receivedToneCustomLabel = p[Keys.RECEIVED_TONE_CUSTOM_LABEL] ?: "",
             recentReactionEmojis = p[Keys.RECENT_REACTION_EMOJIS] ?: "❤️,👍,😂,😮,😢,🙏",
+            recentPickerEmojis = p[Keys.RECENT_PICKER_EMOJIS] ?: "😂,😍,🥳,❤️,🎁,🎉,👍,🙏",
             sendReactionsAsSms = p[Keys.SEND_REACTIONS_AS_SMS] ?: true,
             edgeLightingEnabled = p[Keys.EDGE_LIGHTING_ENABLED] ?: true,
             edgeLightingStyle = p[Keys.EDGE_LIGHTING_STYLE] ?: "theme",
@@ -278,11 +282,46 @@ class PreferencesRepository(private val context: Context) {
     context.pdDataStore.edit {
       it[Keys.THEME_ID] = PdThemeCatalog.findById(themeId).id
       it[Keys.THEME_APPEARANCE_MODE] = ThemeAppearanceMode.CUSTOM.id
+      it[Keys.THEME_MIGRATION_V131_COMPLETED] = true
     }
   }
 
   suspend fun updateThemeAppearanceMode(mode: ThemeAppearanceMode) {
-    context.pdDataStore.edit { it[Keys.THEME_APPEARANCE_MODE] = mode.id }
+    context.pdDataStore.edit {
+      it[Keys.THEME_APPEARANCE_MODE] = mode.id
+      it[Keys.THEME_MIGRATION_V131_COMPLETED] = true
+    }
+  }
+
+  /**
+   * One-time v1.3.1 default theme migration:
+   * - Upgrades existing v1.3.0 installs once to Christmas Midnight (`CUSTOM` mode) so every user
+   *   immediately experiences the new festive default regardless of prior theme.
+   * - Never touches any other preference, App Lock PIN, notification, SIM, or Official setting.
+   * - Sets `theme_migration_v131_completed = true` so subsequent user theme changes are preserved.
+   */
+  suspend fun runOneTimeThemeMigrationV131(): Boolean {
+    var migrated = false
+    context.pdDataStore.edit { prefs ->
+      val alreadyDone = prefs[Keys.THEME_MIGRATION_V131_COMPLETED] == true
+      if (!alreadyDone) {
+        prefs[Keys.THEME_ID] = PdThemeCatalog.ChristmasMidnight.id
+        prefs[Keys.THEME_APPEARANCE_MODE] = ThemeAppearanceMode.CUSTOM.id
+        prefs[Keys.THEME_MIGRATION_V131_COMPLETED] = true
+        migrated = true
+      }
+    }
+    return migrated
+  }
+
+  suspend fun recordRecentPickerEmoji(emoji: String) {
+    val clean = emoji.trim()
+    if (clean.isEmpty()) return
+    context.pdDataStore.edit { prefs ->
+      val existing = com.example.emoji.AnimatedEmojiCatalog.parseRecentCsv(prefs[Keys.RECENT_PICKER_EMOJIS])
+      val updated = (listOf(clean) + existing.filterNot { it == clean }).take(24)
+      prefs[Keys.RECENT_PICKER_EMOJIS] = updated.joinToString(",")
+    }
   }
 
   suspend fun updateDefaultAvatarStyle(style: ModernAvatarStyle) {
@@ -686,6 +725,23 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.EDGE_LIGHTING_STYLE] = restored.edgeLightingStyle
       it[Keys.AUTO_RETRIEVE_MMS] = restored.autoRetrieveMms
       it[Keys.CHAR_COUNTER_MODE] = restored.characterCounterMode.id
+    }
+  }
+
+  @androidx.annotation.VisibleForTesting
+  internal suspend fun clearForTest() {
+    context.pdDataStore.edit { it.clear() }
+  }
+
+  @androidx.annotation.VisibleForTesting
+  internal suspend fun seedLegacyThemeWithoutMigrationFlagForTest(
+    themeId: String,
+    mode: ThemeAppearanceMode,
+  ) {
+    context.pdDataStore.edit {
+      it[Keys.THEME_ID] = themeId
+      it[Keys.THEME_APPEARANCE_MODE] = mode.id
+      it.remove(Keys.THEME_MIGRATION_V131_COMPLETED)
     }
   }
 }

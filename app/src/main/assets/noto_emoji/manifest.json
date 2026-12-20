@@ -1,0 +1,479 @@
+{
+  "license": "CC-BY-4.0 (Google Noto Emoji Animation artwork) / Apache-2.0 (tooling & Lottie runtime)",
+  "assets": [
+    {
+      "emoji": "😂",
+      "codepoints": "1f602",
+      "name": "joy",
+      "category": "Smileys",
+      "assetFile": "noto_1f602.json",
+      "bytes": 59124
+    },
+    {
+      "emoji": "😍",
+      "codepoints": "1f60d",
+      "name": "heart_eyes",
+      "category": "Smileys",
+      "assetFile": "noto_1f60d.json",
+      "bytes": 42336
+    },
+    {
+      "emoji": "🥳",
+      "codepoints": "1f973",
+      "name": "partying_face",
+      "category": "Smileys",
+      "assetFile": "noto_1f973.json",
+      "bytes": 67877
+    },
+    {
+      "emoji": "😘",
+      "codepoints": "1f618",
+      "name": "kissing_heart",
+      "category": "Smileys",
+      "assetFile": "noto_1f618.json",
+      "bytes": 64904
+    },
+    {
+      "emoji": "😊",
+      "codepoints": "1f60a",
+      "name": "blush",
+      "category": "Smileys",
+      "assetFile": "noto_1f60a.json",
+      "bytes": 30013
+    },
+    {
+      "emoji": "😭",
+      "codepoints": "1f62d",
+      "name": "sob",
+      "category": "Smileys",
+      "assetFile": "noto_1f62d.json",
+      "bytes": 119550
+    },
+    {
+      "emoji": "😎",
+      "codepoints": "1f60e",
+      "name": "sunglasses",
+      "category": "Smileys",
+      "assetFile": "noto_1f60e.json",
+      "bytes": 25407
+    },
+    {
+      "emoji": "🤩",
+      "codepoints": "1f929",
+      "name": "star_struck",
+      "category": "Smileys",
+      "assetFile": "noto_1f929.json",
+      "bytes": 46757
+    },
+    {
+      "emoji": "🤣",
+      "codepoints": "1f923",
+      "name": "rofl",
+      "category": "Smileys",
+      "assetFile": "noto_1f923.json",
+      "bytes": 78237
+    },
+    {
+      "emoji": "🥰",
+      "codepoints": "1f970",
+      "name": "smiling_hearts",
+      "category": "Smileys",
+      "assetFile": "noto_1f970.json",
+      "bytes": 58353
+    },
+    {
+      "emoji": "😮",
+      "codepoints": "1f62e",
+      "name": "open_mouth",
+      "category": "Smileys",
+      "assetFile": "noto_1f62e.json",
+      "bytes": 18749
+    },
+    {
+      "emoji": "😢",
+      "codepoints": "1f622",
+      "name": "cry",
+      "category": "Smileys",
+      "assetFile": "noto_1f622.json",
+      "bytes": 47018
+    },
+    {
+      "emoji": "🤔",
+      "codepoints": "1f914",
+      "name": "thinking",
+      "category": "Smileys",
+      "assetFile": "noto_1f914.json",
+      "bytes": 68027
+    },
+    {
+      "emoji": "😴",
+      "codepoints": "1f634",
+      "name": "sleeping",
+      "category": "Smileys",
+      "assetFile": "noto_1f634.json",
+      "bytes": 24420
+    },
+    {
+      "emoji": "😇",
+      "codepoints": "1f607",
+      "name": "innocent",
+      "category": "Smileys",
+      "assetFile": "noto_1f607.json",
+      "bytes": 47770
+    },
+    {
+      "emoji": "😡",
+      "codepoints": "1f621",
+      "name": "rage",
+      "category": "Smileys",
+      "assetFile": "noto_1f621.json",
+      "bytes": 46289
+    },
+    {
+      "emoji": "🤗",
+      "codepoints": "1f917",
+      "name": "hugging",
+      "category": "Smileys",
+      "assetFile": "noto_1f917.json",
+      "bytes": 80181
+    },
+    {
+      "emoji": "😉",
+      "codepoints": "1f609",
+      "name": "wink",
+      "category": "Smileys",
+      "assetFile": "noto_1f609.json",
+      "bytes": 27737
+    },
+    {
+      "emoji": "❤️",
+      "codepoints": "2764",
+      "name": "red_heart",
+      "category": "Hearts",
+      "assetFile": "noto_2764.json",
+      "bytes": 8439
+    },
+    {
+      "emoji": "❤️‍🔥",
+      "codepoints": "2764_200d_1f525",
+      "name": "heart_on_fire",
+      "category": "Hearts",
+      "assetFile": "noto_2764_200d_1f525.json",
+      "bytes": 64140
+    },
+    {
+      "emoji": "💖",
+      "codepoints": "1f496",
+      "name": "sparkling_heart",
+      "category": "Hearts",
+      "assetFile": "noto_1f496.json",
+      "bytes": 34772
+    },
+    {
+      "emoji": "💕",
+      "codepoints": "1f495",
+      "name": "two_hearts",
+      "category": "Hearts",
+      "assetFile": "noto_1f495.json",
+      "bytes": 12457
+    },
+    {
+      "emoji": "💔",
+      "codepoints": "1f494",
+      "name": "broken_heart",
+      "category": "Hearts",
+      "assetFile": "noto_1f494.json",
+      "bytes": 87260
+    },
+    {
+      "emoji": "🔥",
+      "codepoints": "1f525",
+      "name": "fire",
+      "category": "Hearts",
+      "assetFile": "noto_1f525.json",
+      "bytes": 29358
+    },
+    {
+      "emoji": "✨",
+      "codepoints": "2728",
+      "name": "sparkles",
+      "category": "Hearts",
+      "assetFile": "noto_2728.json",
+      "bytes": 15584
+    },
+    {
+      "emoji": "💯",
+      "codepoints": "1f4af",
+      "name": "hundred",
+      "category": "Hearts",
+      "assetFile": "noto_1f4af.json",
+      "bytes": 66142
+    },
+    {
+      "emoji": "👍",
+      "codepoints": "1f44d",
+      "name": "thumbs_up",
+      "category": "Gestures",
+      "assetFile": "noto_1f44d.json",
+      "bytes": 40892
+    },
+    {
+      "emoji": "👏",
+      "codepoints": "1f44f",
+      "name": "clap",
+      "category": "Gestures",
+      "assetFile": "noto_1f44f.json",
+      "bytes": 138962
+    },
+    {
+      "emoji": "🙏",
+      "codepoints": "1f64f",
+      "name": "pray",
+      "category": "Gestures",
+      "assetFile": "noto_1f64f.json",
+      "bytes": 63630
+    },
+    {
+      "emoji": "👌",
+      "codepoints": "1f44c",
+      "name": "ok_hand",
+      "category": "Gestures",
+      "assetFile": "noto_1f44c.json",
+      "bytes": 44446
+    },
+    {
+      "emoji": "👋",
+      "codepoints": "1f44b",
+      "name": "wave",
+      "category": "Gestures",
+      "assetFile": "noto_1f44b.json",
+      "bytes": 94945
+    },
+    {
+      "emoji": "💪",
+      "codepoints": "1f4aa",
+      "name": "muscle",
+      "category": "Gestures",
+      "assetFile": "noto_1f4aa.json",
+      "bytes": 69765
+    },
+    {
+      "emoji": "✌️",
+      "codepoints": "270c",
+      "name": "victory",
+      "category": "Gestures",
+      "assetFile": "noto_270c.json",
+      "bytes": 111616
+    },
+    {
+      "emoji": "🎉",
+      "codepoints": "1f389",
+      "name": "party_popper",
+      "category": "Holiday",
+      "assetFile": "noto_1f389.json",
+      "bytes": 67875
+    },
+    {
+      "emoji": "🎁",
+      "codepoints": "1f381",
+      "name": "gift",
+      "category": "Holiday",
+      "assetFile": "noto_1f381.json",
+      "bytes": 73479
+    },
+    {
+      "emoji": "⛄",
+      "codepoints": "26c4",
+      "name": "snowman",
+      "category": "Holiday",
+      "assetFile": "noto_26c4.json",
+      "bytes": 39665
+    },
+    {
+      "emoji": "☃️",
+      "codepoints": "2603",
+      "name": "snowman_snow",
+      "category": "Holiday",
+      "assetFile": "noto_2603.json",
+      "bytes": 60022
+    },
+    {
+      "emoji": "❄️",
+      "codepoints": "2744",
+      "name": "snowflake",
+      "category": "Holiday",
+      "assetFile": "noto_2744.json",
+      "bytes": 138664
+    },
+    {
+      "emoji": "🌟",
+      "codepoints": "1f31f",
+      "name": "glowing_star",
+      "category": "Holiday",
+      "assetFile": "noto_1f31f.json",
+      "bytes": 73203
+    },
+    {
+      "emoji": "🎂",
+      "codepoints": "1f382",
+      "name": "birthday_cake",
+      "category": "Holiday",
+      "assetFile": "noto_1f382.json",
+      "bytes": 93106
+    },
+    {
+      "emoji": "🎈",
+      "codepoints": "1f388",
+      "name": "balloon",
+      "category": "Holiday",
+      "assetFile": "noto_1f388.json",
+      "bytes": 14095
+    },
+    {
+      "emoji": "🎶",
+      "codepoints": "1f3b6",
+      "name": "music_notes",
+      "category": "Holiday",
+      "assetFile": "noto_1f3b6.json",
+      "bytes": 12828
+    },
+    {
+      "emoji": "👍🏽",
+      "codepoints": "1f44d_1f3fd",
+      "name": "thumbs_up_medium",
+      "category": "Gestures",
+      "assetFile": "noto_1f44d_1f3fd.json",
+      "bytes": 40915
+    },
+    {
+      "emoji": "🙏🏽",
+      "codepoints": "1f64f_1f3fd",
+      "name": "pray_medium",
+      "category": "Gestures",
+      "assetFile": "noto_1f64f_1f3fd.json",
+      "bytes": 63655
+    },
+    {
+      "emoji": "🎊",
+      "codepoints": "1f38a",
+      "name": "confetti_ball",
+      "category": "Holiday",
+      "assetFile": "noto_1f38a.json",
+      "bytes": 122718
+    },
+    {
+      "emoji": "🥂",
+      "codepoints": "1f942",
+      "name": "clinking_glasses",
+      "category": "Holiday",
+      "assetFile": "noto_1f942.json",
+      "bytes": 94364
+    },
+    {
+      "emoji": "💐",
+      "codepoints": "1f490",
+      "name": "bouquet",
+      "category": "Hearts",
+      "assetFile": "noto_1f490.json",
+      "bytes": 96607
+    },
+    {
+      "emoji": "🌹",
+      "codepoints": "1f339",
+      "name": "rose",
+      "category": "Hearts",
+      "assetFile": "noto_1f339.json",
+      "bytes": 45174
+    },
+    {
+      "emoji": "🔔",
+      "codepoints": "1f514",
+      "name": "bell",
+      "category": "Holiday",
+      "assetFile": "noto_1f514.json",
+      "bytes": 36717
+    },
+    {
+      "emoji": "🎆",
+      "codepoints": "1f386",
+      "name": "fireworks",
+      "category": "Holiday",
+      "assetFile": "noto_1f386.json",
+      "bytes": 110210
+    },
+    {
+      "emoji": "⭐",
+      "codepoints": "2b50",
+      "name": "star",
+      "category": "Holiday",
+      "assetFile": "noto_2b50.json",
+      "bytes": 12057
+    },
+    {
+      "emoji": "😅",
+      "codepoints": "1f605",
+      "name": "sweat_smile",
+      "category": "Smileys",
+      "assetFile": "noto_1f605.json",
+      "bytes": 67751
+    },
+    {
+      "emoji": "😋",
+      "codepoints": "1f60b",
+      "name": "yum",
+      "category": "Smileys",
+      "assetFile": "noto_1f60b.json",
+      "bytes": 38167
+    },
+    {
+      "emoji": "😜",
+      "codepoints": "1f61c",
+      "name": "wink_tongue",
+      "category": "Smileys",
+      "assetFile": "noto_1f61c.json",
+      "bytes": 74487
+    },
+    {
+      "emoji": "🥺",
+      "codepoints": "1f97a",
+      "name": "pleading",
+      "category": "Smileys",
+      "assetFile": "noto_1f97a.json",
+      "bytes": 45677
+    },
+    {
+      "emoji": "🙌",
+      "codepoints": "1f64c",
+      "name": "raised_hands",
+      "category": "Gestures",
+      "assetFile": "noto_1f64c.json",
+      "bytes": 117526
+    },
+    {
+      "emoji": "🤝",
+      "codepoints": "1f91d",
+      "name": "handshake",
+      "category": "Gestures",
+      "assetFile": "noto_1f91d.json",
+      "bytes": 86930
+    },
+    {
+      "emoji": "❤️‍🩹",
+      "codepoints": "2764_200d_1fa79",
+      "name": "mending_heart",
+      "category": "Hearts",
+      "assetFile": "noto_2764_200d_1fa79.json",
+      "bytes": 100250
+    },
+    {
+      "emoji": "💋",
+      "codepoints": "1f48b",
+      "name": "kiss_mark",
+      "category": "Hearts",
+      "assetFile": "noto_1f48b.json",
+      "bytes": 11896
+    }
+  ],
+  "attributionUrl": "https://googlefonts.github.io/noto-emoji-animation/",
+  "sourceRepo": "https://github.com/googlefonts/noto-emoji"
+}

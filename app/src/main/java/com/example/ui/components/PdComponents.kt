@@ -107,57 +107,63 @@ fun PdGradientHeader(
   bottomContent: (@Composable () -> Unit)? = null,
 ) {
   val theme = LocalPdTheme.current
-  Column(
+  Box(
     modifier =
       Modifier.fillMaxWidth()
         .background(Brush.horizontalGradient(listOf(theme.headerStart, theme.headerEnd)))
-        .windowInsetsPadding(WindowInsets.statusBars)
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp),
-      verticalAlignment = Alignment.CenterVertically,
+    if (theme.isFestiveChristmas) {
+      ChristmasHeaderDecoration(modifier = Modifier.matchParentSize())
+    }
+    Column(
+      modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
     ) {
-      if (onBack != null) {
-        IconButton(
-          onClick = onBack,
-          modifier = Modifier.testTag("header_back_button"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
-            tint = theme.onHeader,
-          )
-        }
-      }
-      if (leadingContent != null) {
-        leadingContent()
-      }
-      Column(
-        modifier = Modifier.weight(1f).padding(horizontal = if (onBack == null && leadingContent == null) 12.dp else 4.dp)
+      Row(
+        modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = title,
-          color = theme.onHeader,
-          style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (!subtitle.isNullOrBlank()) {
+        if (onBack != null) {
+          IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("header_back_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Back",
+              tint = theme.onHeader,
+            )
+          }
+        }
+        if (leadingContent != null) {
+          leadingContent()
+        }
+        Column(
+          modifier = Modifier.weight(1f).padding(horizontal = if (onBack == null && leadingContent == null) 12.dp else 4.dp)
+        ) {
           Text(
-            text = subtitle,
-            color = theme.onHeader.copy(alpha = 0.82f),
-            style = MaterialTheme.typography.bodySmall,
+            text = title,
+            color = theme.onHeader,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          if (!subtitle.isNullOrBlank()) {
+            Text(
+              text = subtitle,
+              color = theme.onHeader.copy(alpha = 0.82f),
+              style = MaterialTheme.typography.bodySmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        if (actions != null) {
+          Row(verticalAlignment = Alignment.CenterVertically, content = actions)
         }
       }
-      if (actions != null) {
-        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+      if (bottomContent != null) {
+        bottomContent()
       }
-    }
-    if (bottomContent != null) {
-      bottomContent()
     }
   }
 }
@@ -477,9 +483,8 @@ fun ThemeSwatchCard(
       drawThemeArtwork(themeSpec = themeSpec, ambientAlpha = 1f)
     }
 
-    // Bottom dark/frosted pill label inside card matching mockup
-    val useDarkPill =
-      themeSpec.artworkStyle !in setOf(ThemeArtworkStyle.FLORAL_ELEGANCE, ThemeArtworkStyle.DIAMOND)
+    // Bottom dark/frosted pill label inside card matching modern showcase
+    val useDarkPill = themeSpec.artworkStyle != ThemeArtworkStyle.DIAMOND
     Box(
       modifier =
         Modifier.align(Alignment.BottomCenter)
@@ -488,7 +493,7 @@ fun ThemeSwatchCard(
             Brush.verticalGradient(
               listOf(
                 Color.Transparent,
-                if (useDarkPill) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.85f),
+                if (useDarkPill) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.88f),
               )
             )
           )
@@ -497,7 +502,7 @@ fun ThemeSwatchCard(
     ) {
       Text(
         text = themeSpec.name,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
         color = if (useDarkPill) Color.White else Color(0xFF0F172A),
         maxLines = 1,
         textAlign = TextAlign.Center,
@@ -511,17 +516,25 @@ fun ThemeSwatchCard(
           Modifier.align(Alignment.TopStart)
             .padding(6.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = 0.62f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .background(
+              if (themeSpec.isFestiveChristmas) Color(0xFF991B1B).copy(alpha = 0.92f)
+              else Color.Black.copy(alpha = 0.62f)
+            )
+            .border(
+              0.75.dp,
+              if (themeSpec.isFestiveChristmas) themeSpec.highlightGold.copy(alpha = 0.85f)
+              else Color.White.copy(alpha = 0.35f),
+              RoundedCornerShape(8.dp),
+            )
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .testTag("theme_default_badge_${themeSpec.id}"),
         contentAlignment = Alignment.Center,
       ) {
         Text(
           text = "Default",
-          color = Color.White,
+          color = if (themeSpec.isFestiveChristmas) Color(0xFFFEF3C7) else Color.White,
           fontSize = 9.sp,
-          fontWeight = FontWeight.SemiBold,
+          fontWeight = FontWeight.Bold,
           maxLines = 1,
         )
       }
@@ -566,6 +579,52 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
   )
 
   when (themeSpec.artworkStyle) {
+    ThemeArtworkStyle.CHRISTMAS_MIDNIGHT -> {
+      drawChristmasSwatchArtwork(ambientAlpha = ambientAlpha)
+    }
+
+    ThemeArtworkStyle.NIGHT_FOREST -> {
+      // Soft moonlight glow
+      val moonCenter = Offset(w * 0.72f, h * 0.24f)
+      drawCircle(
+        brush = Brush.radialGradient(listOf(Color(0xFF6EE7B7).copy(alpha = 0.45f), Color.Transparent)),
+        radius = w * 0.30f,
+        center = moonCenter,
+        alpha = ambientAlpha,
+      )
+      drawCircle(Color(0xFFECFDF5), radius = w * 0.11f, center = moonCenter, alpha = 0.90f * ambientAlpha)
+      // Distant misty ridge
+      val ridge1 =
+        Path().apply {
+          moveTo(0f, h * 0.66f)
+          lineTo(w * 0.28f, h * 0.48f)
+          lineTo(w * 0.58f, h * 0.62f)
+          lineTo(w * 0.85f, h * 0.46f)
+          lineTo(w, h * 0.58f)
+          lineTo(w, h)
+          lineTo(0f, h)
+          close()
+        }
+      drawPath(ridge1, color = Color(0xFF065F46).copy(alpha = 0.65f * ambientAlpha))
+      // Foreground forest silhouette
+      val ridge2 =
+        Path().apply {
+          moveTo(0f, h * 0.78f)
+          lineTo(w * 0.20f, h * 0.60f)
+          lineTo(w * 0.44f, h * 0.76f)
+          lineTo(w * 0.66f, h * 0.56f)
+          lineTo(w * 0.88f, h * 0.72f)
+          lineTo(w, h * 0.66f)
+          lineTo(w, h)
+          lineTo(0f, h)
+          close()
+        }
+      drawPath(ridge2, color = Color(0xFF022C22).copy(alpha = 0.92f * ambientAlpha))
+      listOf(Offset(w * 0.18f, h * 0.18f), Offset(w * 0.44f, h * 0.14f), Offset(w * 0.32f, h * 0.32f)).forEach { pt ->
+        drawCircle(Color(0xFFD1FAE5), radius = 1.5.dp.toPx(), center = pt, alpha = 0.78f * ambientAlpha)
+      }
+    }
+
     ThemeArtworkStyle.BLUE_WAVES,
     ThemeArtworkStyle.DARK_BLUE_WAVES,
     ThemeArtworkStyle.BLACK_WAVES -> {
@@ -589,31 +648,9 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
       drawPath(wave2, color = themeSpec.accent.copy(alpha = 0.22f * ambientAlpha))
     }
 
-    ThemeArtworkStyle.PINK_HEART -> {
-      drawCircle(Color.White.copy(alpha = 0.22f * ambientAlpha), radius = w * 0.18f, center = Offset(w * 0.22f, h * 0.24f))
-      drawCircle(Color.White.copy(alpha = 0.16f * ambientAlpha), radius = w * 0.12f, center = Offset(w * 0.78f, h * 0.30f))
-      drawCircle(Color.White.copy(alpha = 0.14f * ambientAlpha), radius = w * 0.15f, center = Offset(w * 0.68f, h * 0.74f))
-      val heart =
-        Path().apply {
-          val cx = w * 0.50f
-          val cy = h * 0.44f
-          val r = minOf(w, h) * 0.24f
-          moveTo(cx, cy + r * 0.95f)
-          cubicTo(cx - r * 1.45f, cy + r * 0.10f, cx - r * 0.95f, cy - r * 0.95f, cx, cy - r * 0.25f)
-          cubicTo(cx + r * 0.95f, cy - r * 0.95f, cx + r * 1.45f, cy + r * 0.10f, cx, cy + r * 0.95f)
-          close()
-        }
-      drawPath(
-        heart,
-        brush = Brush.verticalGradient(listOf(Color(0xFFFFE4F2), Color(0xFFF472B6))),
-        alpha = 0.92f * ambientAlpha,
-      )
-    }
-
     ThemeArtworkStyle.ROSE_GARDEN -> {
-      // Foliage & layered crimson rose blossoms
-      drawCircle(Color(0xFF14532D).copy(alpha = 0.65f * ambientAlpha), radius = w * 0.32f, center = Offset(w * 0.18f, h * 0.72f))
-      drawCircle(Color(0xFF166534).copy(alpha = 0.55f * ambientAlpha), radius = w * 0.28f, center = Offset(w * 0.84f, h * 0.68f))
+      drawCircle(Color(0xFF3F0D24).copy(alpha = 0.65f * ambientAlpha), radius = w * 0.32f, center = Offset(w * 0.18f, h * 0.72f))
+      drawCircle(Color(0xFF4C112B).copy(alpha = 0.55f * ambientAlpha), radius = w * 0.28f, center = Offset(w * 0.84f, h * 0.68f))
       val centers = listOf(Offset(w * 0.34f, h * 0.34f), Offset(w * 0.68f, h * 0.38f), Offset(w * 0.48f, h * 0.58f))
       centers.forEachIndexed { idx, c ->
         val rad = minOf(w, h) * (if (idx == 2) 0.20f else 0.17f)
@@ -621,32 +658,6 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
         drawCircle(Color(0xFFE11D48), radius = rad * 0.72f, center = Offset(c.x - rad * 0.08f, c.y - rad * 0.08f), alpha = 0.92f * ambientAlpha)
         drawCircle(Color(0xFFFB7185), radius = rad * 0.38f, center = c, alpha = 0.90f * ambientAlpha)
       }
-    }
-
-    ThemeArtworkStyle.PURPLE_ROYAL -> {
-      drawCircle(Color(0xFFA855F7).copy(alpha = 0.26f * ambientAlpha), radius = w * 0.42f, center = Offset(w * 0.5f, h * 0.42f))
-      // Golden Crown
-      val cx = w * 0.50f
-      val cy = h * 0.48f
-      val cw = w * 0.48f
-      val ch = h * 0.24f
-      val crown =
-        Path().apply {
-          moveTo(cx - cw * 0.45f, cy + ch * 0.45f)
-          lineTo(cx - cw * 0.52f, cy - ch * 0.30f)
-          lineTo(cx - cw * 0.22f, cy + ch * 0.05f)
-          lineTo(cx, cy - ch * 0.52f)
-          lineTo(cx + cw * 0.22f, cy + ch * 0.05f)
-          lineTo(cx + cw * 0.52f, cy - ch * 0.30f)
-          lineTo(cx + cw * 0.45f, cy + ch * 0.45f)
-          close()
-        }
-      drawPath(
-        crown,
-        brush = Brush.verticalGradient(listOf(Color(0xFFFEF08A), Color(0xFFD97706))),
-        alpha = ambientAlpha,
-      )
-      drawCircle(Color(0xFFFDE047), radius = w * 0.032f, center = Offset(cx, cy - ch * 0.56f), alpha = ambientAlpha)
     }
 
     ThemeArtworkStyle.GREEN_EMERALD -> {
@@ -666,16 +677,17 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
           close()
         }
       drawPath(leaf2, Color(0xFF10B981).copy(alpha = 0.52f * ambientAlpha))
+      // Luxury champagne-gold vein ribbon
       drawLine(
-        color = Color(0xFFA7F3D0).copy(alpha = 0.65f * ambientAlpha),
+        color = Color(0xFFF5C451).copy(alpha = 0.78f * ambientAlpha),
         start = Offset(w * 0.18f, h * 0.68f),
         end = Offset(w * 0.68f, h * 0.30f),
         strokeWidth = 2.dp.toPx(),
       )
+      drawCircle(Color(0xFFFDE68A), radius = 3.dp.toPx(), center = Offset(w * 0.68f, h * 0.30f), alpha = 0.85f * ambientAlpha)
     }
 
     ThemeArtworkStyle.SUNSET_GLOW -> {
-      // Glowing Sun + horizon reflection + palm silhouette
       drawCircle(
         brush = Brush.radialGradient(listOf(Color(0xFFFEF08A), Color(0xFFF97316).copy(alpha = 0f))),
         radius = w * 0.34f,
@@ -683,7 +695,6 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
         alpha = ambientAlpha,
       )
       drawCircle(Color(0xFFFEF08A), radius = w * 0.16f, center = Offset(w * 0.45f, h * 0.48f), alpha = 0.9f * ambientAlpha)
-      // Palm silhouette
       drawLine(Color(0xFF2D1609).copy(alpha = 0.75f * ambientAlpha), Offset(w * 0.76f, h * 0.86f), Offset(w * 0.66f, h * 0.32f), strokeWidth = 3.dp.toPx())
       for (ang in listOf(-150, -110, -40, 10, 45)) {
         val rad = ang * PI / 180.0
@@ -713,64 +724,7 @@ private fun DrawScope.drawThemeArtwork(themeSpec: PdThemeSpec, ambientAlpha: Flo
       drawCircle(Color.White.copy(alpha = 0.55f * ambientAlpha), radius = 2.dp.toPx(), center = Offset(w * 0.78f, h * 0.36f))
     }
 
-    ThemeArtworkStyle.AURORA -> {
-      val ribbon1 =
-        Path().apply {
-          moveTo(w * 0.12f, 0f)
-          cubicTo(w * 0.28f, h * 0.30f, w * 0.08f, h * 0.55f, w * 0.34f, h * 0.78f)
-          lineTo(w * 0.56f, h * 0.78f)
-          cubicTo(w * 0.34f, h * 0.50f, w * 0.54f, h * 0.25f, w * 0.42f, 0f)
-          close()
-        }
-      drawPath(
-        ribbon1,
-        brush = Brush.verticalGradient(listOf(Color(0xFFA7F3D0), Color(0xFF34D399), Color(0xFF8B5CF6))),
-        alpha = 0.68f * ambientAlpha,
-      )
-      val hill =
-        Path().apply {
-          moveTo(0f, h * 0.84f)
-          lineTo(w * 0.38f, h * 0.74f)
-          lineTo(w, h * 0.86f)
-          lineTo(w, h)
-          lineTo(0f, h)
-          close()
-        }
-      drawPath(hill, Color(0xFF040B1A).copy(alpha = 0.88f * ambientAlpha))
-    }
-
-    ThemeArtworkStyle.GOLD_LUXURY -> {
-      val ribbon =
-        Path().apply {
-          moveTo(0f, h * 0.70f)
-          cubicTo(w * 0.30f, h * 0.30f, w * 0.70f, h * 0.65f, w, h * 0.24f)
-        }
-      drawPath(ribbon, color = Color(0xFFFDE047).copy(alpha = 0.65f * ambientAlpha), style = Stroke(width = 3.dp.toPx()))
-      listOf(Offset(w * 0.28f, h * 0.34f), Offset(w * 0.66f, h * 0.28f), Offset(w * 0.52f, h * 0.58f)).forEach { pt ->
-        drawCircle(Color(0xFFFEF08A), radius = 3.5.dp.toPx(), center = pt, alpha = 0.90f * ambientAlpha)
-      }
-    }
-
-    ThemeArtworkStyle.FLORAL_ELEGANCE -> {
-      drawLine(
-        color = Color(0xFF6B9071).copy(alpha = 0.65f * ambientAlpha),
-        start = Offset(w * 0.20f, h * 0.78f),
-        end = Offset(w * 0.78f, h * 0.24f),
-        strokeWidth = 2.5.dp.toPx(),
-      )
-      val c = Offset(w * 0.52f, h * 0.44f)
-      val petalR = minOf(w, h) * 0.14f
-      for (i in 0 until 6) {
-        val a = i * (PI / 3.0)
-        val px = c.x + (cos(a) * petalR * 0.85f).toFloat()
-        val py = c.y + (sin(a) * petalR * 0.85f).toFloat()
-        drawCircle(Color(0xFFF9A8D4), radius = petalR * 0.72f, center = Offset(px, py), alpha = 0.92f * ambientAlpha)
-      }
-      drawCircle(Color(0xFFFDE047), radius = petalR * 0.42f, center = c, alpha = 0.95f * ambientAlpha)
-    }
-
     ThemeArtworkStyle.MIDNIGHT -> {
-      // Stars + glowing crescent moon + soft night cloud
       listOf(Offset(w * 0.20f, h * 0.22f), Offset(w * 0.78f, h * 0.26f), Offset(w * 0.66f, h * 0.44f), Offset(w * 0.30f, h * 0.42f)).forEach { pt ->
         drawCircle(Color(0xFFE0E7FF), radius = 1.6.dp.toPx(), center = pt, alpha = 0.85f * ambientAlpha)
       }
@@ -887,6 +841,9 @@ fun ChatWallpaperContainer(
               )
         )
       }
+    } else if (theme.isFestiveChristmas) {
+      ChristmasConversationBackdrop(showGreetingWatermark = true)
+      ChristmasSnowOverlay(density = 0.24f)
     } else {
       // Subtle ambient theme-matched backdrop on Theme Default wallpaper
       Canvas(modifier = Modifier.fillMaxSize()) {

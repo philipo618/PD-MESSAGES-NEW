@@ -533,12 +533,12 @@ class MasterPromptFeatureTest {
 
   @Test
   fun themeCatalogHas15ThemesAndPreviewDoesNotPersistUntilApplyClicked() {
-    assertEquals(15, PdThemeCatalog.allThemes.size)
-    assertEquals("blue", PdThemeCatalog.allThemes.first().id)
+    assertEquals(12, PdThemeCatalog.allThemes.size)
+    assertEquals("christmas_midnight", PdThemeCatalog.allThemes.first().id)
     assertEquals("Default", PdThemeCatalog.allThemes.first().subtitle)
-    assertTrue(PdThemeCatalog.allThemes.indexOfFirst { it.id == "galaxy" } > 0)
-    assertEquals("diamond", PdThemeCatalog.allThemes.last().id)
-    assertEquals("pink", PdThemeCatalog.findById("neon_rose").id)
+    assertTrue(PdThemeCatalog.allThemes.indexOfFirst { it.id == "purple_galaxy" } > 0)
+    assertEquals("pure_light", PdThemeCatalog.allThemes.last().id)
+    assertEquals("midnight_rose", PdThemeCatalog.findById("neon_rose").id)
 
     PdThemeCatalog.allThemes.forEach { spec ->
       assertNotEquals(spec.incomingBubble, spec.repliedIncomingBubble)
@@ -561,14 +561,14 @@ class MasterPromptFeatureTest {
       }
     }
 
-    composeRule.onNodeWithTag("theme_card_purple_royal").performScrollTo().performClick()
+    composeRule.onNodeWithTag("theme_card_purple_galaxy").performScrollTo().performClick()
     composeRule.waitForIdle()
     assertNull("Preview tap must NOT persist before Apply Theme", persistedThemeId)
     assertFalse(applyDone)
 
     composeRule.onNodeWithTag("apply_theme_button").performClick()
     composeRule.waitForIdle()
-    assertEquals("purple_royal", persistedThemeId)
+    assertEquals("purple_galaxy", persistedThemeId)
     assertTrue(applyDone)
   }
 

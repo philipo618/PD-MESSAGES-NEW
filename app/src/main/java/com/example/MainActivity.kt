@@ -1181,6 +1181,7 @@ private fun PdMessagesRoot(
               onReactToMessage = { msg, emoji ->
                 vm.toggleOrSetMessageReaction(args.address, msg, emoji)
               },
+              onRecordRecentPickerEmoji = vm::recordRecentPickerEmoji,
               onShowNotice = vm::showNotice,
             )
           }

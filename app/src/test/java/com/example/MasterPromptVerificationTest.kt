@@ -53,7 +53,7 @@ class MasterPromptVerificationTest {
     val prefs = repo.preferencesFlow.first()
     assertFalse("Custom Call Interface must default OFF", prefs.pdCallInterfaceEnabled)
     assertFalse("Phone Custom Font must default OFF", prefs.phoneCustomFontEnabled)
-    assertEquals(ThemeAppearanceMode.SYSTEM, prefs.themeAppearanceMode)
+    assertEquals(ThemeAppearanceMode.CUSTOM, prefs.themeAppearanceMode)
   }
 
   @Test
@@ -68,7 +68,7 @@ class MasterPromptVerificationTest {
     assertFalse(forcedLight.isDark)
     assertTrue(forcedDark.isDark)
 
-    assertEquals(15, PdThemeCatalog.allThemes.size)
+    assertEquals(12, PdThemeCatalog.allThemes.size)
     PdThemeCatalog.allThemes.forEach { spec ->
       val resolved = PdThemeCatalog.resolveEffectiveTheme(ThemeAppearanceMode.CUSTOM, spec.id, systemIsDark = false)
       assertEquals(spec.id, resolved.id)

@@ -100,6 +100,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -239,6 +240,7 @@ fun ConversationScreen(
   onUpdateNotificationSound: (soundUri: String?, soundLabel: String?) -> Unit = { _, _ -> },
   onRefreshContacts: () -> Unit = {},
   onReactToMessage: (message: ChatMessage, emoji: String) -> Unit = { _, _ -> },
+  onRecordRecentPickerEmoji: (String) -> Unit = {},
   onShowNotice: (String) -> Unit,
 ) {
   val theme = LocalPdTheme.current
@@ -849,6 +851,7 @@ fun ConversationScreen(
               }
             }
           }
+          val isListScrolling by remember { derivedStateOf { listState.isScrollInProgress } }
           LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -868,6 +871,7 @@ fun ConversationScreen(
                 inSelectionMode = selectedMessages.isNotEmpty(),
                 isSelected = isSelected,
                 isReactionHighlighted = isReactionTarget,
+                isScrolling = isListScrolling,
                 onSwipeReply = {
                   if (preferences.swipeToReplyEnabled && selectedMessages.isEmpty()) {
                     activeReplyTarget =
@@ -1013,26 +1017,22 @@ fun ConversationScreen(
       }
     }
 
-    // Quick Emoji Strip
+    // Offline Animated & Regular Emoji Picker Panel (inserts plain Unicode text into SMS draft)
     AnimatedVisibility(visible = showEmojiQuickBar) {
-      Row(
-        modifier =
-          Modifier.fillMaxWidth()
-            .background(theme.surface)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        listOf("😊", "👍", "❤️", "😂", "🙏", "🔥", "🎉", "👌").forEach { emoji ->
-          Text(
-            text = emoji,
-            fontSize = 22.sp,
-            modifier =
-              Modifier.clip(CircleShape)
-                .clickable { draftText += emoji }
-                .padding(6.dp),
-          )
-        }
-      }
+      com.example.ui.components.EmojiPickerPanel(
+        recentEmojisCsv = preferences.recentPickerEmojis,
+        onSelectEmoji = { emoji ->
+          draftText += emoji
+          onRecordRecentPickerEmoji(emoji)
+        },
+        onBackspace = {
+          if (draftText.isNotEmpty()) {
+            val lastCpStart = draftText.offsetByCodePoints(draftText.length, -1)
+            draftText = draftText.substring(0, lastCpStart)
+          }
+        },
+        onClose = { showEmojiQuickBar = false },
+      )
     }
 
     // Reply Preview Sheet
@@ -1981,6 +1981,7 @@ private fun SwipeableMessageBubble(
   inSelectionMode: Boolean = false,
   isSelected: Boolean = false,
   isReactionHighlighted: Boolean = false,
+  isScrolling: Boolean = false,
   onSwipeReply: () -> Unit,
   onLongPress: () -> Unit,
   onTapMessage: () -> Unit,
@@ -2133,6 +2134,7 @@ private fun SwipeableMessageBubble(
               messageTagId = message.id.toString(),
               isSelected = isSelected,
               isReactionHighlighted = isReactionHighlighted,
+              isPlaying = !isScrolling,
               onClick = { onTapMessage() },
               onLongClick = onLongPress,
               modifier =

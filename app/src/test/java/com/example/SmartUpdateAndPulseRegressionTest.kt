@@ -529,8 +529,9 @@ class SmartUpdateAndPulseRegressionTest {
 
     val themesToVerify =
       listOf(
+        PdThemeCatalog.ChristmasMidnight,
         PdThemeCatalog.BlueDefault,
-        PdThemeCatalog.GreenEmerald,
+        PdThemeCatalog.EmeraldLuxury,
         PdThemeCatalog.DarkBlue,
         PdThemeCatalog.Black,
       )

@@ -182,22 +182,17 @@ fun AnimatedEmojiBubble(
   messageTagId: String,
   isSelected: Boolean = false,
   isReactionHighlighted: Boolean = false,
+  isPlaying: Boolean = true,
   onClick: () -> Unit,
   onLongClick: () -> Unit,
   footerContent: @Composable () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val theme = LocalPdTheme.current
-  val context = LocalContext.current
-  val isReducedMotion =
-    remember(context) {
-      runCatching {
-        Settings.Global.getFloat(
-          context.contentResolver,
-          Settings.Global.ANIMATOR_DURATION_SCALE,
-          1f,
-        ) == 0f
-      }.getOrDefault(false)
+  val isReducedMotion = rememberReducedMotion()
+  val hasBundledLottie =
+    remember(emojis) {
+      emojis.any { com.example.emoji.AnimatedEmojiCatalog.findAssetForEmoji(it) != null }
     }
 
   val infiniteTransition = rememberInfiniteTransition(label = "standalone_emoji")
@@ -213,8 +208,8 @@ fun AnimatedEmojiBubble(
       label = "emoji_pulse",
     )
 
-  val fontSizeSp = if (emojis.size == 1) 52.sp else if (emojis.size == 2) 42.sp else 36.sp
-  val auraSize = if (emojis.size == 1) 74.dp else 56.dp
+  val emojiSizeDp = if (emojis.size == 1) 76.dp else if (emojis.size == 2) 56.dp else 46.dp
+  val auraSize = if (emojis.size == 1) 88.dp else 66.dp
 
   Column(
     modifier =
@@ -250,14 +245,24 @@ fun AnimatedEmojiBubble(
     }
 
     if (!replyToSnippet.isNullOrBlank()) {
-      val quoteBoxBg = if (theme.isDark) Color(0xCC251B42) else Color(0xEEF3EEFF)
-      val quoteAccent = if (theme.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED)
+      val quoteBoxBg =
+        when {
+          theme.isFestiveChristmas -> Color(0xCC0D3820)
+          theme.isDark -> Color(0xCC251B42)
+          else -> Color(0xEEF3EEFF)
+        }
+      val quoteAccent =
+        when {
+          theme.isFestiveChristmas -> theme.highlightGold
+          theme.isDark -> Color(0xFFC4B5FD)
+          else -> Color(0xFF7C3AED)
+        }
       Row(
         modifier =
           Modifier.widthIn(max = 260.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(quoteBoxBg)
-            .border(1.dp, quoteAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .border(1.dp, quoteAccent.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -284,17 +289,18 @@ fun AnimatedEmojiBubble(
       contentAlignment = Alignment.Center,
       modifier = Modifier.padding(vertical = 2.dp).testTag("animated_emoji_content_$messageTagId"),
     ) {
-      // Soft translucent glow aura behind standalone emojis (no bubble rectangle)
+      val auraPrimary = if (theme.isFestiveChristmas) theme.highlightGold else theme.primary
+      val auraSecondary = if (theme.isFestiveChristmas) theme.primary else theme.secondary
       Box(
         modifier =
           Modifier.size(width = auraSize * emojis.size.coerceAtLeast(1) * 0.85f, height = auraSize)
-            .scale(if (isReducedMotion) 1f else 0.92f + 0.14f * pulseProgress)
+            .scale(if (isReducedMotion || !isPlaying) 1f else 0.94f + 0.10f * pulseProgress)
             .clip(CircleShape)
             .background(
               Brush.radialGradient(
                 listOf(
-                  theme.primary.copy(alpha = 0.22f),
-                  theme.secondary.copy(alpha = 0.08f),
+                  auraPrimary.copy(alpha = if (theme.isFestiveChristmas) 0.24f else 0.20f),
+                  auraSecondary.copy(alpha = 0.09f),
                   Color.Transparent,
                 )
               )
@@ -307,23 +313,27 @@ fun AnimatedEmojiBubble(
       ) {
         emojis.forEachIndexed { idx, emoji ->
           val phaseFactor = if (idx % 2 == 0) pulseProgress else (1f - pulseProgress)
-          val itemScale = if (isReducedMotion) 1f else 0.96f + 0.12f * phaseFactor
-          val itemTranslationY = if (isReducedMotion) 0f else (0.5f - phaseFactor) * 7f
+          val applyFallbackTransform = !hasBundledLottie && !isReducedMotion && isPlaying
+          val itemScale = if (applyFallbackTransform) 0.96f + 0.10f * phaseFactor else 1f
+          val itemTranslationY = if (applyFallbackTransform) (0.5f - phaseFactor) * 6f else 0f
           val itemRotation =
-            if (isReducedMotion) 0f
-            else (phaseFactor - 0.5f) * (if (idx % 2 == 0) 6f else -6f)
+            if (applyFallbackTransform) (phaseFactor - 0.5f) * (if (idx % 2 == 0) 5f else -5f) else 0f
 
-          Text(
-            text = emoji,
-            fontSize = fontSizeSp,
+          Box(
             modifier =
               Modifier.graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
                 translationY = itemTranslationY
                 rotationZ = itemRotation
-              },
-          )
+              }
+          ) {
+            com.example.emoji.NotoAnimatedEmoji(
+              emoji = emoji,
+              size = emojiSizeDp,
+              isPlaying = isPlaying,
+            )
+          }
         }
       }
     }

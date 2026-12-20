@@ -103,8 +103,8 @@ class V130MajorUpdateTest {
 
   @Test
   fun versionMetadataIsBumpedToV130AndAppIdentityIsPreserved() {
-    assertEquals("1.3.0", BuildConfig.VERSION_NAME)
-    assertEquals(8, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.1", BuildConfig.VERSION_NAME)
+    assertEquals(9, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
     assertEquals("PD MESSAGES", context.getString(R.string.app_name))
     assertEquals("Inbox", context.getString(R.string.nav_chats))
@@ -939,7 +939,7 @@ class V130MajorUpdateTest {
   fun freshInstallPreferencesUseNonGalaxyDefaultsWhileKeepingGalaxySelectable(): Unit = runBlocking {
     val repo = PreferencesRepository(context)
     val fresh = repo.preferencesFlow.first()
-    assertEquals(PdThemeCatalog.BlueDefault.id, fresh.themeId)
+    assertEquals(PdThemeCatalog.ChristmasMidnight.id, fresh.themeId)
     assertEquals(ModernAvatarStyle.CLASSIC, fresh.defaultAvatarStyle)
     assertEquals(CallBackgroundOption.DEEP_OCEAN.id, fresh.callBackgroundId)
     assertFalse(fresh.pdCallInterfaceEnabled)
@@ -950,7 +950,7 @@ class V130MajorUpdateTest {
     repo.updateDefaultAvatarStyle(ModernAvatarStyle.GALAXY)
     repo.updateCallBackground(CallBackgroundOption.SPACE_EARTH.id)
     val updated = repo.preferencesFlow.first()
-    assertEquals("galaxy", updated.themeId)
+    assertEquals("purple_galaxy", updated.themeId)
     assertEquals(ModernAvatarStyle.GALAXY, updated.defaultAvatarStyle)
     assertEquals(CallBackgroundOption.SPACE_EARTH.id, updated.callBackgroundId)
   }

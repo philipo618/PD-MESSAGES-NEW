@@ -41,7 +41,7 @@ fun parseOptionalHexColor(hex: String?): Color? {
   }.getOrNull()
 }
 
-val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.BlueDefault }
+val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.ChristmasMidnight }
 val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
 val LocalPdDefaultAvatarStyle = staticCompositionLocalOf { ModernAvatarStyle.DEFAULT }
 val LocalPdPhoneTypography = staticCompositionLocalOf { PhoneTypographySpec() }
@@ -64,7 +64,7 @@ val PdShapes =
 
 @Composable
 fun PdMessagesTheme(
-  pdTheme: PdThemeSpec = PdThemeCatalog.BlueDefault,
+  pdTheme: PdThemeSpec = PdThemeCatalog.ChristmasMidnight,
   fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
   fontWeightOption: FontWeightOption = FontWeightOption.REGULAR,
   fontSizeSp: Float = 15f,

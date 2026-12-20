@@ -102,6 +102,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -125,6 +126,8 @@ import com.example.domain.ConversationCategory
 import com.example.domain.ConversationSummary
 import com.example.domain.CustomAvatarRecord
 import com.example.domain.MessageStatus
+import com.example.ui.components.ChristmasHeaderDecoration
+import com.example.ui.components.ChristmasInboxFooterAccent
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.GroupAvatar
 import com.example.ui.components.PdDateFormatter
@@ -264,16 +267,21 @@ fun ChatsScreen(
   Box(modifier = Modifier.fillMaxSize().background(theme.background)) {
     Column(modifier = Modifier.fillMaxSize()) {
       // Header + Pill Tabs matching Reference Screen A
-      Column(
+      Box(
         modifier =
           Modifier.fillMaxWidth()
             .background(Brush.horizontalGradient(listOf(theme.headerStart, theme.headerEnd)))
-            .windowInsetsPadding(WindowInsets.statusBars)
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
+        if (theme.isFestiveChristmas) {
+          ChristmasHeaderDecoration(modifier = Modifier.matchParentSize())
+        }
+        Column(
+          modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)
         ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
           if (isSearchActive) {
             OutlinedTextField(
               value = searchQuery,
@@ -482,6 +490,7 @@ fun ChatsScreen(
                   color =
                     when {
                       selected && theme.isDark -> Color.White
+                      selected && theme.onHeader.luminance() < 0.5f -> Color.White
                       selected -> theme.primary
                       else -> theme.onHeader.copy(alpha = 0.88f)
                     },
@@ -493,6 +502,7 @@ fun ChatsScreen(
               }
             }
           }
+        }
         }
       }
 
@@ -1221,6 +1231,12 @@ fun ChatsScreen(
           }
         }
       }
+    }
+
+    if (theme.isFestiveChristmas) {
+      ChristmasInboxFooterAccent(
+        modifier = Modifier.align(Alignment.BottomCenter)
+      )
     }
 
     // Floating Action Button matching Reference Screen 1

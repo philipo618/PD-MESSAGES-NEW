@@ -128,6 +128,8 @@ class PdMessagesApp : Application() {
     UpdateCheckWorker.schedulePeriodic(this)
     OfficialAnnouncementSyncWorker.schedulePeriodic(this)
     appScope.launch {
+      preferencesRepository.runOneTimeThemeMigrationV131()
+      com.example.emoji.AnimatedEmojiCatalog.ensureLoaded(this@PdMessagesApp)
       groupAndBulkRepository.reconcileInterruptedQueuesOnStartup()
     }
   }

@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.pdmessages.pdxsmq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 8
-    versionName = "1.3.0"
+    versionCode = 9
+    versionName = "1.3.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -109,6 +109,7 @@ dependencies {
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
+  implementation(libs.lottie.compose)
   implementation(libs.kotlinx.serialization.json)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
