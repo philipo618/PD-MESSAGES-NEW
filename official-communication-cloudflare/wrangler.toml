@@ -13,7 +13,7 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "pd-messages-official"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "3593176d-1baa-43c3-b7d6-635748b7cf1d"
 
 # NEVER put passwords in this file!
 # Store your PBKDF2 hash as a Cloudflare Secret:
