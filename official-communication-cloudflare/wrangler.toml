@@ -1,0 +1,20 @@
+name = "pd-messages-official"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+# Static responsive Admin Dashboard (HTML/CSS/JS) served free from the same Worker.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Permanent Free D1 SQLite Database (no credit card, no 30-day expiry).
+# Replace database_id below after running: npx wrangler d1 create pd-messages-official
+[[d1_databases]]
+binding = "DB"
+database_name = "pd-messages-official"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# NEVER put passwords in this file!
+# Store your PBKDF2 hash as a Cloudflare Secret:
+#   npx wrangler secret put ADMIN_PASSWORD_HASH

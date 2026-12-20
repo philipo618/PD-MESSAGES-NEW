@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PD MESSAGES — Official Communication Admin</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">PD</div>
+      <div>
+        <h1>PD MESSAGES Official</h1>
+        <p class="subtitle">Communication Center • Password-only Owner Access (Cloudflare D1)</p>
+      </div>
+    </div>
+    <div id="topbarActions" class="topbar-actions hidden">
+      <button id="refreshBtn" class="btn btn-outline" type="button">Refresh</button>
+      <button id="openPasswordModalBtn" class="btn btn-outline" type="button">Change Password</button>
+      <button id="logoutBtn" class="btn btn-danger" type="button">Sign Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="loginCard" class="card auth-card">
+      <h2>Owner Sign In</h2>
+      <p class="muted">Enter your admin password. No username or email is required. Session tokens stay in memory only and expire automatically.</p>
+      <form id="loginForm" autocomplete="off">
+        <label for="loginPassword">Admin Password</label>
+        <input id="loginPassword" type="password" required placeholder="Enter admin password" />
+        <p id="loginError" class="error hidden"></p>
+        <button class="btn btn-primary full" type="submit">Unlock Admin Dashboard</button>
+      </form>
+    </section>
+
+    <section id="dashboard" class="hidden">
+      <div class="stats-grid">
+        <div class="stat-card"><span id="statPublished" class="stat-value">0</span><span class="stat-label">Published</span></div>
+        <div class="stat-card"><span id="statScheduled" class="stat-value">0</span><span class="stat-label">Scheduled</span></div>
+        <div class="stat-card"><span id="statDraft" class="stat-value">0</span><span class="stat-label">Drafts</span></div>
+        <div class="stat-card"><span id="statReads" class="stat-value">0</span><span class="stat-label">Reads</span></div>
+        <div class="stat-card"><span id="statDeliveries" class="stat-value">0</span><span class="stat-label">Deliveries</span></div>
+      </div>
+
+      <section class="card profile-card">
+        <div class="card-header">
+          <h2>Channel Profile &amp; Picture</h2>
+        </div>
+        <div class="profile-row">
+          <div class="profile-avatar-wrap">
+            <img id="profileAvatarPreview" class="profile-avatar hidden" alt="Official channel avatar" />
+            <div id="profileAvatarFallback" class="profile-avatar-fallback">PD</div>
+          </div>
+          <div class="profile-fields">
+            <div class="row-2">
+              <div>
+                <label for="profileNameInput">Official Channel Name</label>
+                <input id="profileNameInput" type="text" maxlength="48" placeholder="PD MESSAGES OFFICIAL" />
+              </div>
+              <div>
+                <label for="profileUrlInput">Avatar Image URL (optional, https://)</label>
+                <input id="profileUrlInput" type="url" placeholder="https://example.com/logo.png" />
+              </div>
+            </div>
+            <div class="profile-actions">
+              <label class="btn btn-outline file-btn" for="profileFileInput">Upload Photo (PNG/JPG/WebP, max 512 KB)</label>
+              <input id="profileFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <button id="saveProfileBtn" class="btn btn-primary" type="button">Save Profile</button>
+              <button id="resetAvatarBtn" class="btn btn-outline" type="button">Reset Picture</button>
+            </div>
+            <p id="profileNotice" class="notice hidden"></p>
+            <p id="profileError" class="error hidden"></p>
+          </div>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="card">
+          <div class="card-header">
+            <h2 id="composerTitle">Compose Announcement</h2>
+            <button id="cancelEditBtn" class="btn btn-outline btn-sm hidden" type="button">Cancel Edit</button>
+          </div>
+          <form id="composerForm">
+            <label for="titleInput">Title</label>
+            <input id="titleInput" type="text" maxlength="160" required placeholder="Announcement title" />
+
+            <label for="bodyInput">Message Body (plain text, HTML stripped automatically)</label>
+            <textarea id="bodyInput" rows="5" maxlength="4000" required placeholder="Write an official message to PD MESSAGES users..."></textarea>
+
+            <div class="row-3">
+              <div>
+                <label for="categorySelect">Category</label>
+                <select id="categorySelect">
+                  <option value="ANNOUNCEMENT">Announcement</option>
+                  <option value="FEATURE">Feature</option>
+                  <option value="SECURITY">Security</option>
+                  <option value="MAINTENANCE">Maintenance</option>
+                  <option value="RELEASE_NOTE">Release Info</option>
+                  <option value="SUPPORT">Support</option>
+                </select>
+              </div>
+              <div>
+                <label for="prioritySelect">Priority</label>
+                <select id="prioritySelect">
+                  <option value="NORMAL">Normal</option>
+                  <option value="LOW">Low</option>
+                  <option value="HIGH">High</option>
+                  <option value="URGENT">Urgent</option>
+                </select>
+              </div>
+              <div>
+                <label for="audienceSelect">Audience</label>
+                <select id="audienceSelect">
+                  <option value="ALL">All Users</option>
+                  <option value="ANDROID_APP">Android App</option>
+                  <option value="BETA">Beta</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div>
+                <label for="attachmentInput">Image URL (optional, https://)</label>
+                <input id="attachmentInput" type="url" placeholder="https://example.com/banner.png" />
+              </div>
+              <div>
+                <label for="actionUrlInput">Action Link URL (optional, https://)</label>
+                <input id="actionUrlInput" type="url" placeholder="https://example.com/notes" />
+              </div>
+            </div>
+
+            <div class="row-2">
+              <div>
+                <label for="actionLabelInput">Action Button Label</label>
+                <input id="actionLabelInput" type="text" maxlength="48" placeholder="Learn more" />
+              </div>
+              <div>
+                <label for="scheduleInput">Schedule Time (optional)</label>
+                <input id="scheduleInput" type="datetime-local" />
+              </div>
+            </div>
+
+            <label class="checkbox-row">
+              <input id="pinnedCheckbox" type="checkbox" />
+              <span>Pin to top of PD MESSAGES OFFICIAL</span>
+            </label>
+
+            <p id="composerNotice" class="notice hidden"></p>
+            <p id="composerError" class="error hidden"></p>
+
+            <div class="action-bar">
+              <button id="previewBtn" class="btn btn-outline" type="button">Preview</button>
+              <button id="saveDraftBtn" class="btn btn-outline" type="button">Save Draft / Schedule</button>
+              <button id="publishBtn" class="btn btn-success" type="submit">Publish Now</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2>History</h2>
+            <select id="historyFilter" aria-label="Filter announcements by status">
+              <option value="">All Statuses</option>
+              <option value="PUBLISHED">Published</option>
+              <option value="SCHEDULED">Scheduled</option>
+              <option value="DRAFT">Draft</option>
+              <option value="FAILED">Failed</option>
+              <option value="ARCHIVED">Archived</option>
+            </select>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="previewDialog" class="dialog">
+    <h3 id="previewTitle"></h3>
+    <p id="previewMeta" class="muted"></p>
+    <p id="previewBody" class="preview-body"></p>
+    <div class="dialog-actions">
+      <button id="closePreviewBtn" class="btn btn-primary" type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="passwordDialog" class="dialog">
+    <h3>Change Admin Password</h3>
+    <form id="changePasswordForm">
+      <label for="currentPwd">Current Password</label>
+      <input id="currentPwd" type="password" required />
+      <label for="newPwd">New Password (min 8 chars)</label>
+      <input id="newPwd" type="password" minlength="8" required />
+      <label for="confirmPwd">Confirm New Password</label>
+      <input id="confirmPwd" type="password" minlength="8" required />
+      <p id="passwordError" class="error hidden"></p>
+      <div class="dialog-actions">
+        <button id="closePasswordBtn" class="btn btn-outline" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Update Password</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

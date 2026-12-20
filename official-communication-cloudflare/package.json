@@ -1,0 +1,17 @@
+{
+  "name": "pd-messages-official-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Free, always-on Cloudflare Workers + D1 backend and Admin Website for PD MESSAGES OFFICIAL.",
+  "scripts": {
+    "test": "node --test worker.test.js",
+    "hash-password": "node scripts/hash-password.js",
+    "dev": "npx wrangler dev",
+    "db:init": "npx wrangler d1 execute pd-messages-official --remote --file=schema.sql",
+    "deploy": "npx wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
