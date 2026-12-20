@@ -705,7 +705,7 @@ class InlineReactionArchitectureTest {
 
     val db1 =
       Room.databaseBuilder(app, PdDatabase::class.java, dbName)
-        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8)
+        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8, PdDatabase.MIGRATION_8_9)
         .allowMainThreadQueries()
         .build()
 
@@ -739,7 +739,7 @@ class InlineReactionArchitectureTest {
 
     val db2 =
       Room.databaseBuilder(app, PdDatabase::class.java, dbName)
-        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8)
+        .addMigrations(PdDatabase.MIGRATION_6_7, PdDatabase.MIGRATION_7_8, PdDatabase.MIGRATION_8_9)
         .allowMainThreadQueries()
         .build()
     val persisted = db2.messageReactionDao().getForMessageAndReactor("sms_99", "me")

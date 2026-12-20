@@ -61,8 +61,15 @@ import com.example.telephony.NotificationHelper
 import com.example.telephony.ScheduledSmsWorker
 import com.example.telephony.SimEnvironmentState
 import com.example.telephony.SmsSendResult
+import com.example.official.AdminAnnouncementDraft
+import com.example.official.AdminSessionState
+import com.example.official.OfficialApiResult
+import com.example.official.OfficialSanitizer
+import com.example.official.OfficialSyncStatus
+import com.example.data.local.OfficialAnnouncementEntity
 import com.example.ui.theme.FontStyleOption
 import com.example.ui.theme.FontWeightOption
+import com.example.ui.theme.ThemeAppearanceMode
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +78,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -91,8 +100,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val wallpaperRepo = app.wallpaperRepository
   private val groupAndBulkRepo = app.groupAndBulkRepository
   private val updateManager = app.updateManager
+  private val officialRepo = app.officialCommunicationRepository
 
   val updateState: StateFlow<UpdateUiState> = updateManager.uiState
+
+  val officialAnnouncements: StateFlow<List<OfficialAnnouncementEntity>> =
+    officialRepo.observeVisibleAnnouncements().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = emptyList(),
+    )
+
+  val officialUnreadCount: StateFlow<Int> =
+    officialRepo.observeUnreadCount().stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = 0,
+    )
+
+  val officialSyncStatus: StateFlow<OfficialSyncStatus> = officialRepo.syncStatus
+  val adminSession: StateFlow<AdminSessionState> = officialRepo.adminSession
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepo.preferencesFlow.stateIn(
@@ -113,6 +140,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val groupedContacts: StateFlow<List<GroupedContact>> =
     contactsRepo.contacts
       .map { phoneRepo.groupContacts(it) }
+      .distinctUntilChanged()
+      .flowOn(Dispatchers.Default)
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -581,6 +610,220 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   // Theme & Customization Updates
   fun selectTheme(themeId: String) {
     viewModelScope.launch { prefsRepo.updateTheme(themeId) }
+  }
+
+  fun selectThemeAppearanceMode(mode: ThemeAppearanceMode) {
+    viewModelScope.launch { prefsRepo.updateThemeAppearanceMode(mode) }
+  }
+
+  fun updatePhoneCustomFontEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updatePhoneCustomFontEnabled(enabled) }
+  }
+
+  fun updatePhoneFontStyle(style: FontStyleOption) {
+    viewModelScope.launch { prefsRepo.updatePhoneFontStyle(style) }
+  }
+
+  fun updatePhoneFontSize(sizeSp: Float) {
+    viewModelScope.launch { prefsRepo.updatePhoneFontSize(sizeSp) }
+  }
+
+  fun updatePhoneFontWeight(weight: FontWeightOption) {
+    viewModelScope.launch { prefsRepo.updatePhoneFontWeight(weight) }
+  }
+
+  fun updatePhoneColors(
+    textHex: String? = null,
+    keypadDigitHex: String? = null,
+    secondaryHex: String? = null,
+    dialInputHex: String? = null,
+  ) {
+    viewModelScope.launch {
+      prefsRepo.updatePhoneColors(textHex, keypadDigitHex, secondaryHex, dialInputHex)
+    }
+  }
+
+  fun resetPhoneTypography() {
+    viewModelScope.launch {
+      prefsRepo.resetPhoneTypography()
+      _uiNotice.value = "Phone typography reset to System Default."
+    }
+  }
+
+  // PD Official Communication Center & Owner Admin Center
+  fun saveOfficialBackendUrl(rawUrl: String) {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isNotEmpty() && OfficialSanitizer.sanitizeBackendBaseUrl(trimmed).isBlank()) {
+      _uiNotice.value = "Backend URL must use https:// (or localhost for local testing)."
+      return
+    }
+    viewModelScope.launch {
+      val clean = if (trimmed.isEmpty()) "" else OfficialSanitizer.sanitizeBackendBaseUrl(trimmed)
+      prefsRepo.updateOfficialBackendUrl(clean)
+      _uiNotice.value = if (clean.isEmpty()) "Official server URL cleared." else "Saved Official Communication server URL."
+    }
+  }
+
+  fun updateOfficialSyncEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateOfficialSyncEnabled(enabled) }
+  }
+
+  fun syncOfficialAnnouncements(manual: Boolean = false) {
+    viewModelScope.launch {
+      when (val res = officialRepo.syncAnnouncements()) {
+        is OfficialApiResult.Success -> {
+          if (manual) {
+            _uiNotice.value =
+              if (res.value.isNotEmpty()) "Synced ${res.value.size} new official announcement(s)."
+              else if (officialSyncStatus.value.isConfigured) "Official announcements are up to date."
+              else "Configure the Official Communication server URL in Settings → Admin Center."
+          }
+        }
+        is OfficialApiResult.Error -> {
+          if (manual) _uiNotice.value = res.message
+        }
+      }
+    }
+  }
+
+  fun markOfficialAnnouncementRead(id: String) {
+    viewModelScope.launch { officialRepo.markRead(id) }
+  }
+
+  fun markAllOfficialAnnouncementsRead() {
+    viewModelScope.launch { officialRepo.markAllRead() }
+  }
+
+  fun deleteOfficialAnnouncementLocally(id: String) {
+    viewModelScope.launch {
+      officialRepo.deleteLocally(id)
+      _uiNotice.value = "Removed from this device."
+    }
+  }
+
+  fun clearAllOfficialAnnouncementsLocally() {
+    viewModelScope.launch {
+      officialRepo.clearAllLocally()
+      _uiNotice.value = "Cleared local official announcements."
+    }
+  }
+
+  fun adminLogin(password: String) {
+    viewModelScope.launch { officialRepo.adminLogin(password) }
+  }
+
+  fun adminLogout() {
+    viewModelScope.launch {
+      officialRepo.adminLogout()
+      _uiNotice.value = "Signed out of Admin Center."
+    }
+  }
+
+  fun refreshAdminDashboard() {
+    viewModelScope.launch { officialRepo.refreshAdminDashboard() }
+  }
+
+  fun saveAdminAnnouncement(
+    draft: AdminAnnouncementDraft,
+    publishNow: Boolean,
+    onSaved: () -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (val res = officialRepo.saveAdminAnnouncement(draft, publishNow)) {
+        is OfficialApiResult.Success -> {
+          _uiNotice.value =
+            when {
+              publishNow -> "Published official announcement."
+              res.value.status == "SCHEDULED" -> "Scheduled official announcement."
+              else -> "Saved draft."
+            }
+          onSaved()
+        }
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun performAdminStatusAction(id: String, action: String) {
+    viewModelScope.launch {
+      when (val res = officialRepo.performAdminStatusAction(id, action)) {
+        is OfficialApiResult.Success -> _uiNotice.value = "Updated announcement status."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun changeAdminPassword(
+    currentPassword: String,
+    newPassword: String,
+    onDone: () -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (val res = officialRepo.changeAdminPassword(currentPassword, newPassword)) {
+        is OfficialApiResult.Success -> {
+          _uiNotice.value = "Admin password updated."
+          onDone()
+        }
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun saveAdminChannelProfile(displayName: String, avatarUrl: String) {
+    viewModelScope.launch {
+      when (val res = officialRepo.updateAdminProfile(displayName, avatarUrl)) {
+        is OfficialApiResult.Success -> _uiNotice.value = "Updated official channel profile."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun uploadAdminChannelAvatar(context: Context, uri: Uri) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val payload =
+        runCatching {
+          val stream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+          val bitmap = stream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return@runCatching null
+          val maxDim = 512
+          val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).coerceAtLeast(1))
+          val scaled =
+            if (scale < 1f) {
+              android.graphics.Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt().coerceAtLeast(1),
+                (bitmap.height * scale).toInt().coerceAtLeast(1),
+                true,
+              )
+            } else {
+              bitmap
+            }
+          val out = java.io.ByteArrayOutputStream()
+          scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+          val bytes = out.toByteArray()
+          if (scaled !== bitmap) scaled.recycle()
+          bitmap.recycle()
+          bytes
+        }.getOrNull()
+
+      if (payload == null || payload.isEmpty() || payload.size > 512 * 1024) {
+        _uiNotice.value = "Could not process selected image (must be under 512 KB)."
+        return@launch
+      }
+      when (val res = officialRepo.uploadAdminAvatar(payload, "image/jpeg")) {
+        is OfficialApiResult.Success -> _uiNotice.value = "Official profile picture updated."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun resetAdminChannelAvatar() {
+    viewModelScope.launch {
+      when (val res = officialRepo.deleteAdminAvatar()) {
+        is OfficialApiResult.Success -> _uiNotice.value = "Reset official profile picture."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
   }
 
   fun updateDefaultAvatarStyle(style: ModernAvatarStyle) {

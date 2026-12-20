@@ -24,7 +24,9 @@ import com.example.telecom.CallDialerHelper
 import com.example.telephony.SimManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,11 +55,17 @@ class PhoneRepository(
   val callLogError: StateFlow<String?> = _callLogError.asStateFlow()
 
   private var observerRegistered = false
+  private var observerRefreshJob: Job? = null
   private val callLogObserver =
     object : ContentObserver(Handler(Looper.getMainLooper())) {
       override fun onChange(selfChange: Boolean) {
         super.onChange(selfChange)
-        scope.launch { refreshCallLog() }
+        observerRefreshJob?.cancel()
+        observerRefreshJob =
+          scope.launch {
+            delay(300L)
+            refreshCallLog()
+          }
       }
     }
 
@@ -84,6 +92,8 @@ class PhoneRepository(
   }
 
   fun stopObserving() {
+    observerRefreshJob?.cancel()
+    observerRefreshJob = null
     if (observerRegistered) {
       try {
         context.contentResolver.unregisterContentObserver(callLogObserver)

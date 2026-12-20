@@ -15,6 +15,8 @@ import com.example.telecom.CallNotificationHelper
 import com.example.telephony.NotificationHelper
 import com.example.telephony.SimManager
 import com.example.telephony.SmsEngine
+import com.example.official.OfficialAnnouncementSyncWorker
+import com.example.official.OfficialCommunicationRepository
 import com.example.update.UpdateCheckWorker
 import com.example.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +59,9 @@ class PdMessagesApp : Application() {
     private set
 
   lateinit var updateManager: UpdateManager
+    private set
+
+  lateinit var officialCommunicationRepository: OfficialCommunicationRepository
     private set
 
   override fun onCreate() {
@@ -113,8 +118,15 @@ class PdMessagesApp : Application() {
         context = this,
         preferencesRepository = preferencesRepository,
       )
+    officialCommunicationRepository =
+      OfficialCommunicationRepository(
+        context = this,
+        dao = database.officialAnnouncementDao(),
+        preferencesRepository = preferencesRepository,
+      )
     updateManager.start()
     UpdateCheckWorker.schedulePeriodic(this)
+    OfficialAnnouncementSyncWorker.schedulePeriodic(this)
     appScope.launch {
       groupAndBulkRepository.reconcileInterruptedQueuesOnStartup()
     }

@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +81,11 @@ import com.example.ui.screens.ScheduledSmsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShareRecipientScreen
 import com.example.ui.screens.SmsSettingsScreen
+import com.example.ui.screens.AdminCenterScreen
+import com.example.ui.screens.OfficialAnnouncementsScreen
 import com.example.ui.screens.SplashScreen
+import com.example.ui.theme.PhoneTypographySpec
+import com.example.ui.theme.parseOptionalHexColor
 import com.example.ui.screens.ThemesScreen
 import com.example.ui.screens.UpdateScreen
 import com.example.ui.theme.PdMessagesTheme
@@ -157,6 +162,10 @@ private fun PdMessagesRoot(
   val preselectedGroupCandidates by vm.preselectedGroupCandidates.collectAsStateWithLifecycle()
   val preselectedMultipleTextCandidates by vm.preselectedMultipleTextCandidates.collectAsStateWithLifecycle()
   val updateState by vm.updateState.collectAsStateWithLifecycle()
+  val officialAnnouncements by vm.officialAnnouncements.collectAsStateWithLifecycle()
+  val officialUnreadCount by vm.officialUnreadCount.collectAsStateWithLifecycle()
+  val officialSyncStatus by vm.officialSyncStatus.collectAsStateWithLifecycle()
+  val adminSession by vm.adminSession.collectAsStateWithLifecycle()
 
   val ownPhoneNumbers =
     remember(activeSims) {
@@ -172,7 +181,37 @@ private fun PdMessagesRoot(
   var edgeLightingTriggerKey by remember { mutableLongStateOf(0L) }
   var isPreviewEdgeLighting by remember { mutableStateOf(false) }
 
-  val activeTheme = remember(preferences.themeId) { PdThemeCatalog.findById(preferences.themeId) }
+  val systemIsDark = isSystemInDarkTheme()
+  val activeTheme =
+    remember(preferences.themeAppearanceMode, preferences.themeId, systemIsDark) {
+      PdThemeCatalog.resolveEffectiveTheme(
+        appearanceMode = preferences.themeAppearanceMode,
+        themeId = preferences.themeId,
+        systemIsDark = systemIsDark,
+      )
+    }
+  val phoneTypography =
+    remember(
+      preferences.phoneCustomFontEnabled,
+      preferences.phoneFontStyle,
+      preferences.phoneFontSizeSp,
+      preferences.phoneFontWeight,
+      preferences.phoneTextColorHex,
+      preferences.phoneKeypadDigitColorHex,
+      preferences.phoneSecondaryTextColorHex,
+      preferences.phoneDialInputColorHex,
+    ) {
+      PhoneTypographySpec(
+        customEnabled = preferences.phoneCustomFontEnabled,
+        fontFamily = preferences.phoneFontStyle.fontFamily,
+        fontSizeSp = preferences.phoneFontSizeSp,
+        fontWeight = preferences.phoneFontWeight.fontWeight,
+        textColorOverride = parseOptionalHexColor(preferences.phoneTextColorHex),
+        keypadDigitColorOverride = parseOptionalHexColor(preferences.phoneKeypadDigitColorHex),
+        secondaryTextColorOverride = parseOptionalHexColor(preferences.phoneSecondaryTextColorHex),
+        dialInputColorOverride = parseOptionalHexColor(preferences.phoneDialInputColorHex),
+      )
+    }
   val navController = rememberNavController()
   val snackbarHostState = remember { SnackbarHostState() }
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -322,6 +361,12 @@ private fun PdMessagesRoot(
       PdLaunchTarget.OpenApplicationUpdate -> {
         vm.clearAppUpdateNotification()
         navController.navigate(PdRoute.ApplicationUpdate) {
+          popUpTo<PdRoute.MainTabs> { inclusive = false }
+        }
+      }
+      PdLaunchTarget.OpenOfficialAnnouncements -> {
+        NotificationHelper.cancelOfficialAnnouncementNotification(context)
+        navController.navigate(PdRoute.OfficialAnnouncements) {
           popUpTo<PdRoute.MainTabs> { inclusive = false }
         }
       }
@@ -475,6 +520,7 @@ private fun PdMessagesRoot(
     fontWeightOption = preferences.fontWeight,
     fontSizeSp = preferences.fontSizeSp,
     defaultAvatarStyle = preferences.defaultAvatarStyle,
+    phoneTypography = phoneTypography,
   ) {
     Scaffold(
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -599,6 +645,17 @@ private fun PdMessagesRoot(
                     requestedPhoneSection = PhoneSectionTab.KEYPAD
                     onSwitchTab(2)
                   },
+                  officialUnreadCount = officialUnreadCount,
+                  officialLatestTitle = officialAnnouncements.firstOrNull()?.title.orEmpty(),
+                  officialHasMessages = officialAnnouncements.isNotEmpty(),
+                  officialLatestTimestamp = officialAnnouncements.firstOrNull()?.publishedAt ?: 0L,
+                  officialChannelDisplayName = preferences.officialChannelDisplayName,
+                  officialChannelAvatarUrl = preferences.officialChannelAvatarUrl,
+                  onOpenOfficialAnnouncements = {
+                    NotificationHelper.cancelOfficialAnnouncementNotification(context)
+                    navController.navigate(PdRoute.OfficialAnnouncements)
+                  },
+                  onDeleteOfficialConversation = vm::clearAllOfficialAnnouncementsLocally,
                 )
               },
               contactsContent = {
@@ -723,6 +780,7 @@ private fun PdMessagesRoot(
                   },
                   onOpenAbout = { navController.navigate(PdRoute.About) },
                   onOpenHelp = { navController.navigate(PdRoute.HelpSupport) },
+                  onOpenAdminCenter = { navController.navigate(PdRoute.AdminCenter) },
                 )
               },
             )
@@ -1130,9 +1188,11 @@ private fun PdMessagesRoot(
           composable<PdRoute.Themes> {
             ThemesScreen(
               activeThemeId = preferences.themeId,
+              activeAppearanceMode = preferences.themeAppearanceMode,
               showBackButton = true,
               onBack = { safePopBackStack() },
               onSelectTheme = vm::selectTheme,
+              onSelectAppearanceMode = vm::selectThemeAppearanceMode,
               onOpenCustomization = { navController.navigate(PdRoute.Customization) },
               onApplyCompleted = { safePopBackStack() },
             )
@@ -1241,6 +1301,13 @@ private fun PdMessagesRoot(
                 isPreviewEdgeLighting = true
                 edgeLightingTriggerKey = System.currentTimeMillis()
               },
+              onSelectAppearanceMode = vm::selectThemeAppearanceMode,
+              onTogglePhoneCustomFont = vm::updatePhoneCustomFontEnabled,
+              onSelectPhoneFontStyle = vm::updatePhoneFontStyle,
+              onUpdatePhoneFontSize = vm::updatePhoneFontSize,
+              onSelectPhoneFontWeight = vm::updatePhoneFontWeight,
+              onUpdatePhoneColors = vm::updatePhoneColors,
+              onResetPhoneTypography = vm::resetPhoneTypography,
             )
           }
 
@@ -1312,6 +1379,42 @@ private fun PdMessagesRoot(
               onCancelDownload = vm::cancelUpdateDownload,
               onInstallApk = { file -> vm.installReadyApk(context, file) },
               onLater = vm::postponeUpdate,
+            )
+          }
+
+          composable<PdRoute.OfficialAnnouncements> {
+            OfficialAnnouncementsScreen(
+              announcements = officialAnnouncements,
+              syncStatus = officialSyncStatus,
+              onBack = { safePopBackStack() },
+              onSyncNow = { vm.syncOfficialAnnouncements(manual = true) },
+              onMarkRead = vm::markOfficialAnnouncementRead,
+              onMarkAllRead = vm::markAllOfficialAnnouncementsRead,
+              onDeleteLocally = vm::deleteOfficialAnnouncementLocally,
+              onClearAllLocally = vm::clearAllOfficialAnnouncementsLocally,
+              onShowNotice = vm::showNotice,
+              channelDisplayName = preferences.officialChannelDisplayName,
+              channelAvatarUrl = preferences.officialChannelAvatarUrl,
+            )
+          }
+
+          composable<PdRoute.AdminCenter> {
+            AdminCenterScreen(
+              backendUrl = preferences.officialBackendUrl,
+              syncEnabled = preferences.officialSyncEnabled,
+              session = adminSession,
+              onBack = { safePopBackStack() },
+              onSaveBackendUrl = vm::saveOfficialBackendUrl,
+              onToggleSyncEnabled = vm::updateOfficialSyncEnabled,
+              onLogin = vm::adminLogin,
+              onLogout = vm::adminLogout,
+              onRefresh = vm::refreshAdminDashboard,
+              onSaveAnnouncement = vm::saveAdminAnnouncement,
+              onStatusAction = vm::performAdminStatusAction,
+              onChangePassword = vm::changeAdminPassword,
+              onSaveProfile = vm::saveAdminChannelProfile,
+              onUploadAvatar = { uri -> vm.uploadAdminChannelAvatar(context, uri) },
+              onResetAvatar = vm::resetAdminChannelAvatar,
             )
           }
         }

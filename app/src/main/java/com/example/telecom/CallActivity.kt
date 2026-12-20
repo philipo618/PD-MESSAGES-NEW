@@ -36,7 +36,24 @@ class CallActivity : ComponentActivity() {
       )
       val callState by CallController.uiState.collectAsStateWithLifecycle()
       val contacts by app.contactsRepository.contacts.collectAsStateWithLifecycle()
-      val activeTheme = PdThemeCatalog.findById(preferences.themeId)
+      val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+      val activeTheme =
+        PdThemeCatalog.resolveEffectiveTheme(
+          appearanceMode = preferences.themeAppearanceMode,
+          themeId = preferences.themeId,
+          systemIsDark = systemDark,
+        )
+      val phoneTypography =
+        com.example.ui.theme.PhoneTypographySpec(
+          customEnabled = preferences.phoneCustomFontEnabled,
+          fontFamily = preferences.phoneFontStyle.fontFamily,
+          fontSizeSp = preferences.phoneFontSizeSp,
+          fontWeight = preferences.phoneFontWeight.bodyWeight,
+          textColorOverride = com.example.ui.theme.parseOptionalHexColor(preferences.phoneTextColorHex),
+          keypadDigitColorOverride = com.example.ui.theme.parseOptionalHexColor(preferences.phoneKeypadDigitColorHex),
+          secondaryTextColorOverride = com.example.ui.theme.parseOptionalHexColor(preferences.phoneSecondaryTextColorHex),
+          dialInputColorOverride = com.example.ui.theme.parseOptionalHexColor(preferences.phoneDialInputColorHex),
+        )
 
       LaunchedEffect(callState.shouldUseProximitySensor) {
         proximityManager?.updateForCallState(callState.shouldUseProximitySensor)
@@ -57,6 +74,7 @@ class CallActivity : ComponentActivity() {
         fontWeightOption = preferences.fontWeight,
         fontSizeSp = preferences.fontSizeSp,
         defaultAvatarStyle = preferences.defaultAvatarStyle,
+        phoneTypography = phoneTypography,
       ) {
         CallScreen(
           callState = callState,

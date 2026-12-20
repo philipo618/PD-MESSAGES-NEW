@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
@@ -95,6 +96,7 @@ fun SettingsScreen(
   onOpenUpdates: () -> Unit = {},
   onOpenAbout: () -> Unit,
   onOpenHelp: () -> Unit,
+  onOpenAdminCenter: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val context = LocalContext.current
@@ -219,6 +221,14 @@ fun SettingsScreen(
         iconBg = Color(0xFF475569),
         tag = "settings_help",
         onClick = onOpenHelp,
+      ),
+      SettingsEntry(
+        title = "Admin Center",
+        subtitle = "Owner-only PD Official Communication Center",
+        icon = Icons.Default.AdminPanelSettings,
+        iconBg = Color(0xFF334155),
+        tag = "settings_admin_center",
+        onClick = onOpenAdminCenter,
       ),
     )
 

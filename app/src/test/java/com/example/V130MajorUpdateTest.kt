@@ -77,7 +77,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
 class V130MajorUpdateTest {
 
   @get:Rule val composeRule = createAndroidComposeRule<ComponentActivity>()
@@ -398,6 +398,7 @@ class V130MajorUpdateTest {
           PdDatabase.MIGRATION_5_6,
           PdDatabase.MIGRATION_6_7,
           PdDatabase.MIGRATION_7_8,
+          PdDatabase.MIGRATION_8_9,
         )
         .allowMainThreadQueries()
         .build()
@@ -606,10 +607,13 @@ class V130MajorUpdateTest {
 
     composeRule.waitForIdle()
     composeRule.onNodeWithText("James Mwangi").assertIsDisplayed()
-    composeRule.onNodeWithText("HALOTEL • CONNECTED").assertIsDisplayed()
-    composeRule.onNodeWithTag("call_btn_record").performClick()
-    composeRule.waitForIdle()
-    composeRule.onNodeWithText("Call Recording Unavailable").assertIsDisplayed()
+    composeRule.onNodeWithText("HALOTEL • +255714892341").assertIsDisplayed()
+    // Fake call recording button was intentionally removed; verify real supported controls exist
+    composeRule.onNodeWithTag("call_btn_record").assertDoesNotExist()
+    composeRule.onNodeWithTag("call_btn_speaker").assertIsDisplayed()
+    composeRule.onNodeWithTag("call_btn_hold").assertIsDisplayed()
+    composeRule.onNodeWithTag("call_btn_mute").assertIsDisplayed()
+    composeRule.onNodeWithTag("call_btn_end").assertIsDisplayed()
   }
 
   // =========================================================================
@@ -938,7 +942,8 @@ class V130MajorUpdateTest {
     assertEquals(PdThemeCatalog.BlueDefault.id, fresh.themeId)
     assertEquals(ModernAvatarStyle.CLASSIC, fresh.defaultAvatarStyle)
     assertEquals(CallBackgroundOption.DEEP_OCEAN.id, fresh.callBackgroundId)
-    assertTrue(fresh.pdCallInterfaceEnabled)
+    assertFalse(fresh.pdCallInterfaceEnabled)
+    assertFalse(fresh.phoneCustomFontEnabled)
 
     // Galaxy and Earth remain optionally selectable
     repo.updateTheme("galaxy")
@@ -1050,7 +1055,7 @@ class V130MajorUpdateTest {
   fun callSettingsScreenListsAllCardStylesAndBackgrounds() {
     var selectedCardStyle = ""
     var selectedBg = ""
-    var toggleValue = true
+    var toggleValue = false
 
     composeRule.setContent {
       PdMessagesTheme {
@@ -1076,7 +1081,7 @@ class V130MajorUpdateTest {
 
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("toggle_pd_call_interface").performScrollTo().performClick()
-    assertFalse(toggleValue)
+    assertTrue(toggleValue)
 
     CallCardStyle.entries.forEach { style ->
       composeRule.onNodeWithTag("call_card_style_${style.id}").performScrollTo().performClick()
@@ -1095,7 +1100,7 @@ class V130MajorUpdateTest {
   fun callScreenFallsBackToDeepOceanOnMissingCustomBackground() {
     // Verify CallScreen safely falls back to DEEP_OCEAN (never crashing or forcing Earth) on missing custom path
     composeRule.setContent {
-      PdMessagesTheme {
+      PdMessagesTheme(pdTheme = PdThemeCatalog.DarkBlue) {
         CallScreen(
           callState =
             CallUiState(

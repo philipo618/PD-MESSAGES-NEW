@@ -20,6 +20,7 @@ import com.example.domain.ModernAvatarStyle
 import com.example.ui.theme.FontStyleOption
 import com.example.ui.theme.FontWeightOption
 import com.example.ui.theme.PdThemeCatalog
+import com.example.ui.theme.ThemeAppearanceMode
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -29,6 +30,7 @@ private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(
 
 data class UserPreferences(
   val themeId: String = PdThemeCatalog.BlueDefault.id,
+  val themeAppearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.SYSTEM,
   val defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   val fontSizeSp: Float = 15f,
   val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
@@ -69,10 +71,23 @@ data class UserPreferences(
   val edgeLightingSpeed: Float = 1.0f,
   val edgeLightingIntensity: Float = 0.85f,
   val callEdgeLightingEnabled: Boolean = false,
-  val pdCallInterfaceEnabled: Boolean = true,
+  val pdCallInterfaceEnabled: Boolean = false,
   val callCardStyleId: String = "dark_glass",
   val callBackgroundId: String = "deep_ocean",
   val callCustomBackgroundPath: String = "",
+  val phoneCustomFontEnabled: Boolean = false,
+  val phoneFontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
+  val phoneFontSizeSp: Float = 15f,
+  val phoneFontWeight: FontWeightOption = FontWeightOption.REGULAR,
+  val phoneTextColorHex: String = "",
+  val phoneKeypadDigitColorHex: String = "",
+  val phoneSecondaryTextColorHex: String = "",
+  val phoneDialInputColorHex: String = "",
+  val officialBackendUrl: String = "",
+  val officialSyncEnabled: Boolean = true,
+  val officialLastSyncMs: Long = 0L,
+  val officialChannelDisplayName: String = "PD MESSAGES OFFICIAL",
+  val officialChannelAvatarUrl: String = "",
   val skippedUpdateTag: String = "",
   val lastUpdateCheckMs: Long = 0L,
   val lastNotifiedUpdateTag: String = "",
@@ -90,6 +105,7 @@ class PreferencesRepository(private val context: Context) {
 
   private object Keys {
     val THEME_ID = stringPreferencesKey("theme_id")
+    val THEME_APPEARANCE_MODE = stringPreferencesKey("theme_appearance_mode")
     val DEFAULT_AVATAR_STYLE = stringPreferencesKey("default_avatar_style")
     val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
     val FONT_STYLE = stringPreferencesKey("font_style")
@@ -134,6 +150,19 @@ class PreferencesRepository(private val context: Context) {
     val CALL_CARD_STYLE_ID = stringPreferencesKey("call_card_style_id")
     val CALL_BACKGROUND_ID = stringPreferencesKey("call_background_id")
     val CALL_CUSTOM_BG_PATH = stringPreferencesKey("call_custom_bg_path")
+    val PHONE_CUSTOM_FONT_ENABLED = booleanPreferencesKey("phone_custom_font_enabled")
+    val PHONE_FONT_STYLE = stringPreferencesKey("phone_font_style")
+    val PHONE_FONT_SIZE_SP = floatPreferencesKey("phone_font_size_sp")
+    val PHONE_FONT_WEIGHT = stringPreferencesKey("phone_font_weight")
+    val PHONE_TEXT_COLOR_HEX = stringPreferencesKey("phone_text_color_hex")
+    val PHONE_KEYPAD_DIGIT_COLOR_HEX = stringPreferencesKey("phone_keypad_digit_color_hex")
+    val PHONE_SECONDARY_TEXT_COLOR_HEX = stringPreferencesKey("phone_secondary_text_color_hex")
+    val PHONE_DIAL_INPUT_COLOR_HEX = stringPreferencesKey("phone_dial_input_color_hex")
+    val OFFICIAL_BACKEND_URL = stringPreferencesKey("official_backend_url")
+    val OFFICIAL_SYNC_ENABLED = booleanPreferencesKey("official_sync_enabled")
+    val OFFICIAL_LAST_SYNC_MS = longPreferencesKey("official_last_sync_ms")
+    val OFFICIAL_CHANNEL_DISPLAY_NAME = stringPreferencesKey("official_channel_display_name")
+    val OFFICIAL_CHANNEL_AVATAR_URL = stringPreferencesKey("official_channel_avatar_url")
     val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
     val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
     val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
@@ -160,6 +189,7 @@ class PreferencesRepository(private val context: Context) {
           else PdThemeCatalog.findById(rawThemeId).id
           UserPreferences(
             themeId = resolvedThemeId,
+            themeAppearanceMode = ThemeAppearanceMode.fromId(p[Keys.THEME_APPEARANCE_MODE]),
             defaultAvatarStyle = ModernAvatarStyle.fromId(p[Keys.DEFAULT_AVATAR_STYLE]),
             fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
             fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
@@ -210,10 +240,25 @@ class PreferencesRepository(private val context: Context) {
             edgeLightingSpeed = (p[Keys.EDGE_LIGHTING_SPEED] ?: 1.0f).coerceIn(0.6f, 1.8f),
             edgeLightingIntensity = (p[Keys.EDGE_LIGHTING_INTENSITY] ?: 0.85f).coerceIn(0.35f, 1.0f),
             callEdgeLightingEnabled = p[Keys.CALL_EDGE_LIGHTING_ENABLED] ?: false,
-            pdCallInterfaceEnabled = p[Keys.PD_CALL_INTERFACE_ENABLED] ?: true,
+            pdCallInterfaceEnabled = p[Keys.PD_CALL_INTERFACE_ENABLED] ?: false,
             callCardStyleId = p[Keys.CALL_CARD_STYLE_ID] ?: "dark_glass",
             callBackgroundId = p[Keys.CALL_BACKGROUND_ID] ?: "deep_ocean",
             callCustomBackgroundPath = p[Keys.CALL_CUSTOM_BG_PATH] ?: "",
+            phoneCustomFontEnabled = p[Keys.PHONE_CUSTOM_FONT_ENABLED] ?: false,
+            phoneFontStyle = FontStyleOption.fromId(p[Keys.PHONE_FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
+            phoneFontSizeSp = (p[Keys.PHONE_FONT_SIZE_SP] ?: 15f).coerceIn(12f, 20f),
+            phoneFontWeight = FontWeightOption.fromId(p[Keys.PHONE_FONT_WEIGHT] ?: FontWeightOption.REGULAR.id),
+            phoneTextColorHex = p[Keys.PHONE_TEXT_COLOR_HEX] ?: "",
+            phoneKeypadDigitColorHex = p[Keys.PHONE_KEYPAD_DIGIT_COLOR_HEX] ?: "",
+            phoneSecondaryTextColorHex = p[Keys.PHONE_SECONDARY_TEXT_COLOR_HEX] ?: "",
+            phoneDialInputColorHex = p[Keys.PHONE_DIAL_INPUT_COLOR_HEX] ?: "",
+            officialBackendUrl = p[Keys.OFFICIAL_BACKEND_URL] ?: "",
+            officialSyncEnabled = p[Keys.OFFICIAL_SYNC_ENABLED] ?: true,
+            officialLastSyncMs = p[Keys.OFFICIAL_LAST_SYNC_MS] ?: 0L,
+            officialChannelDisplayName =
+              p[Keys.OFFICIAL_CHANNEL_DISPLAY_NAME]?.takeIf { it.isNotBlank() }
+                ?: "PD MESSAGES OFFICIAL",
+            officialChannelAvatarUrl = p[Keys.OFFICIAL_CHANNEL_AVATAR_URL] ?: "",
             skippedUpdateTag = p[Keys.SKIPPED_UPDATE_TAG] ?: "",
             lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             lastNotifiedUpdateTag = p[Keys.LAST_NOTIFIED_UPDATE_TAG] ?: "",
@@ -230,7 +275,14 @@ class PreferencesRepository(private val context: Context) {
         }
 
   suspend fun updateTheme(themeId: String) {
-    context.pdDataStore.edit { it[Keys.THEME_ID] = PdThemeCatalog.findById(themeId).id }
+    context.pdDataStore.edit {
+      it[Keys.THEME_ID] = PdThemeCatalog.findById(themeId).id
+      it[Keys.THEME_APPEARANCE_MODE] = ThemeAppearanceMode.CUSTOM.id
+    }
+  }
+
+  suspend fun updateThemeAppearanceMode(mode: ThemeAppearanceMode) {
+    context.pdDataStore.edit { it[Keys.THEME_APPEARANCE_MODE] = mode.id }
   }
 
   suspend fun updateDefaultAvatarStyle(style: ModernAvatarStyle) {
@@ -480,6 +532,69 @@ class PreferencesRepository(private val context: Context) {
       } else if (backgroundId != "custom") {
         it[Keys.CALL_CUSTOM_BG_PATH] = ""
       }
+    }
+  }
+
+  suspend fun updatePhoneCustomFontEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.PHONE_CUSTOM_FONT_ENABLED] = enabled }
+  }
+
+  suspend fun updatePhoneFontStyle(style: FontStyleOption) {
+    context.pdDataStore.edit { it[Keys.PHONE_FONT_STYLE] = style.id }
+  }
+
+  suspend fun updatePhoneFontSize(sizeSp: Float) {
+    context.pdDataStore.edit { it[Keys.PHONE_FONT_SIZE_SP] = sizeSp.coerceIn(12f, 20f) }
+  }
+
+  suspend fun updatePhoneFontWeight(weight: FontWeightOption) {
+    context.pdDataStore.edit { it[Keys.PHONE_FONT_WEIGHT] = weight.id }
+  }
+
+  suspend fun updatePhoneColors(
+    textHex: String? = null,
+    keypadDigitHex: String? = null,
+    secondaryHex: String? = null,
+    dialInputHex: String? = null,
+  ) {
+    context.pdDataStore.edit {
+      if (textHex != null) it[Keys.PHONE_TEXT_COLOR_HEX] = textHex.trim()
+      if (keypadDigitHex != null) it[Keys.PHONE_KEYPAD_DIGIT_COLOR_HEX] = keypadDigitHex.trim()
+      if (secondaryHex != null) it[Keys.PHONE_SECONDARY_TEXT_COLOR_HEX] = secondaryHex.trim()
+      if (dialInputHex != null) it[Keys.PHONE_DIAL_INPUT_COLOR_HEX] = dialInputHex.trim()
+    }
+  }
+
+  suspend fun resetPhoneTypography() {
+    context.pdDataStore.edit {
+      it[Keys.PHONE_CUSTOM_FONT_ENABLED] = false
+      it[Keys.PHONE_FONT_STYLE] = FontStyleOption.SYSTEM_DEFAULT.id
+      it[Keys.PHONE_FONT_SIZE_SP] = 15f
+      it[Keys.PHONE_FONT_WEIGHT] = FontWeightOption.REGULAR.id
+      it[Keys.PHONE_TEXT_COLOR_HEX] = ""
+      it[Keys.PHONE_KEYPAD_DIGIT_COLOR_HEX] = ""
+      it[Keys.PHONE_SECONDARY_TEXT_COLOR_HEX] = ""
+      it[Keys.PHONE_DIAL_INPUT_COLOR_HEX] = ""
+    }
+  }
+
+  suspend fun updateOfficialBackendUrl(url: String) {
+    context.pdDataStore.edit { it[Keys.OFFICIAL_BACKEND_URL] = url.trim().trimEnd('/') }
+  }
+
+  suspend fun updateOfficialSyncEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.OFFICIAL_SYNC_ENABLED] = enabled }
+  }
+
+  suspend fun updateOfficialLastSyncMs(timestampMs: Long) {
+    context.pdDataStore.edit { it[Keys.OFFICIAL_LAST_SYNC_MS] = timestampMs }
+  }
+
+  suspend fun updateOfficialChannelProfile(displayName: String, avatarUrl: String) {
+    context.pdDataStore.edit {
+      it[Keys.OFFICIAL_CHANNEL_DISPLAY_NAME] =
+        displayName.trim().ifBlank { "PD MESSAGES OFFICIAL" }
+      it[Keys.OFFICIAL_CHANNEL_AVATAR_URL] = avatarUrl.trim()
     }
   }
 

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,18 +32,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,16 +63,42 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.local.UserPreferences
 import com.example.telecom.CallBackgroundOption
 import com.example.telecom.CallCardStyle
 import com.example.telecom.CallDialerHelper
+import com.example.telecom.CallNotificationHelper
 import com.example.ui.components.EdgeLightingPattern
 import com.example.ui.components.EdgeLightingStyle
 import com.example.ui.components.PdGradientHeader
+import com.example.ui.theme.FontStyleOption
+import com.example.ui.theme.FontWeightOption
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdSuccessGreen
+import com.example.ui.theme.ThemeAppearanceMode
 import kotlin.math.roundToInt
+
+private val PhoneColorSwatches =
+  listOf(
+    "" to "Theme Default",
+    "#FFFFFF" to "White",
+    "#111827" to "Ink",
+    "#22C55E" to "Green",
+    "#38BDF8" to "Sky",
+    "#F59E0B" to "Amber",
+    "#F472B6" to "Rose",
+    "#A78BFA" to "Violet",
+  )
+
+private fun parseSwatchColor(hex: String, fallback: Color): Color {
+  if (hex.isBlank()) return fallback
+  return runCatching {
+    val clean = hex.removePrefix("#")
+    Color((0xFF000000L or clean.toLong(16)).toInt())
+  }.getOrDefault(fallback)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,6 +118,13 @@ fun CallSettingsScreen(
   onUpdateEdgeLightingSpeed: (Float) -> Unit,
   onUpdateEdgeLightingIntensity: (Float) -> Unit,
   onPreviewEdgeLighting: () -> Unit,
+  onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit = {},
+  onTogglePhoneCustomFont: (Boolean) -> Unit = {},
+  onSelectPhoneFontStyle: (FontStyleOption) -> Unit = {},
+  onUpdatePhoneFontSize: (Float) -> Unit = {},
+  onSelectPhoneFontWeight: (FontWeightOption) -> Unit = {},
+  onUpdatePhoneColors: (textHex: String?, keypadDigitHex: String?, secondaryHex: String?, dialInputHex: String?) -> Unit = { _, _, _, _ -> },
+  onResetPhoneTypography: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -90,6 +134,13 @@ fun CallSettingsScreen(
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) onSaveCustomCallBackground(uri)
     }
+
+  var canUseFullScreenIntent by remember {
+    mutableStateOf(CallNotificationHelper.canUseFullScreenIntentCompat(context))
+  }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    canUseFullScreenIntent = CallNotificationHelper.canUseFullScreenIntentCompat(context)
+  }
 
   val activeCardStyle = CallCardStyle.fromId(preferences.callCardStyleId)
   val activeBackground = CallBackgroundOption.fromId(preferences.callBackgroundId)
@@ -213,6 +264,233 @@ fun CallSettingsScreen(
               fontSize = 11.5.sp,
               color = theme.textSecondary,
             )
+          }
+        }
+      }
+
+      // Android 14+ Full-Screen Incoming Call Intent Permission Status
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.NotificationsActive,
+              contentDescription = null,
+              tint = if (canUseFullScreenIntent) PdSuccessGreen else Color(0xFFF59E0B),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text =
+                  if (canUseFullScreenIntent) "Full-Screen Incoming Call Ready"
+                  else "Full-Screen Call Permission Needed",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text =
+                  if (canUseFullScreenIntent)
+                    "Incoming calls can wake the lock screen with the full incoming call display when the custom call interface is enabled."
+                  else
+                    "Android 14+ requires Full-Screen Intent access to show the incoming call screen above the lock screen. Without it, calls show as a heads-up notification.",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+          }
+          if (!canUseFullScreenIntent) {
+            OutlinedButton(
+              onClick = {
+                val pkgUri = Uri.parse("package:${context.packageName}")
+                val opened =
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    runCatching {
+                      context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri)
+                      )
+                    }.isSuccess
+                  } else {
+                    false
+                  }
+                if (!opened) {
+                  runCatching {
+                    context.startActivity(
+                      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+                    )
+                  }
+                }
+              },
+              modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("open_full_screen_intent_settings_btn"),
+            ) {
+              Text("Open Full-Screen Intent Settings", fontSize = 13.sp)
+            }
+          }
+        }
+      }
+
+      // Adaptive Theme Mode (System / Light / Dark / Custom)
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Palette, contentDescription = null, tint = theme.primary, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Appearance Mode",
+              fontWeight = FontWeight.Bold,
+              fontSize = 14.5.sp,
+              color = theme.textPrimary,
+            )
+          }
+          Text(
+            text = "Applies seamlessly across Phone, Dialpad, Recents, Contacts, Call Screen, and Messaging.",
+            fontSize = 12.sp,
+            color = theme.textSecondary,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            ThemeAppearanceMode.entries.forEach { mode ->
+              FilterChip(
+                selected = preferences.themeAppearanceMode == mode,
+                onClick = { onSelectAppearanceMode(mode) },
+                label = { Text(mode.label, fontSize = 12.5.sp) },
+                modifier = Modifier.testTag("appearance_mode_${mode.id}"),
+              )
+            }
+          }
+        }
+      }
+
+      // Phone Typography & Colors (Custom Font OFF by default)
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(18.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(Icons.Default.TextFields, contentDescription = null, tint = theme.primary, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Custom Phone Font & Colors",
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                color = theme.textPrimary,
+              )
+              Text(
+                text =
+                  if (preferences.phoneCustomFontEnabled)
+                    "${preferences.phoneFontStyle.label} • ${preferences.phoneFontSizeSp.roundToInt()}sp • ${preferences.phoneFontWeight.label}"
+                  else "Off — using clean System Default font",
+                fontSize = 12.sp,
+                color = theme.textSecondary,
+              )
+            }
+            Switch(
+              checked = preferences.phoneCustomFontEnabled,
+              onCheckedChange = onTogglePhoneCustomFont,
+              modifier = Modifier.testTag("toggle_phone_custom_font"),
+            )
+          }
+
+          if (preferences.phoneCustomFontEnabled) {
+            Text("Font Family", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              FontStyleOption.entries.forEach { option ->
+                FilterChip(
+                  selected = preferences.phoneFontStyle == option,
+                  onClick = { onSelectPhoneFontStyle(option) },
+                  label = {
+                    Text(
+                      text = option.label,
+                      fontFamily = option.fontFamily,
+                      fontSize = 12.sp,
+                    )
+                  },
+                  modifier = Modifier.testTag("phone_font_${option.id}"),
+                )
+              }
+            }
+
+            Text(
+              text = "Font Size: ${preferences.phoneFontSizeSp.roundToInt()}sp (keypad geometry stays fixed)",
+              fontSize = 12.5.sp,
+              color = theme.textPrimary,
+            )
+            Slider(
+              value = preferences.phoneFontSizeSp,
+              onValueChange = onUpdatePhoneFontSize,
+              valueRange = 12f..20f,
+              steps = 7,
+              modifier = Modifier.testTag("phone_font_size_slider"),
+            )
+
+            Text("Font Weight", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              FontWeightOption.entries.forEach { weight ->
+                FilterChip(
+                  selected = preferences.phoneFontWeight == weight,
+                  onClick = { onSelectPhoneFontWeight(weight) },
+                  label = { Text(weight.label, fontWeight = weight.fontWeight, fontSize = 12.sp) },
+                  modifier = Modifier.testTag("phone_weight_${weight.id}"),
+                )
+              }
+            }
+
+            PhoneColorSwatchRow(
+              title = "Primary Text Color",
+              selectedHex = preferences.phoneTextColorHex,
+              defaultColor = theme.textPrimary,
+              tagPrefix = "phone_color_text",
+              onSelect = { hex -> onUpdatePhoneColors(hex, null, null, null) },
+            )
+            PhoneColorSwatchRow(
+              title = "Keypad Digit Color",
+              selectedHex = preferences.phoneKeypadDigitColorHex,
+              defaultColor = theme.textPrimary,
+              tagPrefix = "phone_color_digit",
+              onSelect = { hex -> onUpdatePhoneColors(null, hex, null, null) },
+            )
+            PhoneColorSwatchRow(
+              title = "Secondary Text Color",
+              selectedHex = preferences.phoneSecondaryTextColorHex,
+              defaultColor = theme.textSecondary,
+              tagPrefix = "phone_color_secondary",
+              onSelect = { hex -> onUpdatePhoneColors(null, null, hex, null) },
+            )
+            PhoneColorSwatchRow(
+              title = "Dial Input Color",
+              selectedHex = preferences.phoneDialInputColorHex,
+              defaultColor = theme.textPrimary,
+              tagPrefix = "phone_color_dial",
+              onSelect = { hex -> onUpdatePhoneColors(null, null, null, hex) },
+            )
+
+            TextButton(
+              onClick = onResetPhoneTypography,
+              modifier = Modifier.align(Alignment.End).defaultMinSize(minHeight = 48.dp).testTag("reset_phone_typography_btn"),
+            ) {
+              Text("Reset to System Default")
+            }
           }
         }
       }
@@ -421,6 +699,54 @@ fun CallSettingsScreen(
             fontSize = 11.sp,
             color = theme.textSecondary,
           )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhoneColorSwatchRow(
+  title: String,
+  selectedHex: String,
+  defaultColor: Color,
+  tagPrefix: String,
+  onSelect: (String) -> Unit,
+) {
+  val theme = LocalPdTheme.current
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = theme.textPrimary)
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      PhoneColorSwatches.forEach { (hex, label) ->
+        val isSelected = selectedHex.equals(hex, ignoreCase = true)
+        val swatchColor = parseSwatchColor(hex, defaultColor)
+        Box(
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(swatchColor)
+              .border(
+                width = if (isSelected) 3.dp else 1.dp,
+                color = if (isSelected) theme.primary else theme.cardBorder,
+                shape = CircleShape,
+              )
+              .clickable { onSelect(hex) }
+              .testTag("${tagPrefix}_${label.lowercase().replace(' ', '_')}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          if (hex.isBlank()) {
+            Text(
+              text = "A",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (theme.isDark) Color.Black else Color.White,
+            )
+          }
         }
       }
     }

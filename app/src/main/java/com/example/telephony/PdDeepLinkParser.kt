@@ -19,6 +19,8 @@ sealed interface PdLaunchTarget {
   data object OpenDialpad : PdLaunchTarget
 
   data object OpenApplicationUpdate : PdLaunchTarget
+
+  data object OpenOfficialAnnouncements : PdLaunchTarget
 }
 
 object PdDeepLinkParser {
@@ -31,6 +33,9 @@ object PdDeepLinkParser {
     val openRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_ROUTE)
     if (openRoute == NotificationHelper.ROUTE_APPLICATION_UPDATE) {
       return PdLaunchTarget.OpenApplicationUpdate
+    }
+    if (openRoute == NotificationHelper.ROUTE_OFFICIAL_ANNOUNCEMENTS) {
+      return PdLaunchTarget.OpenOfficialAnnouncements
     }
 
     val extraAddr = intent.getStringExtra(NotificationHelper.EXTRA_ADDRESS)?.trim()

@@ -16,11 +16,35 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.shape.RoundedCornerShape
 
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import com.example.domain.ModernAvatarStyle
+
+data class PhoneTypographySpec(
+  val customEnabled: Boolean = false,
+  val fontFamily: FontFamily = FontFamily.Default,
+  val fontSizeSp: Float = 15f,
+  val fontWeight: FontWeight = FontWeight.Normal,
+  val textColorOverride: Color? = null,
+  val keypadDigitColorOverride: Color? = null,
+  val secondaryTextColorOverride: Color? = null,
+  val dialInputColorOverride: Color? = null,
+)
+
+fun parseOptionalHexColor(hex: String?): Color? {
+  val clean = hex?.trim()?.removePrefix("#").orEmpty()
+  if (clean.length != 6 && clean.length != 8) return null
+  return runCatching {
+    val parsed = clean.toLong(16)
+    val argb = if (clean.length == 6) (0xFF000000L or parsed) else parsed
+    Color(argb.toInt())
+  }.getOrNull()
+}
 
 val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.BlueDefault }
 val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
 val LocalPdDefaultAvatarStyle = staticCompositionLocalOf { ModernAvatarStyle.DEFAULT }
+val LocalPdPhoneTypography = staticCompositionLocalOf { PhoneTypographySpec() }
 
 object PdSpacing {
   val xs = 4.dp
@@ -45,6 +69,7 @@ fun PdMessagesTheme(
   fontWeightOption: FontWeightOption = FontWeightOption.REGULAR,
   fontSizeSp: Float = 15f,
   defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
+  phoneTypography: PhoneTypographySpec = PhoneTypographySpec(),
   content: @Composable () -> Unit,
 ) {
   val colorScheme =
@@ -98,6 +123,7 @@ fun PdMessagesTheme(
     LocalPdTheme provides pdTheme,
     LocalPdFontWeight provides fontWeightOption,
     LocalPdDefaultAvatarStyle provides defaultAvatarStyle,
+    LocalPdPhoneTypography provides phoneTypography,
   ) {
     MaterialTheme(
       colorScheme = colorScheme,

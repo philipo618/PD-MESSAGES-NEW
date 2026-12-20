@@ -39,7 +39,9 @@ import com.example.telephony.DefaultSmsHelper
 import com.example.telephony.GroupAndBulkStatusSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,11 +82,17 @@ class SmsRepository(
   val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
   private var observerRegistered = false
+  private var observerRefreshJob: Job? = null
   private val smsObserver =
     object : ContentObserver(Handler(Looper.getMainLooper())) {
       override fun onChange(selfChange: Boolean) {
         super.onChange(selfChange)
-        scope.launch { refreshFromProvider() }
+        observerRefreshJob?.cancel()
+        observerRefreshJob =
+          scope.launch {
+            delay(280L)
+            refreshFromProvider()
+          }
       }
     }
 
@@ -107,6 +115,8 @@ class SmsRepository(
   }
 
   fun stopObserving() {
+    observerRefreshJob?.cancel()
+    observerRefreshJob = null
     if (observerRegistered) {
       try {
         context.contentResolver.unregisterContentObserver(smsObserver)

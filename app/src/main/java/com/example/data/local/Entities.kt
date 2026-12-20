@@ -122,3 +122,34 @@ data class MessageReactionEntity(
   val deliveryState: String = "LOCAL", // LOCAL, SENT_PD, SENT_FALLBACK, RECEIVED_PD, RECEIVED_FALLBACK
 )
 
+@Entity(
+  tableName = "official_announcements",
+  indices = [
+    androidx.room.Index(value = ["publishedAt"]),
+    androidx.room.Index(value = ["isRead"]),
+  ],
+)
+data class OfficialAnnouncementEntity(
+  @PrimaryKey val id: String,
+  val title: String,
+  val body: String,
+  val category: String = "ANNOUNCEMENT",
+  val priority: String = "NORMAL",
+  val audience: String = "ALL",
+  val attachmentUrl: String = "",
+  val actionUrl: String = "",
+  val actionLabel: String = "",
+  val publishedAt: Long,
+  val updatedAt: Long,
+  val editedAt: Long? = null,
+  val status: String = "PUBLISHED",
+  val isRead: Boolean = false,
+  val isPinned: Boolean = false,
+  val senderLabel: String = "PD MESSAGES OFFICIAL",
+)
+
+@Entity(tableName = "official_announcement_tombstones")
+data class OfficialAnnouncementTombstoneEntity(
+  @PrimaryKey val announcementId: String,
+  val deletedAt: Long = System.currentTimeMillis(),
+)

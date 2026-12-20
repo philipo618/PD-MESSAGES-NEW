@@ -670,4 +670,38 @@ object PdThemeCatalog {
       else -> BlueDefault
     }
   }
+
+  fun resolveEffectiveTheme(
+    appearanceMode: ThemeAppearanceMode,
+    themeId: String,
+    systemIsDark: Boolean,
+  ): PdThemeSpec {
+    val selected = findById(themeId)
+    return when (appearanceMode) {
+      ThemeAppearanceMode.CUSTOM -> selected
+      ThemeAppearanceMode.LIGHT -> if (!selected.isDark) selected else BlueDefault
+      ThemeAppearanceMode.DARK -> if (selected.isDark) selected else Black
+      ThemeAppearanceMode.SYSTEM -> {
+        if (systemIsDark) {
+          if (selected.isDark) selected else Black
+        } else {
+          if (!selected.isDark) selected else BlueDefault
+        }
+      }
+    }
+  }
 }
+
+enum class ThemeAppearanceMode(val id: String, val label: String) {
+  SYSTEM("system", "System Default"),
+  LIGHT("light", "Light Mode"),
+  DARK("dark", "Dark Mode"),
+  CUSTOM("custom", "Custom Theme"),
+  ;
+
+  companion object {
+    fun fromId(id: String?): ThemeAppearanceMode =
+      entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: SYSTEM
+  }
+}
+

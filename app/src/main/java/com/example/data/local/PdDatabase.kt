@@ -25,8 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
       MultipleTextOperationEntity::class,
       MultipleTextRecipientEntity::class,
       MessageReactionEntity::class,
+      OfficialAnnouncementEntity::class,
+      OfficialAnnouncementTombstoneEntity::class,
     ],
-  version = 8,
+  version = 9,
   exportSchema = false,
 )
 abstract class PdDatabase : RoomDatabase() {
@@ -57,6 +59,8 @@ abstract class PdDatabase : RoomDatabase() {
   abstract fun multipleTextRecipientDao(): MultipleTextRecipientDao
 
   abstract fun messageReactionDao(): MessageReactionDao
+
+  abstract fun officialAnnouncementDao(): OfficialAnnouncementDao
 
   companion object {
     @Volatile private var INSTANCE: PdDatabase? = null
@@ -298,6 +302,48 @@ abstract class PdDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_8_9 =
+      object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS official_announcements (
+              id TEXT NOT NULL PRIMARY KEY,
+              title TEXT NOT NULL,
+              body TEXT NOT NULL,
+              category TEXT NOT NULL DEFAULT 'ANNOUNCEMENT',
+              priority TEXT NOT NULL DEFAULT 'NORMAL',
+              audience TEXT NOT NULL DEFAULT 'ALL',
+              attachmentUrl TEXT NOT NULL DEFAULT '',
+              actionUrl TEXT NOT NULL DEFAULT '',
+              actionLabel TEXT NOT NULL DEFAULT '',
+              publishedAt INTEGER NOT NULL,
+              updatedAt INTEGER NOT NULL,
+              editedAt INTEGER,
+              status TEXT NOT NULL DEFAULT 'PUBLISHED',
+              isRead INTEGER NOT NULL DEFAULT 0,
+              isPinned INTEGER NOT NULL DEFAULT 0,
+              senderLabel TEXT NOT NULL DEFAULT 'PD MESSAGES OFFICIAL'
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_official_announcements_publishedAt ON official_announcements (publishedAt)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_official_announcements_isRead ON official_announcements (isRead)"
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS official_announcement_tombstones (
+              announcementId TEXT NOT NULL PRIMARY KEY,
+              deletedAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): PdDatabase =
       INSTANCE
         ?: synchronized(this) {
@@ -315,6 +361,7 @@ abstract class PdDatabase : RoomDatabase() {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
+                MIGRATION_8_9,
               )
               .build()
               .also { INSTANCE = it }

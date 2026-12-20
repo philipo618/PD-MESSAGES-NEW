@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -46,13 +50,16 @@ import com.example.ui.theme.LocalPdDefaultAvatarStyle
 import com.example.ui.theme.LocalPdTheme
 import com.example.ui.theme.PdMessagesTheme
 import com.example.ui.theme.PdThemeCatalog
+import com.example.ui.theme.ThemeAppearanceMode
 
 @Composable
 fun ThemesScreen(
   activeThemeId: String,
+  activeAppearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.CUSTOM,
   showBackButton: Boolean,
   onBack: () -> Unit,
   onSelectTheme: (String) -> Unit,
+  onSelectAppearanceMode: (ThemeAppearanceMode) -> Unit = {},
   onOpenCustomization: () -> Unit,
   onApplyCompleted: () -> Unit,
 ) {
@@ -60,8 +67,13 @@ fun ThemesScreen(
     BackHandler(onBack = onBack)
   }
   val currentAvatarStyle = LocalPdDefaultAvatarStyle.current
+  val systemDark = isSystemInDarkTheme()
   var previewThemeId by remember(activeThemeId) { mutableStateOf(PdThemeCatalog.findById(activeThemeId).id) }
-  val previewTheme = remember(previewThemeId) { PdThemeCatalog.findById(previewThemeId) }
+  var previewMode by remember(activeAppearanceMode) { mutableStateOf(activeAppearanceMode) }
+  val previewTheme =
+    remember(previewMode, previewThemeId, systemDark) {
+      PdThemeCatalog.resolveEffectiveTheme(previewMode, previewThemeId, systemDark)
+    }
 
   // Wrap in local theme override so tapping cards previews immediately without persisting until Apply Theme
   PdMessagesTheme(pdTheme = previewTheme, defaultAvatarStyle = currentAvatarStyle) {
@@ -134,6 +146,23 @@ fun ThemesScreen(
         }
       }
 
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        ThemeAppearanceMode.entries.forEach { mode ->
+          FilterChip(
+            selected = previewMode == mode,
+            onClick = { previewMode = mode },
+            label = { Text(mode.label, fontSize = 12.sp, maxLines = 1) },
+            modifier = Modifier.testTag("theme_mode_${mode.id}"),
+          )
+        }
+      }
+
       LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -145,7 +174,10 @@ fun ThemesScreen(
           ThemeSwatchCard(
             themeSpec = spec,
             selected = previewThemeId == spec.id,
-            onClick = { previewThemeId = spec.id },
+            onClick = {
+              previewThemeId = spec.id
+              previewMode = ThemeAppearanceMode.CUSTOM
+            },
           )
         }
       }
@@ -161,7 +193,11 @@ fun ThemesScreen(
       ) {
         Button(
           onClick = {
-            onSelectTheme(previewThemeId)
+            if (previewMode == ThemeAppearanceMode.CUSTOM) {
+              onSelectTheme(previewThemeId)
+            } else {
+              onSelectAppearanceMode(previewMode)
+            }
             onApplyCompleted()
           },
           colors = ButtonDefaults.buttonColors(containerColor = theme.primary),

@@ -129,6 +129,8 @@ import com.example.ui.components.ContactAvatar
 import com.example.ui.components.GroupAvatar
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.rememberIs24HourFormat
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.ui.res.painterResource
 import com.example.ui.theme.LocalPdFontWeight
 import com.example.ui.theme.LocalPdTheme
 
@@ -173,6 +175,14 @@ fun ChatsScreen(
   onOpenCallSettings: () -> Unit = {},
   onOpenSmsSettings: () -> Unit = {},
   onOpenDialpad: () -> Unit = {},
+  officialUnreadCount: Int = 0,
+  officialLatestTitle: String = "",
+  officialHasMessages: Boolean = false,
+  officialLatestTimestamp: Long = 0L,
+  officialChannelDisplayName: String = "PD MESSAGES OFFICIAL",
+  officialChannelAvatarUrl: String = "",
+  onOpenOfficialAnnouncements: () -> Unit = {},
+  onDeleteOfficialConversation: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
   val activeFontWeight = LocalPdFontWeight.current.fontWeight
@@ -180,6 +190,7 @@ fun ChatsScreen(
   var showQuickMenu by remember { mutableStateOf(false) }
   var showNavMenu by remember { mutableStateOf(false) }
   var pendingDeleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+  var confirmDeleteOfficial by remember { mutableStateOf(false) }
   val selectedConversations = remember { mutableStateListOf<ConversationSummary>() }
   var confirmBulkDelete by remember { mutableStateOf(false) }
 
@@ -563,6 +574,140 @@ fun ChatsScreen(
             }
           }
         }
+      }
+
+      // Official chat appears ONLY when an announcement has arrived (never fixed on fresh install).
+      if (officialHasMessages && searchQuery.isBlank() && selectedCategory == ConversationCategory.ALL) {
+        val officialDisplayTitle = officialChannelDisplayName.ifBlank { "PD MESSAGES OFFICIAL" }
+        Surface(
+          color = theme.surface,
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 6.dp)
+              .border(1.dp, theme.primary.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+              .combinedClickable(
+                onClick = onOpenOfficialAnnouncements,
+                onLongClick = { confirmDeleteOfficial = true },
+              )
+              .testTag("inbox_official_channel_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (officialChannelAvatarUrl.isNotBlank()) {
+              coil.compose.AsyncImage(
+                model = officialChannelAvatarUrl,
+                contentDescription = officialDisplayTitle,
+                placeholder = painterResource(id = R.drawable.pd_messages_logo),
+                error = painterResource(id = R.drawable.pd_messages_logo),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(44.dp).clip(CircleShape),
+              )
+            } else {
+              androidx.compose.foundation.Image(
+                painter = painterResource(id = R.drawable.pd_messages_logo),
+                contentDescription = officialDisplayTitle,
+                modifier = Modifier.size(44.dp).clip(CircleShape),
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = officialDisplayTitle,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.5.sp,
+                  color = theme.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                  imageVector = Icons.Default.Verified,
+                  contentDescription = "Verified official channel",
+                  tint = theme.primary,
+                  modifier = Modifier.size(15.dp),
+                )
+              }
+              Text(
+                text = officialLatestTitle,
+                fontSize = 12.5.sp,
+                color = theme.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              if (officialLatestTimestamp > 0L) {
+                Text(
+                  text = PdDateFormatter.formatConversationTime(officialLatestTimestamp, rememberIs24HourFormat()),
+                  fontSize = 11.sp,
+                  color = if (officialUnreadCount > 0) theme.primary else theme.textSecondary,
+                )
+              }
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (officialUnreadCount > 0) {
+                  Box(
+                    modifier =
+                      Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                        .clip(CircleShape)
+                        .background(theme.primary)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(
+                      text = officialUnreadCount.toString(),
+                      color = Color.White,
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.Bold,
+                    )
+                  }
+                }
+                IconButton(
+                  onClick = { confirmDeleteOfficial = true },
+                  modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag("inbox_official_delete_btn"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete official conversation from this device",
+                    tint = theme.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (confirmDeleteOfficial) {
+        AlertDialog(
+          onDismissRequest = { confirmDeleteOfficial = false },
+          title = { Text("Delete official chat?") },
+          text = {
+            Text(
+              "Removes these official messages from your inbox on this device. They will not reappear unless a new announcement is sent later."
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                confirmDeleteOfficial = false
+                onDeleteOfficialConversation()
+              },
+              colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFDC2626)),
+            ) {
+              Text("Delete")
+            }
+          },
+          dismissButton = {
+            TextButton(onClick = { confirmDeleteOfficial = false }) { Text("Cancel") }
+          },
+        )
       }
 
       // Conversation List or Empty State

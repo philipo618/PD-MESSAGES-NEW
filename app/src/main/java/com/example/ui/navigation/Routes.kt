@@ -57,4 +57,8 @@ sealed interface PdRoute {
   @Serializable data object HelpSupport : PdRoute
 
   @Serializable data object ApplicationUpdate : PdRoute
+
+  @Serializable data object OfficialAnnouncements : PdRoute
+
+  @Serializable data object AdminCenter : PdRoute
 }

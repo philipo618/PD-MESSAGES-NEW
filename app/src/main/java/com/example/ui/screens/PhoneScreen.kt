@@ -462,6 +462,7 @@ fun PhoneScreen(
                 confirmClearHistory = true
               }
             },
+            onOpenDialpad = { activeSection = PhoneSectionTab.KEYPAD },
           )
 
         PhoneSectionTab.CONTACTS ->

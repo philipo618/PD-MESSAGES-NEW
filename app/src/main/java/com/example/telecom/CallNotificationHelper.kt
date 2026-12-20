@@ -13,6 +13,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import com.example.R
 import com.example.telephony.NotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 object CallNotificationHelper {
 
@@ -20,6 +24,12 @@ object CallNotificationHelper {
   const val NOTIFICATION_ID_CALL = 9102
   const val ACTION_ANSWER_CALL = "com.example.telecom.ACTION_ANSWER_CALL"
   const val ACTION_DECLINE_CALL = "com.example.telecom.ACTION_DECLINE_CALL"
+
+  fun canUseFullScreenIntentCompat(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+    return runCatching { manager.canUseFullScreenIntent() }.getOrDefault(false)
+  }
 
   fun ensureCallChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -132,7 +142,23 @@ class CallNotificationActionReceiver : BroadcastReceiver() {
           Intent(context, CallActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
           }
-        runCatching { context.startActivity(launchIntent) }
+        // Launch custom CallActivity only when user explicitly enabled PD Call Interface
+        val app = context.applicationContext as? com.example.PdMessagesApp
+        if (app != null) {
+          val pending = goAsync()
+          CoroutineScope(Dispatchers.IO).launch {
+            try {
+              val enabled =
+                runCatching { app.preferencesRepository.preferencesFlow.first().pdCallInterfaceEnabled }
+                  .getOrDefault(false)
+              if (enabled) {
+                runCatching { context.startActivity(launchIntent) }
+              }
+            } finally {
+              pending.finish()
+            }
+          }
+        }
       }
       CallNotificationHelper.ACTION_DECLINE_CALL -> {
         CallController.rejectOrEndPrimaryCall()

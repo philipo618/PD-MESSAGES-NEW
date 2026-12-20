@@ -1,8 +1,10 @@
 package com.example.telecom
 
 import android.content.Intent
+import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.InCallService
 import com.example.PdMessagesApp
 import kotlinx.coroutines.CoroutineScope
@@ -51,9 +53,10 @@ class PdInCallService : InCallService() {
 
     serviceScope.launch {
       val app = applicationContext as? PdMessagesApp
+      // Custom PD Call Interface MUST default to OFF until user explicitly enables it
       val callInterfaceEnabled =
-        runCatching { app?.preferencesRepository?.preferencesFlow?.first()?.pdCallInterfaceEnabled ?: true }
-          .getOrDefault(true)
+        runCatching { app?.preferencesRepository?.preferencesFlow?.first()?.pdCallInterfaceEnabled ?: false }
+          .getOrDefault(false)
       val primary = CallController.uiState.value.primaryCall
       if (callInterfaceEnabled && primary != null && lastLaunchedCallId != primary.callId) {
         lastLaunchedCallId = primary.callId
@@ -64,7 +67,10 @@ class PdInCallService : InCallService() {
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
           }
-        runCatching { startActivity(launchIntent) }
+        // On Android 14+, CallStyle notification carries fullScreenIntent for incoming calls when permitted.
+        if (primary.state != ManagedCallState.RINGING || CallNotificationHelper.canUseFullScreenIntentCompat(this@PdInCallService)) {
+          runCatching { startActivity(launchIntent) }
+        }
       }
     }
   }
@@ -79,6 +85,25 @@ class PdInCallService : InCallService() {
     @Suppress("DEPRECATION")
     super.onCallAudioStateChanged(audioState)
     CallController.onCallAudioStateChanged(audioState)
+  }
+
+  override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+    super.onCallEndpointChanged(callEndpoint)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      CallController.onCallEndpointChanged(callEndpoint)
+    }
+  }
+
+  override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+    super.onAvailableCallEndpointsChanged(availableEndpoints)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      CallController.onAvailableCallEndpointsChanged(availableEndpoints)
+    }
+  }
+
+  override fun onMuteStateChanged(isMuted: Boolean) {
+    super.onMuteStateChanged(isMuted)
+    CallController.onMuteStateChanged(isMuted)
   }
 
   override fun onDestroy() {

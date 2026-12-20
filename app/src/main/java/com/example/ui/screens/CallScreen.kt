@@ -2,10 +2,20 @@ package com.example.ui.screens
 
 import android.net.Uri
 import android.telecom.CallAudioState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -56,12 +67,14 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,12 +82,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -83,14 +104,26 @@ import com.example.domain.ContactInfo
 import com.example.telecom.CallBackgroundOption
 import com.example.telecom.CallCardStyle
 import com.example.telecom.CallDialerHelper
-import com.example.telecom.CallRecordingCapability
 import com.example.telecom.CallSessionSnapshot
 import com.example.telecom.CallUiState
 import com.example.telecom.ManagedCallState
 import com.example.ui.components.EdgeLightingOverlay
+import com.example.ui.theme.LocalPdPhoneTypography
+import com.example.ui.theme.LocalPdTheme
 import java.io.File
 import java.util.Locale
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Pure helper exposed for unit testing the 360-degree swipe-to-answer threshold.
+ */
+fun isSwipeAnswerTriggered(offsetX: Float, offsetY: Float, thresholdPx: Float): Boolean {
+  if (thresholdPx <= 0f) return false
+  return hypot(offsetX.toDouble(), offsetY.toDouble()) >= thresholdPx.toDouble()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,6 +146,16 @@ fun CallScreen(
   onClearStatusMessage: () -> Unit,
   onDismissCallScreen: () -> Unit,
 ) {
+  val theme = LocalPdTheme.current
+  val phoneType = LocalPdPhoneTypography.current
+  val callFont = if (phoneType.customEnabled) phoneType.fontFamily else FontFamily.SansSerif
+  val callPrimaryText =
+    if (phoneType.customEnabled) phoneType.textColorOverride ?: if (theme.isDark) Color.White else theme.textPrimary
+    else if (theme.isDark) Color.White else theme.textPrimary
+  val callSecondaryText =
+    if (phoneType.customEnabled) phoneType.secondaryTextColorOverride ?: if (theme.isDark) Color.White.copy(alpha = 0.72f) else theme.textSecondary
+    else if (theme.isDark) Color.White.copy(alpha = 0.72f) else theme.textSecondary
+
   val cardStyle = remember(preferences.callCardStyleId) { CallCardStyle.fromId(preferences.callCardStyleId) }
   val backgroundOption =
     remember(preferences.callBackgroundId) { CallBackgroundOption.fromId(preferences.callBackgroundId) }
@@ -121,14 +164,13 @@ fun CallScreen(
   var showContactsSheet by remember { mutableStateOf(false) }
   var showAddCallSheet by remember { mutableStateOf(false) }
   var showAudioRouteSheet by remember { mutableStateOf(false) }
-  var showRecordExplanationDialog by remember { mutableStateOf(false) }
 
   val primary = callState.primaryCall
   val secondary = callState.secondaryCall
 
   var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(primary?.state, primary?.connectTimeMillis) {
-    if (primary?.state == ManagedCallState.ACTIVE && (primary.connectTimeMillis) > 0L) {
+    if (primary?.state == ManagedCallState.ACTIVE && primary.connectTimeMillis > 0L) {
       while (true) {
         nowMillis = System.currentTimeMillis()
         delay(500L)
@@ -144,16 +186,22 @@ fun CallScreen(
         val mins = (totalSec % 3600L) / 60L
         val secs = totalSec % 60L
         if (hrs > 0L) String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
-        else String.format(Locale.US, "%02d:%02d", mins, secs)
+        else String.format(Locale.US, "%d:%02d", mins, secs)
       } else {
         null
       }
     }
 
-  Box(modifier = Modifier.fillMaxSize().background(Color(0xFF050814))) {
+  val isIncoming = primary?.state == ManagedCallState.RINGING
+
+  Box(modifier = Modifier.fillMaxSize().background(theme.background)) {
     CallBackgroundLayer(
       option = backgroundOption,
       customBackgroundPath = preferences.callCustomBackgroundPath,
+      isDarkTheme = theme.isDark,
+      themeBackground = theme.background,
+      themePrimary = theme.primary,
+      isIncoming = isIncoming,
     )
 
     if (preferences.callEdgeLightingEnabled && primary != null && !primary.state.isTerminal) {
@@ -174,19 +222,19 @@ fun CallScreen(
         Modifier.fillMaxSize()
           .windowInsetsPadding(WindowInsets.statusBars)
           .windowInsetsPadding(WindowInsets.navigationBars)
-          .padding(horizontal = 20.dp, vertical = 18.dp),
+          .padding(horizontal = 22.dp, vertical = 20.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
       if (primary == null) {
         Spacer(modifier = Modifier.weight(1f))
         Surface(
-          color = cardStyle.cardTopColor,
-          shape = RoundedCornerShape(cardStyle.cornerRadius),
+          color = theme.surface,
+          shape = RoundedCornerShape(24.dp),
           modifier =
-            Modifier.widthIn(max = 460.dp)
+            Modifier.widthIn(max = 420.dp)
               .fillMaxWidth()
-              .border(cardStyle.borderWidth, cardStyle.borderColor, RoundedCornerShape(cardStyle.cornerRadius)),
+              .border(1.dp, theme.cardBorder, RoundedCornerShape(24.dp)),
         ) {
           Column(
             modifier = Modifier.padding(24.dp),
@@ -194,96 +242,149 @@ fun CallScreen(
           ) {
             Text(
               text = "Call Ended",
-              color = Color.White,
-              fontSize = 20.sp,
+              color = callPrimaryText,
+              fontFamily = callFont,
+              fontSize = 21.sp,
               fontWeight = FontWeight.Bold,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
               text = "No active SIM call.",
-              color = Color.White.copy(alpha = 0.72f),
+              color = callSecondaryText,
+              fontFamily = callFont,
               fontSize = 14.sp,
             )
             Spacer(modifier = Modifier.height(14.dp))
             TextButton(onClick = onDismissCallScreen) {
-              Text("Close", color = cardStyle.accentColor, fontWeight = FontWeight.SemiBold)
+              Text("Close", color = theme.primary, fontWeight = FontWeight.SemiBold)
             }
           }
         }
         Spacer(modifier = Modifier.weight(1f))
+      } else if (isIncoming) {
+        // ============================================================
+        // INCOMING CALL SCREEN (Reference 1: Glowing Blue Pulsing Ring)
+        // ============================================================
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+          text = "${primary.carrierName} • INCOMING CALL",
+          color = if (theme.isDark) Color(0xFF7DD3FC) else theme.primary,
+          fontFamily = callFont,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 1.2.sp,
+          modifier = Modifier.testTag("call_carrier_status"),
+        )
+
+        Spacer(modifier = Modifier.weight(0.55f))
+
+        PulsingIncomingAvatar(
+          call = primary,
+          ringAccent = if (theme.isDark) Color(0xFF38BDF8) else theme.primary,
+        )
+
+        Spacer(modifier = Modifier.height(26.dp))
+
+        Text(
+          text = primary.contactDisplayName,
+          color = callPrimaryText,
+          fontFamily = callFont,
+          fontSize = 30.sp,
+          fontWeight = FontWeight.Bold,
+          textAlign = TextAlign.Center,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(horizontal = 12.dp).testTag("call_caller_name"),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = primary.phoneNumber,
+          color = callSecondaryText,
+          fontFamily = callFont,
+          fontSize = 15.sp,
+          modifier = Modifier.testTag("call_footer_status"),
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        IncomingCallSwipeControls(
+          callId = primary.callId,
+          textColor = callPrimaryText,
+          secondaryTextColor = callSecondaryText,
+          fontFamily = callFont,
+          onAnswer = onAnswerCall,
+          onDecline = onRejectOrEndCall,
+          modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(bottom = 18.dp),
+        )
       } else {
+        // ============================================================
+        // ACTIVE / DIALING CALL SCREEN (Reference 2: Clean 2x3 Card)
+        // ============================================================
         Column(
           modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          Spacer(modifier = Modifier.height(8.dp))
-          CallerGlassCard(
-            call = primary,
-            style = cardStyle,
-            elapsedFormatted = elapsedFormatted,
-          )
+          Spacer(modifier = Modifier.height(14.dp))
           if (secondary != null) {
             SecondaryCallBar(
               secondary = secondary,
               style = cardStyle,
+              isDark = theme.isDark,
+              textColor = callPrimaryText,
+              secondaryColor = callSecondaryText,
               onSwap = onSwapCalls,
               onMerge = onMergeCalls,
             )
+            Spacer(modifier = Modifier.height(14.dp))
           }
+
+          ActiveCallerHero(
+            call = primary,
+            elapsedFormatted = elapsedFormatted,
+            textColor = callPrimaryText,
+            secondaryColor = callSecondaryText,
+            accentColor = theme.primary,
+            fontFamily = callFont,
+          )
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        if (primary.state == ManagedCallState.RINGING) {
-          IncomingCallControls(
-            onAnswer = onAnswerCall,
-            onDecline = onRejectOrEndCall,
-            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(bottom = 26.dp),
-          )
-        } else {
-          val isHolding = primary.state == ManagedCallState.HOLDING
-          ActiveCallActionGrid(
-            isMuted = callState.isMuted,
-            isHolding = isHolding,
-            isSpeaker = callState.isSpeakerOn,
-            isBluetooth = callState.isBluetoothOn,
-            hasSecondaryCall = secondary != null,
-            canHold = primary.canHold || isHolding,
-            recordSupported = callState.recordingCapability is CallRecordingCapability.Ready,
-            onRecord = { showRecordExplanationDialog = true },
-            onHold = onToggleHold,
-            onAddCall = { showAddCallSheet = true },
-            onMute = onToggleMute,
-            onKeypad = { showKeypadSheet = true },
-            onContacts = { showContactsSheet = true },
-            onSpeaker = onToggleSpeaker,
-            onEndCall = onRejectOrEndCall,
-            onSecondaryBottomAction = {
-              if (secondary != null) onSwapCalls() else showAudioRouteSheet = true
-            },
-            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(bottom = 16.dp),
-          )
-        }
+        val isHolding = primary.state == ManagedCallState.HOLDING
+        ActiveCallCardControls(
+          isMuted = callState.isMuted,
+          isHolding = isHolding,
+          isSpeaker = callState.isSpeakerOn,
+          isBluetooth = callState.isBluetoothOn,
+          hasSecondaryCall = secondary != null,
+          canHold = primary.canHold || isHolding,
+          isDark = theme.isDark,
+          surfaceColor = if (theme.isDark) Color(0xFF14171D) else theme.surface,
+          borderColor = if (theme.isDark) Color.White.copy(alpha = 0.08f) else theme.cardBorder,
+          iconColor = if (theme.isDark) Color.White else theme.textPrimary,
+          secondaryTextColor = callSecondaryText,
+          fontFamily = callFont,
+          onSpeaker = onToggleSpeaker,
+          onAudioOrSwap = {
+            if (secondary != null) onSwapCalls() else showAudioRouteSheet = true
+          },
+          onAddCall = { showAddCallSheet = true },
+          onKeypad = { showKeypadSheet = true },
+          onHold = onToggleHold,
+          onMute = onToggleMute,
+          onEndCall = onRejectOrEndCall,
+          modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(bottom = 14.dp),
+        )
       }
     }
   }
 
-  if (showRecordExplanationDialog) {
-    val reason =
-      (callState.recordingCapability as? CallRecordingCapability.Unsupported)?.reason
-        ?: "Call recording requires system or carrier privileges unavailable to third-party Android dialers."
-    AlertDialog(
-      onDismissRequest = { showRecordExplanationDialog = false },
-      title = { Text("Call Recording Unavailable") },
-      text = { Text(reason) },
-      confirmButton = {
-        TextButton(onClick = { showRecordExplanationDialog = false }) { Text("Understood") }
-      },
-    )
-  }
-
   if (showKeypadSheet) {
     CallDtmfKeypadSheet(
+      isDark = theme.isDark,
+      containerColor = if (theme.isDark) Color(0xFF0F1629) else theme.surface,
+      contentColor = callPrimaryText,
+      borderColor = if (theme.isDark) Color.White.copy(alpha = 0.14f) else theme.cardBorder,
       onDismiss = { showKeypadSheet = false },
       onPressDigit = onPlayDtmf,
       onReleaseDigit = onStopDtmf,
@@ -296,6 +397,11 @@ fun CallScreen(
       title = if (isAddingCall) "Add Call" else "Contacts",
       contacts = contacts,
       allowManualDial = isAddingCall,
+      isDark = theme.isDark,
+      containerColor = if (theme.isDark) Color(0xFF0F1629) else theme.surface,
+      contentColor = callPrimaryText,
+      secondaryColor = callSecondaryText,
+      accentColor = theme.primary,
       onDismiss = {
         showContactsSheet = false
         showAddCallSheet = false
@@ -317,6 +423,10 @@ fun CallScreen(
     CallAudioRouteSheet(
       currentRoute = callState.audioRoute,
       supportedMask = callState.supportedAudioRoutes,
+      isDark = theme.isDark,
+      containerColor = if (theme.isDark) Color(0xFF0F1629) else theme.surface,
+      contentColor = callPrimaryText,
+      accentColor = theme.primary,
       onDismiss = { showAudioRouteSheet = false },
       onSelectRoute = { route ->
         onSelectAudioRoute(route)
@@ -341,6 +451,10 @@ fun CallScreen(
 private fun CallBackgroundLayer(
   option: CallBackgroundOption,
   customBackgroundPath: String,
+  isDarkTheme: Boolean,
+  themeBackground: Color,
+  themePrimary: Color,
+  isIncoming: Boolean,
 ) {
   val context = LocalContext.current
   val isReadableCustom =
@@ -374,10 +488,24 @@ private fun CallBackgroundLayer(
           Modifier.fillMaxSize()
             .background(
               Brush.verticalGradient(
-                listOf(Color(0x8A050814), Color(0x4D050814), Color(0xBD050814))
+                listOf(Color(0x88050814), Color(0x44050814), Color(0xBB050814))
               )
             )
       )
+    }
+    return
+  }
+
+  if (!isDarkTheme) {
+    Canvas(modifier = Modifier.fillMaxSize().testTag("call_bg_canvas_light")) {
+      drawRect(themeBackground)
+      if (isIncoming) {
+        drawCircle(
+          brush = Brush.radialGradient(listOf(themePrimary.copy(alpha = 0.14f), Color.Transparent)),
+          radius = size.width * 0.8f,
+          center = Offset(size.width * 0.5f, size.height * 0.36f),
+        )
+      }
     }
     return
   }
@@ -386,6 +514,22 @@ private fun CallBackgroundLayer(
     if (option == CallBackgroundOption.CUSTOM) CallBackgroundOption.DEEP_OCEAN else option
 
   Canvas(modifier = Modifier.fillMaxSize().testTag("call_bg_canvas_${effectiveFallback.id}")) {
+    if (isIncoming) {
+      // Deep blue-black atmospheric backdrop matching Reference 1
+      drawRect(
+        brush =
+          Brush.verticalGradient(
+            listOf(Color(0xFF040914), Color(0xFF071429), Color(0xFF020409))
+          )
+      )
+      drawCircle(
+        brush = Brush.radialGradient(listOf(Color(0x521D74F5), Color(0x220EA5E9), Color.Transparent)),
+        radius = size.width * 0.72f,
+        center = Offset(size.width * 0.5f, size.height * 0.38f),
+      )
+      return@Canvas
+    }
+
     when (effectiveFallback) {
       CallBackgroundOption.SPACE_EARTH -> {
         drawRect(
@@ -394,54 +538,17 @@ private fun CallBackgroundLayer(
               listOf(Color(0xFF040814), Color(0xFF0A1428), Color(0xFF060B18))
             )
         )
-        // Subtle crisp starfield
-        val starCoords =
-          listOf(
-            0.12f to 0.08f, 0.28f to 0.05f, 0.48f to 0.11f, 0.72f to 0.06f, 0.89f to 0.14f,
-            0.18f to 0.22f, 0.64f to 0.19f, 0.84f to 0.27f, 0.07f to 0.36f, 0.42f to 0.33f,
-            0.55f to 0.44f, 0.77f to 0.41f, 0.24f to 0.48f, 0.91f to 0.50f,
-          )
-        starCoords.forEachIndexed { idx, (xf, yf) ->
-          drawCircle(
-            color = Color.White.copy(alpha = if (idx % 3 == 0) 0.55f else 0.28f),
-            radius = if (idx % 4 == 0) 2.2.dp.toPx() else 1.2.dp.toPx(),
-            center = Offset(size.width * xf, size.height * yf),
-          )
-        }
-        // Earth atmospheric horizon glow matching Reference B/C
-        val earthCenter = Offset(size.width * 0.5f, size.height * 1.48f)
-        val earthRadius = size.width * 1.38f
         drawCircle(
           brush =
             Brush.radialGradient(
-              colors = listOf(Color(0x66FBBF24), Color(0x44FB923C), Color(0x2238BDF8), Color.Transparent),
-              center = Offset(size.width * 0.5f, size.height * 0.54f),
-              radius = size.width * 0.85f,
+              colors = listOf(Color(0x4438BDF8), Color(0x221D4ED8), Color.Transparent),
+              center = Offset(size.width * 0.5f, size.height * 0.48f),
+              radius = size.width * 0.82f,
             ),
-          radius = size.width * 0.95f,
-          center = Offset(size.width * 0.5f, size.height * 0.54f),
-        )
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(Color(0xFF282018), Color(0xFF141824), Color(0xFF070A12)),
-              center = Offset(size.width * 0.5f, size.height * 0.62f),
-              radius = earthRadius * 0.72f,
-            ),
-          radius = earthRadius,
-          center = earthCenter,
-        )
-        drawCircle(
-          brush =
-            Brush.verticalGradient(
-              listOf(Color(0xCCFDE68A), Color(0x66EA580C), Color.Transparent)
-            ),
-          radius = earthRadius + 4.dp.toPx(),
-          center = earthCenter,
-          alpha = 0.35f,
+          radius = size.width * 0.9f,
+          center = Offset(size.width * 0.5f, size.height * 0.48f),
         )
       }
-
       CallBackgroundOption.NEBULA_PURPLE -> {
         drawRect(
           brush =
@@ -452,35 +559,18 @@ private fun CallBackgroundLayer(
         drawCircle(
           brush = Brush.radialGradient(listOf(Color(0x55E879F9), Color.Transparent)),
           radius = size.width * 0.75f,
-          center = Offset(size.width * 0.25f, size.height * 0.30f),
-        )
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x4438BDF8), Color.Transparent)),
-          radius = size.width * 0.85f,
-          center = Offset(size.width * 0.82f, size.height * 0.72f),
+          center = Offset(size.width * 0.28f, size.height * 0.30f),
         )
       }
-
+      CallBackgroundOption.OBSIDIAN_GLOW -> {
+        drawRect(Color(0xFF000000))
+      }
       CallBackgroundOption.DEEP_OCEAN, CallBackgroundOption.CUSTOM -> {
         drawRect(
           brush =
             Brush.verticalGradient(
-              listOf(Color(0xFF041222), Color(0xFF0B2A42), Color(0xFF030B17))
+              listOf(Color(0xFF02070F), Color(0xFF071B2C), Color(0xFF02050B))
             )
-        )
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x442DD4BF), Color.Transparent)),
-          radius = size.width * 0.85f,
-          center = Offset(size.width * 0.5f, size.height * 0.56f),
-        )
-      }
-
-      CallBackgroundOption.OBSIDIAN_GLOW -> {
-        drawRect(Color(0xFF030407))
-        drawCircle(
-          brush = Brush.radialGradient(listOf(Color(0x2E6366F1), Color.Transparent)),
-          radius = size.width * 0.7f,
-          center = Offset(size.width * 0.5f, size.height * 0.22f),
         )
       }
     }
@@ -488,160 +578,359 @@ private fun CallBackgroundLayer(
 }
 
 @Composable
-private fun CallerGlassCard(
+private fun PulsingIncomingAvatar(
   call: CallSessionSnapshot,
-  style: CallCardStyle,
-  elapsedFormatted: String?,
+  ringAccent: Color,
 ) {
-  val statusColor =
-    when (call.state) {
-      ManagedCallState.ACTIVE -> style.statusConnectedColor
-      ManagedCallState.HOLDING -> style.statusHoldColor
-      ManagedCallState.DISCONNECTED, ManagedCallState.DISCONNECTING -> Color(0xFFFCA5A5)
-      else -> style.statusCallingColor
+  val infinite = rememberInfiniteTransition(label = "incoming_pulse")
+  val pulseScale by infinite.animateFloat(
+    initialValue = 1.0f,
+    targetValue = 1.28f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "pulse_scale",
+  )
+  val pulseAlpha by infinite.animateFloat(
+    initialValue = 0.70f,
+    targetValue = 0.0f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "pulse_alpha",
+  )
+
+  Box(
+    modifier = Modifier.size(210.dp).testTag("incoming_pulsing_ring"),
+    contentAlignment = Alignment.Center,
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val center = Offset(size.width / 2f, size.height / 2f)
+      val baseRadius = size.minDimension * 0.36f
+      // Outer expanding wave
+      drawCircle(
+        color = ringAccent.copy(alpha = pulseAlpha),
+        radius = baseRadius * pulseScale,
+        center = center,
+        style = Stroke(width = 3.dp.toPx()),
+      )
+      // Ambient radial halo
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(ringAccent.copy(alpha = 0.42f), Color.Transparent),
+          center = center,
+          radius = baseRadius * 1.48f,
+        ),
+        radius = baseRadius * 1.48f,
+        center = center,
+      )
+      // Crisp luminous primary ring (Reference 1)
+      drawCircle(
+        color = ringAccent,
+        radius = baseRadius,
+        center = center,
+        style = Stroke(width = 4.dp.toPx()),
+      )
     }
 
-  val shape = RoundedCornerShape(style.cornerRadius)
-  Box(
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(shape)
-        .background(Brush.verticalGradient(listOf(style.cardTopColor, style.cardBottomColor)))
-        .border(style.borderWidth, style.borderColor, shape)
-        .padding(horizontal = 20.dp, vertical = 18.dp)
-        .testTag("call_caller_card"),
+    Box(
+      modifier =
+        Modifier.size(136.dp)
+          .clip(CircleShape)
+          .background(Color(0xFF0E1B33)),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (!call.contactPhotoUri.isNullOrBlank()) {
+        AsyncImage(
+          model = call.contactPhotoUri,
+          contentDescription = call.contactDisplayName,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().clip(CircleShape),
+        )
+      } else {
+        Icon(
+          imageVector = Icons.Default.Person,
+          contentDescription = call.contactDisplayName,
+          tint = Color(0xFFE0F2FE),
+          modifier = Modifier.size(86.dp),
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Reference 1 incoming controls with a 360-degree pulsing-circle swipe-to-answer gesture.
+ * Users can grab the circular green Answer control and swipe in ANY direction past the radial
+ * threshold to accept the call, while Decline stays a distinct red action on the left.
+ */
+@Composable
+private fun IncomingCallSwipeControls(
+  callId: String,
+  textColor: Color,
+  secondaryTextColor: Color,
+  fontFamily: FontFamily,
+  onAnswer: () -> Unit,
+  onDecline: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val haptic = LocalHapticFeedback.current
+  val density = LocalDensity.current
+  val scope = rememberCoroutineScope()
+  val thresholdPx = with(density) { 46.dp.toPx() }
+  val maxDragPx = with(density) { 58.dp.toPx() }
+
+  val dragOffset = remember(callId) { Animatable(Offset.Zero, Offset.VectorConverter) }
+  var answerTriggered by remember(callId) { mutableStateOf(false) }
+
+  val infinite = rememberInfiniteTransition(label = "answer_ring_pulse")
+  val answerRingScale by infinite.animateFloat(
+    initialValue = 1.0f,
+    targetValue = 1.32f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1350, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "answer_ring_scale",
+  )
+  val answerRingAlpha by infinite.animateFloat(
+    initialValue = 0.65f,
+    targetValue = 0.0f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(1350, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Restart,
+    ),
+    label = "answer_ring_alpha",
+  )
+
+  fun triggerAnswerOnce() {
+    if (answerTriggered) return
+    answerTriggered = true
+    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    onAnswer()
+  }
+
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          SignalBarsIndicator(
-            signalLevel = call.signalLevel,
-            activeColor = style.statusConnectedColor,
-          )
-          Spacer(modifier = Modifier.height(10.dp))
-          Text(
-            text = call.contactDisplayName,
-            color = Color.White,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("call_caller_name"),
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(
-            text = "${call.carrierName} • ${call.state.statusChipText}",
-            color = statusColor,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.6.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("call_carrier_status"),
-          )
-        }
+    Text(
+      text = "Swipe Answer in any direction to accept",
+      color = secondaryTextColor,
+      fontFamily = fontFamily,
+      fontSize = 12.sp,
+      modifier = Modifier.padding(bottom = 14.dp),
+    )
 
-        Spacer(modifier = Modifier.width(14.dp))
-
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceEvenly,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // Distinct Red Decline button (bottom-left)
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-          modifier =
-            Modifier.size(72.dp)
-              .clip(CircleShape)
-              .background(Brush.linearGradient(listOf(style.accentColor.copy(alpha = 0.55f), Color(0xFF3B82F6))))
-              .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+          modifier = Modifier.size(124.dp),
           contentAlignment = Alignment.Center,
         ) {
-          if (!call.contactPhotoUri.isNullOrBlank()) {
-            AsyncImage(
-              model = call.contactPhotoUri,
-              contentDescription = call.contactDisplayName,
-              contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize().clip(CircleShape),
-            )
-          } else {
-            val initial = call.contactDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-            Text(
-              text = initial,
-              color = Color.White,
-              fontSize = 26.sp,
-              fontWeight = FontWeight.Bold,
+          Box(
+            modifier =
+              Modifier.size(72.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFEF4444))
+                .clickable(onClick = onDecline)
+                .testTag("call_decline_btn"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Default.CallEnd,
+              contentDescription = "Decline call",
+              tint = Color.White,
+              modifier = Modifier.size(30.dp),
             )
           }
         }
+        Text(
+          text = "Decline",
+          color = textColor,
+          fontFamily = fontFamily,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Medium,
+        )
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
-      Box(
-        modifier =
-          Modifier.fillMaxWidth()
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.14f))
-      )
-      Spacer(modifier = Modifier.height(12.dp))
+      // 360-degree pulsing-circle Swipe-to-Answer control (bottom-right)
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+          modifier = Modifier.size(124.dp).testTag("call_answer_swipe_zone"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val thresholdRadius = thresholdPx
+            val pulseRadius = 36.dp.toPx() * answerRingScale
+            // Outer pulsing green ring
+            drawCircle(
+              color = Color(0xFF22C55E).copy(alpha = answerRingAlpha),
+              radius = pulseRadius,
+              center = center,
+              style = Stroke(width = 3.dp.toPx()),
+            )
+            // Subtle 360-degree swipe boundary guide
+            drawCircle(
+              color = Color(0xFF22C55E).copy(alpha = 0.24f),
+              radius = thresholdRadius + 6.dp.toPx(),
+              center = center,
+              style = Stroke(width = 1.5.dp.toPx()),
+            )
+          }
 
-      val footerText =
-        buildString {
-          append(call.phoneNumber)
-          append(" • ")
-          append(call.state.footerLabel)
-          if (elapsedFormatted != null) {
-            append(" • ")
-            append(elapsedFormatted)
+          Box(
+            modifier =
+              Modifier.offset {
+                IntOffset(dragOffset.value.x.roundToInt(), dragOffset.value.y.roundToInt())
+              }
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF16A34A))
+                .pointerInput(callId, thresholdPx) {
+                  detectDragGestures(
+                    onDragStart = {
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onDragCancel = {
+                      scope.launch { dragOffset.animateTo(Offset.Zero, spring()) }
+                    },
+                    onDragEnd = {
+                      val current = dragOffset.value
+                      if (isSwipeAnswerTriggered(current.x, current.y, thresholdPx)) {
+                        triggerAnswerOnce()
+                      } else {
+                        scope.launch { dragOffset.animateTo(Offset.Zero, spring()) }
+                      }
+                    },
+                    onDrag = { change, amount ->
+                      change.consume()
+                      if (answerTriggered) return@detectDragGestures
+                      val next = dragOffset.value + amount
+                      val dist = hypot(next.x.toDouble(), next.y.toDouble()).toFloat()
+                      val clamped =
+                        if (dist > maxDragPx && dist > 0f) {
+                          val ratio = maxDragPx / dist
+                          Offset(next.x * ratio, next.y * ratio)
+                        } else {
+                          next
+                        }
+                      scope.launch { dragOffset.snapTo(clamped) }
+                      if (isSwipeAnswerTriggered(clamped.x, clamped.y, thresholdPx)) {
+                        triggerAnswerOnce()
+                      }
+                    },
+                  )
+                }
+                // Keep direct click support for TalkBack / switch access / automated accessibility actions
+                .clickable(onClick = ::triggerAnswerOnce)
+                .testTag("call_answer_btn"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Default.Call,
+              contentDescription = "Answer call — swipe any direction or tap",
+              tint = Color.White,
+              modifier = Modifier.size(30.dp),
+            )
           }
         }
-      Text(
-        text = footerText,
-        color = Color.White.copy(alpha = 0.84f),
-        fontSize = 13.5.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.testTag("call_footer_status"),
-      )
+        Text(
+          text = "Answer",
+          color = textColor,
+          fontFamily = fontFamily,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Medium,
+        )
+      }
     }
   }
 }
 
 @Composable
-private fun SignalBarsIndicator(
-  signalLevel: Int,
-  activeColor: Color,
+private fun ActiveCallerHero(
+  call: CallSessionSnapshot,
+  elapsedFormatted: String?,
+  textColor: Color,
+  secondaryColor: Color,
+  accentColor: Color,
+  fontFamily: FontFamily,
 ) {
-  Row(
-    verticalAlignment = Alignment.Bottom,
-    horizontalArrangement = Arrangement.spacedBy(3.5.dp),
-    modifier = Modifier.testTag("call_signal_bars"),
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = Modifier.fillMaxWidth().testTag("call_caller_card"),
   ) {
-    if (signalLevel in 0..4) {
-      val heights = listOf(7.dp, 10.dp, 13.dp, 16.dp)
-      heights.forEachIndexed { idx, barHeight ->
-        val lit = idx < signalLevel
-        Box(
-          modifier =
-            Modifier.width(4.dp)
-              .height(barHeight)
-              .clip(RoundedCornerShape(2.dp))
-              .background(if (lit) activeColor else Color.White.copy(alpha = 0.25f))
+    Box(
+      modifier =
+        Modifier.size(116.dp)
+          .clip(CircleShape)
+          .background(accentColor.copy(alpha = 0.2f))
+          .border(2.dp, accentColor.copy(alpha = 0.45f), CircleShape),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (!call.contactPhotoUri.isNullOrBlank()) {
+        AsyncImage(
+          model = call.contactPhotoUri,
+          contentDescription = call.contactDisplayName,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().clip(CircleShape),
         )
-      }
-    } else {
-      Box(
-        modifier =
-          Modifier.clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-      ) {
+      } else {
+        val initial = call.contactDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
         Text(
-          text = "SIM",
-          color = Color.White.copy(alpha = 0.72f),
-          fontSize = 10.sp,
-          fontWeight = FontWeight.SemiBold,
+          text = initial,
+          color = textColor,
+          fontFamily = fontFamily,
+          fontSize = 40.sp,
+          fontWeight = FontWeight.Bold,
         )
       }
     }
+
+    Spacer(modifier = Modifier.height(18.dp))
+
+    Text(
+      text = call.contactDisplayName,
+      color = textColor,
+      fontFamily = fontFamily,
+      fontSize = 29.sp,
+      fontWeight = FontWeight.Bold,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.testTag("call_caller_name"),
+    )
+
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Text(
+      text = elapsedFormatted ?: call.state.footerLabel,
+      color = textColor.copy(alpha = 0.9f),
+      fontFamily = fontFamily,
+      fontSize = 15.sp,
+      fontWeight = FontWeight.Medium,
+      modifier = Modifier.testTag("call_footer_status"),
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+
+    Text(
+      text = "${call.carrierName} • ${call.phoneNumber}",
+      color = secondaryColor,
+      fontFamily = fontFamily,
+      fontSize = 12.5.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.testTag("call_carrier_status"),
+    )
   }
 }
 
@@ -649,15 +938,18 @@ private fun SignalBarsIndicator(
 private fun SecondaryCallBar(
   secondary: CallSessionSnapshot,
   style: CallCardStyle,
+  isDark: Boolean,
+  textColor: Color,
+  secondaryColor: Color,
   onSwap: () -> Unit,
   onMerge: () -> Unit,
 ) {
   Surface(
-    color = style.cardBottomColor,
+    color = if (isDark) Color(0xFF1A1F2B) else Color(0xFFEFF4FB),
     shape = RoundedCornerShape(16.dp),
     modifier =
       Modifier.fillMaxWidth()
-        .border(1.dp, style.borderColor.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+        .border(1.dp, style.borderColor.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -666,7 +958,7 @@ private fun SecondaryCallBar(
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = secondary.contactDisplayName,
-          color = Color.White,
+          color = textColor,
           fontSize = 14.sp,
           fontWeight = FontWeight.SemiBold,
           maxLines = 1,
@@ -674,7 +966,7 @@ private fun SecondaryCallBar(
         )
         Text(
           text = "${secondary.phoneNumber} • ${secondary.state.footerLabel}",
-          color = Color.White.copy(alpha = 0.72f),
+          color = secondaryColor,
           fontSize = 11.5.sp,
           maxLines = 1,
         )
@@ -686,240 +978,210 @@ private fun SecondaryCallBar(
       }
       if (secondary.canMerge) {
         TextButton(onClick = onMerge) {
-          Icon(Icons.Default.Merge, contentDescription = "Merge calls", tint = Color(0xFF34D399), modifier = Modifier.size(16.dp))
+          Icon(Icons.Default.Merge, contentDescription = "Merge calls", tint = Color(0xFF16A34A), modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(4.dp))
-          Text("Merge", color = Color(0xFF34D399), fontSize = 12.sp)
+          Text("Merge", color = Color(0xFF16A34A), fontSize = 12.sp)
         }
       }
     }
   }
 }
 
+/**
+ * Reference 2 active call layout: rounded adaptive card housing strictly real 2x3 controls
+ * (no fake/unsupported Record button!) + centered red circular End Call button below.
+ */
 @Composable
-private fun IncomingCallControls(
-  onAnswer: () -> Unit,
-  onDecline: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  Row(
-    modifier = modifier,
-    horizontalArrangement = Arrangement.SpaceEvenly,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Box(
-        modifier =
-          Modifier.size(70.dp)
-            .clip(CircleShape)
-            .background(Color(0xFFEF4444))
-            .clickable(onClick = onDecline)
-            .testTag("call_decline_btn"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = Icons.Default.CallEnd,
-          contentDescription = "Decline call",
-          tint = Color.White,
-          modifier = Modifier.size(30.dp),
-        )
-      }
-      Spacer(modifier = Modifier.height(8.dp))
-      Text(text = "Decline", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    }
-
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Box(
-        modifier =
-          Modifier.size(70.dp)
-            .clip(CircleShape)
-            .background(Color(0xFF10B981))
-            .clickable(onClick = onAnswer)
-            .testTag("call_answer_btn"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = Icons.Default.Call,
-          contentDescription = "Answer call",
-          tint = Color.White,
-          modifier = Modifier.size(30.dp),
-        )
-      }
-      Spacer(modifier = Modifier.height(8.dp))
-      Text(text = "Answer", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-    }
-  }
-}
-
-@Composable
-private fun ActiveCallActionGrid(
+private fun ActiveCallCardControls(
   isMuted: Boolean,
   isHolding: Boolean,
   isSpeaker: Boolean,
   isBluetooth: Boolean,
   hasSecondaryCall: Boolean,
   canHold: Boolean,
-  recordSupported: Boolean,
-  onRecord: () -> Unit,
-  onHold: () -> Unit,
-  onAddCall: () -> Unit,
-  onMute: () -> Unit,
-  onKeypad: () -> Unit,
-  onContacts: () -> Unit,
+  isDark: Boolean,
+  surfaceColor: Color,
+  borderColor: Color,
+  iconColor: Color,
+  secondaryTextColor: Color,
+  fontFamily: FontFamily,
   onSpeaker: () -> Unit,
+  onAudioOrSwap: () -> Unit,
+  onAddCall: () -> Unit,
+  onKeypad: () -> Unit,
+  onHold: () -> Unit,
+  onMute: () -> Unit,
   onEndCall: () -> Unit,
-  onSecondaryBottomAction: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(
     modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(26.dp),
   ) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-      CallGridButton(
-        icon = Icons.Default.GraphicEq,
-        label = if (recordSupported) "Record" else "Record",
-        active = false,
-        dimmed = !recordSupported,
-        testTag = "call_btn_record",
-        onClick = onRecord,
-      )
-      CallGridButton(
-        icon = if (isHolding) Icons.Default.PlayArrow else Icons.Default.Pause,
-        label = if (isHolding) "Resume" else "Hold",
-        active = isHolding,
-        dimmed = !canHold,
-        testTag = "call_btn_hold",
-        onClick = onHold,
-      )
-      CallGridButton(
-        icon = Icons.Default.Add,
-        label = "Add Call",
-        active = false,
-        testTag = "call_btn_add",
-        onClick = onAddCall,
-      )
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-      CallGridButton(
-        icon = Icons.Default.MicOff,
-        label = if (isMuted) "Unmute" else "Mute",
-        active = isMuted,
-        testTag = "call_btn_mute",
-        onClick = onMute,
-      )
-      CallGridButton(
-        icon = Icons.Default.Dialpad,
-        label = "Keypad",
-        active = false,
-        testTag = "call_btn_keypad",
-        onClick = onKeypad,
-      )
-      CallGridButton(
-        icon = Icons.Default.Person,
-        label = "Contacts",
-        active = false,
-        testTag = "call_btn_contacts",
-        onClick = onContacts,
-      )
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-      CallGridButton(
-        icon = Icons.AutoMirrored.Filled.VolumeUp,
-        label = "Speaker",
-        active = isSpeaker,
-        testTag = "call_btn_speaker",
-        onClick = onSpeaker,
-      )
-
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-          modifier =
-            Modifier.size(68.dp)
-              .clip(CircleShape)
-              .background(Color(0xFFEF4444))
-              .clickable(onClick = onEndCall)
-              .testTag("call_btn_end"),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            imageVector = Icons.Default.CallEnd,
-            contentDescription = "End Call",
-            tint = Color.White,
-            modifier = Modifier.size(28.dp),
+    Surface(
+      color = surfaceColor,
+      shape = RoundedCornerShape(28.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .border(1.dp, borderColor, RoundedCornerShape(28.dp))
+          .testTag("active_call_controls_card"),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+      ) {
+        // Row 1: Speaker | Audio/Bluetooth (or Swap) | Add Call
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+          CallCardGridButton(
+            icon = Icons.AutoMirrored.Filled.VolumeUp,
+            label = "Speaker",
+            active = isSpeaker,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_speaker",
+            onClick = onSpeaker,
+          )
+          CallCardGridButton(
+            icon = if (hasSecondaryCall) Icons.Default.SwapCalls else Icons.Default.GraphicEq,
+            label = if (hasSecondaryCall) "Swap" else if (isBluetooth) "Bluetooth" else "Audio",
+            active = isBluetooth || hasSecondaryCall,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_audio",
+            onClick = onAudioOrSwap,
+          )
+          CallCardGridButton(
+            icon = Icons.Default.Add,
+            label = "Add Call",
+            active = false,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_add",
+            onClick = onAddCall,
           )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-          text = "End Call",
-          color = Color.White.copy(alpha = 0.92f),
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Medium,
-        )
-      }
 
-      CallGridButton(
-        icon = if (hasSecondaryCall) Icons.Default.SwapCalls else Icons.Default.GraphicEq,
-        label = if (hasSecondaryCall) "Swap" else if (isBluetooth) "Bluetooth" else "Audio",
-        active = isBluetooth || hasSecondaryCall,
-        testTag = "call_btn_audio",
-        onClick = onSecondaryBottomAction,
+        // Row 2: Keypad | Hold/Resume | Mute
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+          CallCardGridButton(
+            icon = Icons.Default.Dialpad,
+            label = "Keypad",
+            active = false,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_keypad",
+            onClick = onKeypad,
+          )
+          CallCardGridButton(
+            icon = if (isHolding) Icons.Default.PlayArrow else Icons.Default.Pause,
+            label = if (isHolding) "Resume" else "Hold",
+            active = isHolding,
+            enabled = canHold,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_hold",
+            onClick = onHold,
+          )
+          CallCardGridButton(
+            icon = Icons.Default.MicOff,
+            label = if (isMuted) "Unmute" else "Mute",
+            active = isMuted,
+            isDark = isDark,
+            iconColor = iconColor,
+            labelColor = secondaryTextColor,
+            fontFamily = fontFamily,
+            testTag = "call_btn_mute",
+            onClick = onMute,
+          )
+        }
+      }
+    }
+
+    // Prominent Red Circular End Call Button (Reference 2)
+    Box(
+      modifier =
+        Modifier.size(70.dp)
+          .clip(CircleShape)
+          .background(Color(0xFFEF4444))
+          .clickable(onClick = onEndCall)
+          .testTag("call_btn_end"),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = Icons.Default.CallEnd,
+        contentDescription = "End Call",
+        tint = Color.White,
+        modifier = Modifier.size(30.dp),
       )
     }
   }
 }
 
 @Composable
-private fun CallGridButton(
+private fun CallCardGridButton(
   icon: ImageVector,
   label: String,
   active: Boolean,
-  dimmed: Boolean = false,
+  enabled: Boolean = true,
+  isDark: Boolean,
+  iconColor: Color,
+  labelColor: Color,
+  fontFamily: FontFamily,
   testTag: String,
   onClick: () -> Unit,
 ) {
   val bg =
     when {
-      active -> Color.White
-      dimmed -> Color(0x4D1E2433)
-      else -> Color(0x99202636)
+      active && isDark -> Color.White
+      active && !isDark -> Color(0xFF1352D8)
+      isDark -> Color.White.copy(alpha = 0.08f)
+      else -> Color(0xFFEAF0FA)
     }
-  val iconTint =
+  val tint =
     when {
-      active -> Color(0xFF0F172A)
-      dimmed -> Color.White.copy(alpha = 0.55f)
-      else -> Color.White
+      active && isDark -> Color(0xFF0F172A)
+      active && !isDark -> Color.White
+      !enabled -> iconColor.copy(alpha = 0.35f)
+      else -> iconColor
     }
-  val borderColor = if (active) Color.White else Color.White.copy(alpha = 0.16f)
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier.width(84.dp),
+    modifier = Modifier.width(86.dp),
   ) {
     Box(
       modifier =
-        Modifier.size(64.dp)
+        Modifier.size(58.dp)
           .clip(CircleShape)
           .background(bg)
-          .border(1.dp, borderColor, CircleShape)
-          .clickable(onClick = onClick)
+          .clickable(enabled = enabled, onClick = onClick)
           .testTag(testTag),
       contentAlignment = Alignment.Center,
     ) {
       Icon(
         imageVector = icon,
         contentDescription = label,
-        tint = iconTint,
-        modifier = Modifier.size(26.dp),
+        tint = tint,
+        modifier = Modifier.size(24.dp),
       )
     }
     Spacer(modifier = Modifier.height(6.dp))
     Text(
       text = label,
-      color = Color.White.copy(alpha = if (dimmed) 0.6f else 0.92f),
-      fontSize = 12.sp,
+      color = if (enabled) labelColor else labelColor.copy(alpha = 0.45f),
+      fontFamily = fontFamily,
+      fontSize = 11.5.sp,
       fontWeight = FontWeight.Medium,
       maxLines = 1,
     )
@@ -929,6 +1191,10 @@ private fun CallGridButton(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CallDtmfKeypadSheet(
+  isDark: Boolean,
+  containerColor: Color,
+  contentColor: Color,
+  borderColor: Color,
   onDismiss: () -> Unit,
   onPressDigit: (Char) -> Unit,
   onReleaseDigit: () -> Unit,
@@ -944,8 +1210,8 @@ private fun CallDtmfKeypadSheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = Color(0xFF0F1629),
-    contentColor = Color.White,
+    containerColor = containerColor,
+    contentColor = contentColor,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
@@ -959,14 +1225,14 @@ private fun CallDtmfKeypadSheet(
       ) {
         Text(
           text = enteredDigits.ifBlank { "Keypad" },
-          color = Color.White,
+          color = contentColor,
           fontSize = 22.sp,
           fontWeight = FontWeight.Bold,
           modifier = Modifier.weight(1f),
         )
         if (enteredDigits.isNotEmpty()) {
           IconButton(onClick = { enteredDigits = enteredDigits.dropLast(1) }) {
-            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = contentColor)
           }
         }
       }
@@ -976,10 +1242,10 @@ private fun CallDtmfKeypadSheet(
           row.forEach { (digit, letters) ->
             Box(
               modifier =
-                Modifier.size(68.dp)
+                Modifier.size(66.dp)
                   .clip(CircleShape)
-                  .background(Color(0xFF1C2540))
-                  .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                  .background(if (isDark) Color(0xFF1C2540) else Color(0xFFEAF0FA))
+                  .border(1.dp, borderColor, CircleShape)
                   .clickable {
                     enteredDigits += digit
                     onPressDigit(digit)
@@ -989,9 +1255,9 @@ private fun CallDtmfKeypadSheet(
               contentAlignment = Alignment.Center,
             ) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = digit.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = digit.toString(), color = contentColor, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 if (letters.isNotEmpty()) {
-                  Text(text = letters, color = Color.White.copy(alpha = 0.6f), fontSize = 9.5.sp)
+                  Text(text = letters, color = contentColor.copy(alpha = 0.6f), fontSize = 9.5.sp)
                 }
               }
             }
@@ -1009,6 +1275,11 @@ private fun CallContactsSheet(
   title: String,
   contacts: List<ContactInfo>,
   allowManualDial: Boolean,
+  isDark: Boolean,
+  containerColor: Color,
+  contentColor: Color,
+  secondaryColor: Color,
+  accentColor: Color,
   onDismiss: () -> Unit,
   onSelectNumber: (String) -> Unit,
   onOpenSystemDialer: () -> Unit,
@@ -1027,12 +1298,12 @@ private fun CallContactsSheet(
       }
     }
 
-  val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = Color(0xFF0F1629),
-    contentColor = Color.White,
+    containerColor = containerColor,
+    contentColor = contentColor,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
@@ -1043,18 +1314,13 @@ private fun CallContactsSheet(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(text = title, color = contentColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (allowManualDial) {
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(
-              onClick = { showInlineDialpad = !showInlineDialpad },
-              modifier = Modifier.testTag("toggle_add_call_dialpad_btn"),
-            ) {
-              Text(
-                if (showInlineDialpad) "Contacts" else "Dialpad",
-                color = Color(0xFF38BDF8),
-              )
-            }
+          TextButton(
+            onClick = { showInlineDialpad = !showInlineDialpad },
+            modifier = Modifier.testTag("toggle_add_call_dialpad_btn"),
+          ) {
+            Text(if (showInlineDialpad) "Contacts" else "Dialpad", color = accentColor)
           }
         }
       }
@@ -1074,7 +1340,7 @@ private fun CallContactsSheet(
           ) {
             Text(
               text = dialNumber.ifBlank { "Enter phone number" },
-              color = if (dialNumber.isBlank()) Color.White.copy(alpha = 0.5f) else Color.White,
+              color = if (dialNumber.isBlank()) secondaryColor else contentColor,
               fontSize = 22.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
@@ -1083,7 +1349,7 @@ private fun CallContactsSheet(
             )
             if (dialNumber.isNotEmpty()) {
               IconButton(onClick = { dialNumber = dialNumber.dropLast(1) }) {
-                Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = contentColor)
               }
             }
           }
@@ -1101,16 +1367,15 @@ private fun CallContactsSheet(
                   modifier =
                     Modifier.size(58.dp)
                       .clip(CircleShape)
-                      .background(Color(0xFF1C2540))
-                      .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                      .background(if (isDark) Color(0xFF1C2540) else Color(0xFFEAF0FA))
                       .clickable { dialNumber += d }
                       .testTag("add_call_dialpad_key_$d"),
                   contentAlignment = Alignment.Center,
                 ) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(d, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(d, color = contentColor, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     if (sub.isNotEmpty()) {
-                      Text(sub, color = Color.White.copy(alpha = 0.55f), fontSize = 8.5.sp)
+                      Text(sub, color = secondaryColor, fontSize = 8.5.sp)
                     }
                   }
                 }
@@ -1126,12 +1391,12 @@ private fun CallContactsSheet(
               onClick = { dialNumber += "+" },
               modifier = Modifier.testTag("add_call_dialpad_plus_btn"),
             ) {
-              Text("Add +", color = Color(0xFF38BDF8))
+              Text("Add +", color = accentColor)
             }
             Box(
               modifier =
                 Modifier.clip(RoundedCornerShape(28.dp))
-                  .background(if (dialNumber.isNotBlank()) Color(0xFF10B981) else Color(0xFF28375E))
+                  .background(if (dialNumber.isNotBlank()) Color(0xFF16A34A) else secondaryColor.copy(alpha = 0.35f))
                   .clickable(enabled = dialNumber.isNotBlank()) { onSelectNumber(dialNumber) }
                   .padding(horizontal = 24.dp, vertical = 12.dp)
                   .testTag("add_call_dialpad_call_btn"),
@@ -1143,7 +1408,7 @@ private fun CallContactsSheet(
               }
             }
             TextButton(onClick = onOpenSystemDialer) {
-              Text("System Dialer", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+              Text("System Dialer", color = secondaryColor, fontSize = 12.sp)
             }
           }
         }
@@ -1151,68 +1416,68 @@ private fun CallContactsSheet(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.7f)) },
-          placeholder = { Text("Search name or number…", color = Color.White.copy(alpha = 0.55f)) },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = secondaryColor) },
+          placeholder = { Text("Search name or number…", color = secondaryColor) },
           singleLine = true,
           colors =
             OutlinedTextFieldDefaults.colors(
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White,
-              focusedBorderColor = Color(0xFF38BDF8),
-              unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+              focusedTextColor = contentColor,
+              unfocusedTextColor = contentColor,
+              focusedBorderColor = accentColor,
+              unfocusedBorderColor = secondaryColor.copy(alpha = 0.35f),
             ),
           modifier = Modifier.fillMaxWidth(),
         )
 
         if (allowManualDial && query.count { it.isDigit() } >= 3) {
           Surface(
-            color = Color(0xFF1E2B4A),
+            color = accentColor.copy(alpha = 0.14f),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().clickable { onSelectNumber(query.trim()) },
           ) {
             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF34D399))
+              Icon(Icons.Default.Call, contentDescription = null, tint = Color(0xFF16A34A))
               Spacer(modifier = Modifier.width(10.dp))
-              Text("Call \"${query.trim()}\"", color = Color.White, fontWeight = FontWeight.SemiBold)
+              Text("Call \"${query.trim()}\"", color = contentColor, fontWeight = FontWeight.SemiBold)
             }
           }
         }
 
-      LazyColumn(
-        modifier = Modifier.fillMaxWidth().height(300.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        items(filtered, key = { "${it.id}_${it.phoneNumber}" }) { c ->
-          Row(
-            modifier =
-              Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { onSelectNumber(c.phoneNumber) }
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Box(
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().height(300.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          items(filtered, key = { "${it.id}_${it.phoneNumber}" }) { c ->
+            Row(
               modifier =
-                Modifier.size(38.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF28375E)),
-              contentAlignment = Alignment.Center,
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable { onSelectNumber(c.phoneNumber) }
+                  .padding(horizontal = 10.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text(
-                text = c.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-              )
+              Box(
+                modifier =
+                  Modifier.size(38.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = c.name.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                  color = contentColor,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(text = c.name, color = contentColor, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(text = c.phoneNumber, color = secondaryColor, fontSize = 12.sp)
+              }
+              Icon(Icons.Default.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF16A34A), modifier = Modifier.size(18.dp))
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(text = c.name, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1)
-              Text(text = c.phoneNumber, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp)
-            }
-            Icon(Icons.Default.Call, contentDescription = "Call ${c.name}", tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
           }
         }
-      }
       }
     }
   }
@@ -1223,6 +1488,10 @@ private fun CallContactsSheet(
 private fun CallAudioRouteSheet(
   currentRoute: Int,
   supportedMask: Int,
+  isDark: Boolean,
+  containerColor: Color,
+  contentColor: Color,
+  accentColor: Color,
   onDismiss: () -> Unit,
   onSelectRoute: (Int) -> Unit,
 ) {
@@ -1240,28 +1509,31 @@ private fun CallAudioRouteSheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = Color(0xFF0F1629),
-    contentColor = Color.White,
+    containerColor = containerColor,
+    contentColor = contentColor,
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Text("Call Audio Output", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+      Text("Call Audio Output", color = contentColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
       routes.forEach { (route, label, icon) ->
         val selected = (currentRoute and route) != 0
         Row(
           modifier =
             Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(14.dp))
-              .background(if (selected) Color(0xFF1F2F56) else Color(0xFF141D33))
+              .background(
+                if (selected) accentColor.copy(alpha = if (isDark) 0.24f else 0.14f)
+                else contentColor.copy(alpha = 0.05f)
+              )
               .clickable { onSelectRoute(route) }
               .padding(horizontal = 14.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF38BDF8) else Color.White)
+          Icon(icon, contentDescription = null, tint = if (selected) accentColor else contentColor)
           Spacer(modifier = Modifier.width(12.dp))
-          Text(label, color = Color.White, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+          Text(label, color = contentColor, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
         }
       }
       Spacer(modifier = Modifier.height(14.dp))

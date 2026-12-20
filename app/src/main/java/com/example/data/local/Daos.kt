@@ -279,3 +279,88 @@ interface MessageReactionDao {
   }
 }
 
+@Dao
+interface OfficialAnnouncementDao {
+  @Query(
+    """
+    SELECT * FROM official_announcements
+    WHERE id NOT IN (SELECT announcementId FROM official_announcement_tombstones)
+    ORDER BY isPinned DESC, publishedAt DESC
+    """
+  )
+  fun observeVisible(): Flow<List<OfficialAnnouncementEntity>>
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM official_announcements
+    WHERE isRead = 0
+      AND id NOT IN (SELECT announcementId FROM official_announcement_tombstones)
+    """
+  )
+  fun observeUnreadCount(): Flow<Int>
+
+  @Query("SELECT * FROM official_announcements WHERE id = :id LIMIT 1")
+  suspend fun getById(id: String): OfficialAnnouncementEntity?
+
+  @Query("SELECT announcementId FROM official_announcement_tombstones")
+  suspend fun getTombstonedIds(): List<String>
+
+  @Query("SELECT id FROM official_announcements")
+  suspend fun getAllAnnouncementIds(): List<String>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(items: List<OfficialAnnouncementEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertTombstone(tombstone: OfficialAnnouncementTombstoneEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertTombstones(tombstones: List<OfficialAnnouncementTombstoneEntity>)
+
+  @Query("UPDATE official_announcements SET isRead = 1 WHERE id = :id")
+  suspend fun markRead(id: String)
+
+  @Query("UPDATE official_announcements SET isRead = 1")
+  suspend fun markAllRead()
+
+  @Query("DELETE FROM official_announcements WHERE id = :id")
+  suspend fun deleteRowById(id: String)
+
+  @Query("DELETE FROM official_announcements")
+  suspend fun deleteAllRows()
+
+  @Transaction
+  suspend fun upsertSyncedBatch(items: List<OfficialAnnouncementEntity>): List<OfficialAnnouncementEntity> {
+    if (items.isEmpty()) return emptyList()
+    val deletedSet = getTombstonedIds().toHashSet()
+    val existingMap =
+      items.mapNotNull { candidate -> getById(candidate.id)?.let { candidate.id to it } }.toMap()
+    val allowed =
+      items
+        .filterNot { it.id in deletedSet }
+        .map { incoming ->
+          val existing = existingMap[incoming.id]
+          if (existing != null) incoming.copy(isRead = existing.isRead) else incoming
+        }
+    if (allowed.isNotEmpty()) {
+      upsertAll(allowed)
+    }
+    return allowed.filter { it.id !in existingMap }
+  }
+
+  @Transaction
+  suspend fun deleteLocallyWithTombstone(id: String) {
+    upsertTombstone(OfficialAnnouncementTombstoneEntity(announcementId = id))
+    deleteRowById(id)
+  }
+
+  @Transaction
+  suspend fun clearAllLocallyWithTombstones() {
+    val ids = getAllAnnouncementIds()
+    if (ids.isNotEmpty()) {
+      val now = System.currentTimeMillis()
+      upsertTombstones(ids.map { OfficialAnnouncementTombstoneEntity(announcementId = it, deletedAt = now) })
+    }
+    deleteAllRows()
+  }
+}

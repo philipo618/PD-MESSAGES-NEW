@@ -39,6 +39,7 @@ object NotificationHelper {
   const val CHANNEL_INCOMING_SMS_MUTED = "pd_incoming_sms_muted_v2"
   const val CHANNEL_DELIVERY = "pd_delivery_reports"
   const val CHANNEL_APP_UPDATES = "pd_app_updates"
+  const val CHANNEL_OFFICIAL_ANNOUNCEMENTS = "pd_official_announcements_v1"
 
   const val EXTRA_ADDRESS = "extra_address"
   const val EXTRA_THREAD_ID = "extra_thread_id"
@@ -46,6 +47,7 @@ object NotificationHelper {
   const val EXTRA_MESSAGE_PREVIEW = "extra_message_preview"
   const val EXTRA_OPEN_ROUTE = "extra_open_route"
   const val ROUTE_APPLICATION_UPDATE = "application_update"
+  const val ROUTE_OFFICIAL_ANNOUNCEMENTS = "official_announcements"
   const val ROUTE_CONVERSATION = "conversation"
 
   const val KEY_QUICK_REPLY = "key_quick_reply"
@@ -56,6 +58,7 @@ object NotificationHelper {
 
   private const val APP_UPDATE_NOTIFICATION_ID = 9001
   private const val SUMMARY_NOTIFICATION_ID_INCOMING_SMS = 9002
+  private const val OFFICIAL_ANNOUNCEMENT_NOTIFICATION_ID = 9003
 
   internal fun notificationIdForAddress(address: String): Int {
     val key = Categorizer.matchKey(address).ifBlank { address.trim() }.ifBlank { "unknown" }
@@ -280,8 +283,19 @@ object NotificationHelper {
             setShowBadge(true)
           }
 
+      val officialChannel =
+        NotificationChannel(
+            CHANNEL_OFFICIAL_ANNOUNCEMENTS,
+            context.getString(R.string.notification_channel_official_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+          )
+          .apply {
+            description = context.getString(R.string.notification_channel_official_desc)
+            setShowBadge(true)
+          }
+
       manager.createNotificationChannels(
-        listOf(smsDefault, smsNoVib, smsSilent, smsMuted, deliveryChannel, updateChannel)
+        listOf(smsDefault, smsNoVib, smsSilent, smsMuted, deliveryChannel, updateChannel, officialChannel)
       )
     }
   }
@@ -683,6 +697,51 @@ object NotificationHelper {
 
   fun cancelAppUpdateNotification(context: Context) {
     NotificationManagerCompat.from(context).cancel(APP_UPDATE_NOTIFICATION_ID)
+  }
+
+  fun postOfficialAnnouncementNotification(
+    context: Context,
+    title: String,
+    body: String,
+    announcementId: String,
+  ) {
+    ensureChannels(context)
+    if (!hasNotificationPermission(context)) return
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        data = Uri.parse("pdnotif://official/${Uri.encode(announcementId)}")
+        putExtra(EXTRA_OPEN_ROUTE, ROUTE_OFFICIAL_ANNOUNCEMENTS)
+      }
+    val openPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        OFFICIAL_ANNOUNCEMENT_NOTIFICATION_ID,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val builder =
+      NotificationCompat.Builder(context, CHANNEL_OFFICIAL_ANNOUNCEMENTS)
+        .setSmallIcon(R.drawable.ic_notification_pd)
+        .setColor(android.graphics.Color.parseColor("#2563EB"))
+        .setContentTitle("PD MESSAGES OFFICIAL: $title")
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
+        .setAutoCancel(true)
+        .setContentIntent(openPendingIntent)
+
+    try {
+      NotificationManagerCompat.from(context).notify(OFFICIAL_ANNOUNCEMENT_NOTIFICATION_ID, builder.build())
+    } catch (_: SecurityException) {}
+  }
+
+  fun cancelOfficialAnnouncementNotification(context: Context) {
+    NotificationManagerCompat.from(context).cancel(OFFICIAL_ANNOUNCEMENT_NOTIFICATION_ID)
   }
 
   fun cancelConversationNotification(context: Context, address: String) {

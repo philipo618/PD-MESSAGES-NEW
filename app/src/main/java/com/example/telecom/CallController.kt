@@ -5,10 +5,12 @@ import android.net.Uri
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.VideoProfile
+import androidx.annotation.RequiresApi
 import com.example.data.contacts.ContactsRepository
 import com.example.data.local.ContactAvatarDao
 import com.example.domain.Categorizer
@@ -143,6 +145,7 @@ object CallController {
   private val activeAdapters = linkedMapOf<String, CallControlAdapter>()
   private val platformCallToId = mutableMapOf<Call, String>()
   private val callbacksByCall = mutableMapOf<Call, Call.Callback>()
+  private var availableEndpointsCache: List<CallEndpoint> = emptyList()
   private var nextAdapterId = 1
 
   fun initialize(
@@ -168,6 +171,16 @@ object CallController {
         }
 
         override fun setAudioRouteState(route: Int) {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val targetType = mapRouteMaskToEndpointType(route)
+            val match = availableEndpointsCache.firstOrNull { it.endpointType == targetType }
+            if (match != null) {
+              runCatching {
+                service.requestCallEndpointChange(match, service.mainExecutor) { }
+              }
+              return
+            }
+          }
           @Suppress("DEPRECATION")
           runCatching { service.setAudioRoute(route) }
         }
@@ -221,6 +234,43 @@ object CallController {
       )
     }
   }
+
+  fun onMuteStateChanged(isMuted: Boolean) {
+    _uiState.update { it.copy(isMuted = isMuted) }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  fun onCallEndpointChanged(endpoint: CallEndpoint) {
+    val routeMask = mapEndpointTypeToRouteMask(endpoint.endpointType)
+    _uiState.update { it.copy(audioRoute = routeMask) }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  fun onAvailableCallEndpointsChanged(endpoints: List<CallEndpoint>) {
+    availableEndpointsCache = endpoints
+    var mask = 0
+    endpoints.forEach { ep -> mask = mask or mapEndpointTypeToRouteMask(ep.endpointType) }
+    if (mask == 0) mask = CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER
+    _uiState.update { it.copy(supportedAudioRoutes = mask) }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  private fun mapEndpointTypeToRouteMask(endpointType: Int): Int =
+    when (endpointType) {
+      CallEndpoint.TYPE_SPEAKER -> CallAudioState.ROUTE_SPEAKER
+      CallEndpoint.TYPE_BLUETOOTH -> CallAudioState.ROUTE_BLUETOOTH
+      CallEndpoint.TYPE_WIRED_HEADSET -> CallAudioState.ROUTE_WIRED_HEADSET
+      else -> CallAudioState.ROUTE_EARPIECE
+    }
+
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  private fun mapRouteMaskToEndpointType(route: Int): Int =
+    when {
+      (route and CallAudioState.ROUTE_SPEAKER) != 0 -> CallEndpoint.TYPE_SPEAKER
+      (route and CallAudioState.ROUTE_BLUETOOTH) != 0 -> CallEndpoint.TYPE_BLUETOOTH
+      (route and CallAudioState.ROUTE_WIRED_HEADSET) != 0 -> CallEndpoint.TYPE_WIRED_HEADSET
+      else -> CallEndpoint.TYPE_EARPIECE
+    }
 
   internal fun addAdapterForTest(adapter: CallControlAdapter) {
     activeAdapters[adapter.callId] = adapter

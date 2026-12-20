@@ -31,12 +31,14 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Voicemail
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -79,7 +81,22 @@ import com.example.domain.GroupedContact
 import com.example.ui.components.ContactAvatar
 import com.example.ui.components.PdDateFormatter
 import com.example.ui.components.rememberIs24HourFormat
+import com.example.ui.theme.LocalPdPhoneTypography
 import com.example.ui.theme.LocalPdTheme
+import java.util.Calendar
+
+private fun callLogDateBucket(timestampMillis: Long, nowMillis: Long): String {
+  if (timestampMillis <= 0L) return "Earlier"
+  val calNow = Calendar.getInstance().apply { timeInMillis = nowMillis }
+  val calItem = Calendar.getInstance().apply { timeInMillis = timestampMillis }
+  val sameYear = calNow.get(Calendar.YEAR) == calItem.get(Calendar.YEAR)
+  val dayDiff = calNow.get(Calendar.DAY_OF_YEAR) - calItem.get(Calendar.DAY_OF_YEAR)
+  return when {
+    sameYear && dayDiff == 0 -> "Today"
+    sameYear && dayDiff == 1 -> "Yesterday"
+    else -> "Earlier"
+  }
+}
 
 @Composable
 fun PhoneRecentsTab(
@@ -94,8 +111,17 @@ fun PhoneRecentsTab(
   onCallNumber: (String) -> Unit,
   onSelectEntry: (CallLogEntry) -> Unit,
   onRequestClearHistory: () -> Unit,
+  onOpenDialpad: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
+  val phoneType = LocalPdPhoneTypography.current
+  val phoneFont = if (phoneType.customEnabled) phoneType.fontFamily else FontFamily.SansSerif
+  val phoneTextColor =
+    if (phoneType.customEnabled) phoneType.textColorOverride ?: theme.textPrimary
+    else theme.textPrimary
+  val phoneSubColor =
+    if (phoneType.customEnabled) phoneType.secondaryTextColorOverride ?: theme.textSecondary
+    else theme.textSecondary
   val is24Hour = rememberIs24HourFormat()
   var query by remember { mutableStateOf("") }
   var filter by remember { mutableStateOf(CallLogFilter.ALL) }
@@ -181,6 +207,13 @@ fun PhoneRecentsTab(
       }
     }
 
+  val nowMillis = remember(filteredEntries) { System.currentTimeMillis() }
+  val groupedEntries =
+    remember(filteredEntries, nowMillis) {
+      filteredEntries.groupBy { callLogDateBucket(it.timestampMillis, nowMillis) }
+    }
+
+  Box(modifier = Modifier.fillMaxSize()) {
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -315,130 +348,166 @@ fun PhoneRecentsTab(
       else -> {
         LazyColumn(
           modifier = Modifier.weight(1f).fillMaxWidth(),
-          contentPadding = PaddingValues(bottom = 24.dp),
+          contentPadding = PaddingValues(bottom = 88.dp),
         ) {
-          items(filteredEntries, key = { it.id }) { entry ->
-            val identityKey =
-              remember(entry.contactId, entry.lookupKey, entry.number) {
-                ContactAvatarResolver.buildIdentityKey(entry.contactId, entry.lookupKey, entry.number)
-              }
-            val customRecord =
-              remember(customAvatarsByIdentity, customAvatarsByPhone, identityKey, entry.number) {
-                ContactAvatarResolver.findMatchingRecord(
-                  records = customAvatarsByIdentity,
-                  recordsByPhone = customAvatarsByPhone,
-                  identityKey = identityKey,
-                  address = entry.number,
-                )
-              }
-            val isMissedStyle =
-              entry.direction == CallLogDirection.MISSED ||
-                entry.direction == CallLogDirection.REJECTED ||
-                entry.direction == CallLogDirection.BLOCKED
-
-            Row(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clickable { onSelectEntry(entry) }
-                  .padding(horizontal = 16.dp, vertical = 10.dp)
-                  .testTag("phone_recent_item_${entry.id}"),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              ContactAvatar(
-                displayName = entry.resolvedName,
-                photoUri = entry.photoUri,
-                size = 46.dp,
-                address = entry.number.ifBlank { entry.resolvedName },
-                isSavedContact = entry.isSavedContact,
-                contactId = entry.contactId,
-                contactLookupKey = entry.lookupKey,
-                customAvatarRecord = customRecord,
-              )
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
+          val bucketOrder = listOf("Today", "Yesterday", "Earlier")
+          bucketOrder.forEach { bucketLabel ->
+            val bucketItems = groupedEntries[bucketLabel].orEmpty()
+            if (bucketItems.isNotEmpty()) {
+              item(key = "header_$bucketLabel") {
                 Text(
-                  text = entry.resolvedName,
-                  color = if (isMissedStyle) Color(0xFFDC2626) else theme.textPrimary,
-                  fontFamily = FontFamily.SansSerif,
+                  text = bucketLabel,
+                  color = phoneSubColor,
+                  fontFamily = phoneFont,
+                  fontSize = 12.sp,
                   fontWeight = FontWeight.SemiBold,
-                  fontSize = 15.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                      .testTag("phone_recents_bucket_$bucketLabel"),
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                  val (dirIcon, dirTint) =
-                    when (entry.direction) {
-                      CallLogDirection.INCOMING -> Icons.AutoMirrored.Filled.CallReceived to Color(0xFF10B981)
-                      CallLogDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade to theme.primary
-                      CallLogDirection.MISSED,
-                      CallLogDirection.REJECTED -> Icons.AutoMirrored.Filled.CallMissed to Color(0xFFDC2626)
-                      CallLogDirection.BLOCKED -> Icons.Default.Block to Color(0xFFDC2626)
-                      CallLogDirection.VOICEMAIL -> Icons.Default.Voicemail to theme.primary
-                      CallLogDirection.UNKNOWN -> Icons.Default.Call to theme.textSecondary
-                    }
-                  Icon(
-                    imageVector = dirIcon,
-                    contentDescription = entry.direction.label,
-                    tint = dirTint,
-                    modifier = Modifier.size(14.dp),
-                  )
-                  val subtitleParts =
-                    buildList {
-                      add(entry.direction.label)
-                      if (entry.durationSeconds > 0) add(formatCallDuration(entry.durationSeconds))
-                      if (!entry.simLabel.isNullOrBlank()) add(entry.simLabel)
-                      if (entry.isSavedContact && entry.formattedNumber.isNotBlank()) {
-                        add(entry.formattedNumber)
-                      }
-                    }
-                  Text(
-                    text = subtitleParts.joinToString(" • "),
-                    color = theme.textSecondary,
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
               }
-              Spacer(modifier = Modifier.width(8.dp))
-              Column(horizontalAlignment = Alignment.End) {
-                Text(
-                  text = PdDateFormatter.formatConversationTime(entry.timestampMillis, is24Hour),
-                  color = theme.textSecondary,
-                  fontFamily = FontFamily.SansSerif,
-                  fontSize = 11.5.sp,
-                  maxLines = 1,
-                )
-                if (entry.isCallable) {
-                  IconButton(
-                    onClick = { onCallNumber(entry.number) },
-                    modifier =
-                      Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("phone_recent_call_btn_${entry.id}"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Default.Call,
-                      contentDescription = "Call ${entry.resolvedName}",
-                      tint = Color(0xFF10B981),
-                      modifier = Modifier.size(20.dp),
+              items(bucketItems, key = { it.id }) { entry ->
+                val identityKey =
+                  remember(entry.contactId, entry.lookupKey, entry.number) {
+                    ContactAvatarResolver.buildIdentityKey(entry.contactId, entry.lookupKey, entry.number)
+                  }
+                val customRecord =
+                  remember(customAvatarsByIdentity, customAvatarsByPhone, identityKey, entry.number) {
+                    ContactAvatarResolver.findMatchingRecord(
+                      records = customAvatarsByIdentity,
+                      recordsByPhone = customAvatarsByPhone,
+                      identityKey = identityKey,
+                      address = entry.number,
                     )
                   }
+                val isMissedStyle =
+                  entry.direction == CallLogDirection.MISSED ||
+                    entry.direction == CallLogDirection.REJECTED ||
+                    entry.direction == CallLogDirection.BLOCKED
+
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clickable { onSelectEntry(entry) }
+                      .padding(horizontal = 16.dp, vertical = 10.dp)
+                      .testTag("phone_recent_item_${entry.id}"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  ContactAvatar(
+                    displayName = entry.resolvedName,
+                    photoUri = entry.photoUri,
+                    size = 46.dp,
+                    address = entry.number.ifBlank { entry.resolvedName },
+                    isSavedContact = entry.isSavedContact,
+                    contactId = entry.contactId,
+                    contactLookupKey = entry.lookupKey,
+                    customAvatarRecord = customRecord,
+                  )
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = entry.resolvedName,
+                      color = if (isMissedStyle) Color(0xFFDC2626) else phoneTextColor,
+                      fontFamily = phoneFont,
+                      fontWeight = if (phoneType.customEnabled) phoneType.fontWeight else FontWeight.SemiBold,
+                      fontSize = 15.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                      val (dirIcon, dirTint) =
+                        when (entry.direction) {
+                          CallLogDirection.INCOMING -> Icons.AutoMirrored.Filled.CallReceived to Color(0xFF10B981)
+                          CallLogDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade to theme.primary
+                          CallLogDirection.MISSED,
+                          CallLogDirection.REJECTED -> Icons.AutoMirrored.Filled.CallMissed to Color(0xFFDC2626)
+                          CallLogDirection.BLOCKED -> Icons.Default.Block to Color(0xFFDC2626)
+                          CallLogDirection.VOICEMAIL -> Icons.Default.Voicemail to theme.primary
+                          CallLogDirection.UNKNOWN -> Icons.Default.Call to phoneSubColor
+                        }
+                      Icon(
+                        imageVector = dirIcon,
+                        contentDescription = entry.direction.label,
+                        tint = dirTint,
+                        modifier = Modifier.size(14.dp),
+                      )
+                      val subtitleParts =
+                        buildList {
+                          add(entry.direction.label)
+                          if (entry.durationSeconds > 0) add(formatCallDuration(entry.durationSeconds))
+                          if (!entry.simLabel.isNullOrBlank()) add(entry.simLabel)
+                          if (entry.isSavedContact && entry.formattedNumber.isNotBlank()) {
+                            add(entry.formattedNumber)
+                          }
+                        }
+                      Text(
+                        text = subtitleParts.joinToString(" • "),
+                        color = phoneSubColor,
+                        fontFamily = phoneFont,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                      text = PdDateFormatter.formatConversationTime(entry.timestampMillis, is24Hour),
+                      color = phoneSubColor,
+                      fontFamily = phoneFont,
+                      fontSize = 11.5.sp,
+                      maxLines = 1,
+                    )
+                    if (entry.isCallable) {
+                      IconButton(
+                        onClick = { onCallNumber(entry.number) },
+                        modifier =
+                          Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("phone_recent_call_btn_${entry.id}"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Default.Call,
+                          contentDescription = "Call ${entry.resolvedName}",
+                          tint = Color(0xFF16A34A),
+                          modifier = Modifier.size(20.dp),
+                        )
+                      }
+                    }
+                  }
                 }
+                HorizontalDivider(
+                  modifier = Modifier.padding(start = 74.dp, end = 16.dp),
+                  color = theme.cardBorder.copy(alpha = 0.55f),
+                )
               }
             }
-            HorizontalDivider(
-              modifier = Modifier.padding(start = 74.dp, end = 16.dp),
-              color = theme.cardBorder.copy(alpha = 0.55f),
-            )
           }
         }
       }
     }
+  }
+  FloatingActionButton(
+    onClick = onOpenDialpad,
+    shape = CircleShape,
+    containerColor = Color(0xFF16A34A),
+    contentColor = Color.White,
+    modifier =
+      Modifier.align(Alignment.BottomEnd)
+        .padding(end = 18.dp, bottom = 18.dp)
+        .testTag("phone_recents_dialpad_fab"),
+  ) {
+    Icon(
+      imageVector = Icons.Default.Dialpad,
+      contentDescription = "Open dialpad",
+      modifier = Modifier.size(24.dp),
+    )
+  }
   }
 }
 
