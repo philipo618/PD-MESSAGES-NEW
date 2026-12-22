@@ -1,11 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import worker, {
   hashPassword,
   verifyPassword,
   sanitizeText,
   sanitizeHttpsUrl,
+  validateClientId,
+  validateReaction,
 } from "./src/worker.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Valid 1x1 transparent PNG (67 bytes) for magic-byte upload verification.
 const TINY_PNG_BASE64 =
@@ -21,7 +28,11 @@ function createFakeD1() {
   const readReceipts = new Set(); // `${announcementId}|${deviceId}`
   const sessions = new Map(); // tokenHash -> { token_hash, created_at, expires_at }
   const loginAttempts = []; // { id, ip, attempted_at }
+  const feedbackItems = new Map(); // id -> row
+  const reactions = new Map(); // `${target_type}|${target_id}|${client_id}` -> row
+  const feedbackRateLimits = []; // { id, ip, action, created_at }
   let nextAttemptId = 1;
+  let nextRateId = 1;
 
   function exec(sql, params) {
     const s = sql.replace(/\s+/g, " ").trim();
@@ -262,6 +273,188 @@ function createFakeD1() {
       return { results: [], success: true };
     }
 
+    // ---- feedback_rate_limits ----
+    if (s.startsWith("DELETE FROM feedback_rate_limits WHERE action = ? AND created_at < ?")) {
+      const action = String(params[0]);
+      const cutoff = Number(params[1]);
+      for (let i = feedbackRateLimits.length - 1; i >= 0; i -= 1) {
+        if (feedbackRateLimits[i].action === action && feedbackRateLimits[i].created_at < cutoff) {
+          feedbackRateLimits.splice(i, 1);
+        }
+      }
+      return { results: [], success: true };
+    }
+    if (s.startsWith("SELECT COUNT(*) AS cnt FROM feedback_rate_limits WHERE ip = ? AND action = ? AND created_at >= ?")) {
+      const ip = String(params[0]);
+      const action = String(params[1]);
+      const cutoff = Number(params[2]);
+      const cnt = feedbackRateLimits.filter((r) => r.ip === ip && r.action === action && r.created_at >= cutoff).length;
+      return { results: [{ cnt }], success: true };
+    }
+    if (s.startsWith("INSERT INTO feedback_rate_limits (ip, action, created_at)")) {
+      feedbackRateLimits.push({
+        id: nextRateId++,
+        ip: String(params[0]),
+        action: String(params[1]),
+        created_at: Number(params[2]),
+      });
+      return { results: [], success: true };
+    }
+
+    // ---- reactions ----
+    if (s.startsWith("SELECT target_id, client_id, reaction_type FROM reactions WHERE target_type = ?")) {
+      const t = String(params[0]);
+      const results = [...reactions.values()]
+        .filter((r) => r.target_type === t)
+        .map((r) => ({ target_id: r.target_id, client_id: r.client_id, reaction_type: r.reaction_type }));
+      return { results, success: true };
+    }
+    if (s.startsWith("SELECT client_id, reaction_type FROM reactions WHERE target_type = ? AND target_id = ?")) {
+      const t = String(params[0]);
+      const id = String(params[1]);
+      const results = [...reactions.values()]
+        .filter((r) => r.target_type === t && r.target_id === id)
+        .map((r) => ({ client_id: r.client_id, reaction_type: r.reaction_type }));
+      return { results, success: true };
+    }
+    if (s === "SELECT target_type, target_id, reaction_type FROM reactions") {
+      const results = [...reactions.values()].map((r) => ({
+        target_type: r.target_type,
+        target_id: r.target_id,
+        reaction_type: r.reaction_type,
+      }));
+      return { results, success: true };
+    }
+    if (s.startsWith("INSERT INTO reactions (target_type, target_id, client_id, reaction_type, created_at, updated_at) VALUES ('feedback', ?, ?, ?, ?, ?)")) {
+      const key = `feedback|${params[0]}|${params[1]}`;
+      reactions.set(key, {
+        target_type: "feedback",
+        target_id: String(params[0]),
+        client_id: String(params[1]),
+        reaction_type: String(params[2]),
+        created_at: Number(params[3]),
+        updated_at: Number(params[4]),
+      });
+      return { results: [], success: true };
+    }
+    if (s.startsWith("INSERT INTO reactions (target_type, target_id, client_id, reaction_type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")) {
+      const key = `${params[0]}|${params[1]}|${params[2]}`;
+      reactions.set(key, {
+        target_type: String(params[0]),
+        target_id: String(params[1]),
+        client_id: String(params[2]),
+        reaction_type: String(params[3]),
+        created_at: Number(params[4]),
+        updated_at: Number(params[5]),
+      });
+      return { results: [], success: true };
+    }
+    if (s.startsWith("DELETE FROM reactions WHERE target_type = ? AND target_id = ? AND client_id = ?")) {
+      reactions.delete(`${params[0]}|${params[1]}|${params[2]}`);
+      return { results: [], success: true };
+    }
+    if (s.startsWith("DELETE FROM reactions WHERE target_type = 'feedback' AND target_id = ?")) {
+      const targetId = String(params[0]);
+      for (const [k, v] of reactions.entries()) {
+        if (v.target_type === "feedback" && v.target_id === targetId) reactions.delete(k);
+      }
+      return { results: [], success: true };
+    }
+
+    // ---- feedback_items ----
+    if (s === "SELECT id, reaction_type, comment, is_reviewed FROM feedback_items") {
+      const results = [...feedbackItems.values()].map((r) => ({
+        id: r.id,
+        reaction_type: r.reaction_type,
+        comment: r.comment,
+        is_reviewed: r.is_reviewed,
+      }));
+      return { results, success: true };
+    }
+    if (s.startsWith("SELECT id, announcement_id, author_label, reaction_type, comment, created_at, updated_at FROM feedback_items ORDER BY created_at ")) {
+      const asc = s.endsWith("ASC");
+      const results = [...feedbackItems.values()]
+        .sort((a, b) => (asc ? a.created_at - b.created_at : b.created_at - a.created_at))
+        .map((r) => ({ ...r }));
+      return { results, success: true };
+    }
+    if (s.startsWith("SELECT id, announcement_id, author_label, reaction_type, comment, is_reviewed, reviewed_at, created_at, updated_at FROM feedback_items ORDER BY created_at ")) {
+      const asc = s.endsWith("ASC");
+      const results = [...feedbackItems.values()]
+        .sort((a, b) => (asc ? a.created_at - b.created_at : b.created_at - a.created_at))
+        .map((r) => ({ ...r }));
+      return { results, success: true };
+    }
+    if (s.startsWith("SELECT id FROM feedback_items WHERE client_id = ? AND comment = ? AND created_at >= ?")) {
+      const row = [...feedbackItems.values()].find(
+        (r) => r.client_id === params[0] && r.comment === params[1] && r.created_at >= Number(params[2])
+      );
+      return { results: row ? [{ id: row.id }] : [], success: true };
+    }
+    if (s.startsWith("SELECT id FROM feedback_items WHERE client_id = ? AND comment = '' AND reaction_type = ? AND created_at >= ?")) {
+      const row = [...feedbackItems.values()].find(
+        (r) => r.client_id === params[0] && r.comment === "" && r.reaction_type === params[1] && r.created_at >= Number(params[2])
+      );
+      return { results: row ? [{ id: row.id }] : [], success: true };
+    }
+    if (s.startsWith("SELECT id, client_id FROM feedback_items WHERE id = ?")) {
+      const row = feedbackItems.get(params[0]);
+      return { results: row ? [{ id: row.id, client_id: row.client_id }] : [], success: true };
+    }
+    if (s.startsWith("SELECT id, is_reviewed FROM feedback_items WHERE id = ?")) {
+      const row = feedbackItems.get(params[0]);
+      return { results: row ? [{ id: row.id, is_reviewed: row.is_reviewed }] : [], success: true };
+    }
+    if (s.startsWith("SELECT id FROM feedback_items WHERE id = ?")) {
+      const row = feedbackItems.get(params[0]);
+      return { results: row ? [{ id: row.id }] : [], success: true };
+    }
+    if (s.startsWith("INSERT INTO feedback_items")) {
+      const row = {
+        id: String(params[0]),
+        announcement_id: params[1] === null ? null : String(params[1]),
+        client_id: String(params[2]),
+        author_label: String(params[3]),
+        reaction_type: params[4] === null ? null : String(params[4]),
+        comment: String(params[5]),
+        is_reviewed: 0,
+        reviewed_at: null,
+        created_at: Number(params[6]),
+        updated_at: Number(params[7]),
+      };
+      feedbackItems.set(row.id, row);
+      return { results: [], success: true };
+    }
+    if (s.startsWith("UPDATE feedback_items SET reaction_type = NULL, updated_at = ? WHERE id = ? AND client_id = ?")) {
+      const row = feedbackItems.get(params[1]);
+      if (row && row.client_id === params[2]) {
+        row.reaction_type = null;
+        row.updated_at = Number(params[0]);
+      }
+      return { results: [], success: true };
+    }
+    if (s.startsWith("UPDATE feedback_items SET reaction_type = ?, updated_at = ? WHERE id = ? AND client_id = ?")) {
+      const row = feedbackItems.get(params[2]);
+      if (row && row.client_id === params[3]) {
+        row.reaction_type = String(params[0]);
+        row.updated_at = Number(params[1]);
+      }
+      return { results: [], success: true };
+    }
+    if (s.startsWith("UPDATE feedback_items SET is_reviewed = ?, reviewed_at = ?, updated_at = ? WHERE id = ?")) {
+      const row = feedbackItems.get(params[3]);
+      if (row) {
+        row.is_reviewed = Number(params[0]);
+        row.reviewed_at = params[1] === null ? null : Number(params[1]);
+        row.updated_at = Number(params[2]);
+      }
+      return { results: [], success: true };
+    }
+    if (s.startsWith("DELETE FROM feedback_items WHERE id = ?")) {
+      feedbackItems.delete(params[0]);
+      return { results: [], success: true };
+    }
+
     throw new Error(`Unhandled SQL in test fake D1: ${s}`);
   }
 
@@ -295,6 +488,8 @@ function createTestEnv(passwordHash) {
     ADMIN_PASSWORD_HASH: passwordHash,
     MAX_LOGIN_ATTEMPTS: "3",
     RATE_WINDOW_MS: "60000",
+    MAX_FEEDBACK_PER_WINDOW: "10",
+    MAX_REACTIONS_PER_WINDOW: "40",
     ASSETS: {
       async fetch() {
         return new Response("<html><body>Admin UI</body></html>", {
@@ -532,3 +727,268 @@ test("change-password revokes old session and issues new valid token", async () 
   });
   assert.equal(pinnedChange.status, 409);
 });
+
+test("validators accept safe client IDs and known reactions only", () => {
+  assert.equal(validateClientId("pd_user_123456"), "pd_user_123456");
+  assert.equal(validateClientId("short"), "");
+  assert.equal(validateClientId("bad<script>id"), "");
+  assert.equal(validateReaction("love"), "love");
+  assert.equal(validateReaction("DISLIKE"), "dislike");
+  assert.equal(validateReaction("none"), "");
+  assert.equal(validateReaction(null), "");
+  assert.equal(validateReaction("angry"), null);
+});
+
+test("feedback & reactions: add/change/remove, comment validation, duplicate guard, rate limit, and privacy", async () => {
+  const adminPwd = "FeedbackOwnerPass!7";
+  const env = createTestEnv(await hashPassword(adminPwd));
+  env.MAX_FEEDBACK_PER_WINDOW = "5";
+  const login = await req(env, "POST", "/api/v1/admin/login", { body: { password: adminPwd } });
+  const token = login.data.token;
+
+  // Publish an announcement with an update/download actionUrl to ensure preservation
+  const annRes = await req(env, "POST", "/api/v1/admin/announcements", {
+    token,
+    body: {
+      title: "PD MESSAGES v1.3.1",
+      body: "New Christmas theme and animated emojis!",
+      actionUrl: "https://github.com/philipo618/PD-MESSAGES-NEW/releases/latest",
+      actionLabel: "Download Update",
+      publishNow: true,
+    },
+  });
+  assert.equal(annRes.status, 201);
+  const annId = annRes.data.announcement.id;
+
+  // Reject empty feedback submission
+  const emptyFb = await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_client_alpha_1", comment: "   ", reaction: null },
+  });
+  assert.equal(emptyFb.status, 400);
+
+  // Reject excessively long feedback (> 1000 chars)
+  const longFb = await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_client_alpha_1", comment: "a".repeat(1001) },
+  });
+  assert.equal(longFb.status, 400);
+
+  // Reject invalid reaction
+  const badRx = await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_client_alpha_1", reaction: "rocket" },
+  });
+  assert.equal(badRx.status, 400);
+
+  // Submit reaction + written comment (HTML stripped!)
+  const bothRes = await req(env, "POST", "/api/v1/feedback", {
+    body: {
+      clientId: "pd_client_alpha_1",
+      authorLabel: "<b>Amina</b>",
+      reaction: "love",
+      comment: "<script>alert(1)</script>App nzuri sana!",
+    },
+  });
+  assert.equal(bothRes.status, 201);
+  assert.equal(bothRes.data.item.authorLabel, "Amina");
+  assert.equal(bothRes.data.item.comment, "App nzuri sana!");
+  assert.equal(bothRes.data.item.reaction, "love");
+  assert.equal(bothRes.data.item.reactions.counts.love, 1);
+  const fbBothId = bothRes.data.item.id;
+
+  // Duplicate comment blocked within 60s
+  const dupRes = await req(env, "POST", "/api/v1/feedback", {
+    body: {
+      clientId: "pd_client_alpha_1",
+      reaction: "like",
+      comment: "App nzuri sana!",
+    },
+  });
+  assert.equal(dupRes.status, 409);
+
+  // Written comment only
+  const commentOnlyRes = await req(env, "POST", "/api/v1/feedback", {
+    body: {
+      clientId: "pd_client_beta_2",
+      comment: "Ongeza dark mode zaidi.",
+    },
+  });
+  assert.equal(commentOnlyRes.status, 201);
+  assert.equal(commentOnlyRes.data.item.reaction, null);
+
+  // Reaction-only feedback
+  const rxOnlyRes = await req(env, "POST", "/api/v1/feedback", {
+    body: {
+      clientId: "pd_client_gamma_3",
+      reaction: "dislike",
+    },
+  });
+  assert.equal(rxOnlyRes.status, 201);
+  assert.equal(rxOnlyRes.data.item.comment, "");
+  assert.equal(rxOnlyRes.data.item.reaction, "dislike");
+
+  // React to published announcement: add -> change -> verify counts -> remove
+  const addAnnRx = await req(env, "POST", "/api/v1/reactions", {
+    body: { targetType: "announcement", targetId: annId, clientId: "pd_client_alpha_1", reaction: "like" },
+  });
+  assert.equal(addAnnRx.status, 200);
+  assert.equal(addAnnRx.data.reactions.counts.like, 1);
+  assert.equal(addAnnRx.data.reactions.myReaction, "like");
+
+  const changeAnnRx = await req(env, "POST", "/api/v1/reactions", {
+    body: { targetType: "announcement", targetId: annId, clientId: "pd_client_alpha_1", reaction: "wow" },
+  });
+  assert.equal(changeAnnRx.status, 200);
+  assert.equal(changeAnnRx.data.reactions.counts.like, 0);
+  assert.equal(changeAnnRx.data.reactions.counts.wow, 1);
+  assert.equal(changeAnnRx.data.reactions.myReaction, "wow");
+
+  // Verify public announcement preserves actionUrl & carries reaction summary
+  const pubAnn = await req(env, "GET", "/api/v1/announcements?clientId=pd_client_alpha_1");
+  assert.equal(pubAnn.status, 200);
+  assert.equal(
+    pubAnn.data.announcements[0].actionUrl,
+    "https://github.com/philipo618/PD-MESSAGES-NEW/releases/latest"
+  );
+  assert.equal(pubAnn.data.announcements[0].reactions.counts.wow, 1);
+  assert.equal(pubAnn.data.announcements[0].reactions.myReaction, "wow");
+
+  // Other user sees count but NOT myReaction
+  const otherPubAnn = await req(env, "GET", "/api/v1/announcements?clientId=pd_other_user_99");
+  assert.equal(otherPubAnn.data.announcements[0].reactions.counts.wow, 1);
+  assert.equal(otherPubAnn.data.announcements[0].reactions.myReaction, null);
+
+  // Remove reaction via DELETE
+  const delAnnRx = await req(env, "DELETE", "/api/v1/reactions", {
+    body: { targetType: "announcement", targetId: annId, clientId: "pd_client_alpha_1" },
+  });
+  assert.equal(delAnnRx.status, 200);
+  assert.equal(delAnnRx.data.reactions.total, 0);
+  assert.equal(delAnnRx.data.reactions.myReaction, null);
+
+  // React to another user's feedback item
+  const fbRx = await req(env, "POST", "/api/v1/reactions", {
+    body: { targetType: "feedback", targetId: fbBothId, clientId: "pd_client_beta_2", reaction: "funny" },
+  });
+  assert.equal(fbRx.status, 200);
+  assert.equal(fbRx.data.reactions.counts.love, 1);
+  assert.equal(fbRx.data.reactions.counts.funny, 1);
+  assert.equal(fbRx.data.reactions.total, 2);
+
+  // Public feedback endpoint separates written comments & leaks no private/admin fields
+  const publicFb = await req(env, "GET", "/api/v1/feedback?clientId=pd_client_beta_2");
+  assert.equal(publicFb.status, 200);
+  assert.equal(publicFb.data.items.length, 2); // reaction-only excluded from written comments list
+  assert.equal(publicFb.data.reactionOnlyCounts.dislike, 1);
+  assert.equal(publicFb.data.summary.totalComments, 2);
+  assert.equal(publicFb.data.summary.totalReactionOnly, 1);
+  assert.equal(publicFb.data.summary.sentiment.positive, 2); // love + funny
+  assert.equal(publicFb.data.summary.sentiment.negative, 1); // dislike
+  for (const item of publicFb.data.items) {
+    assert.equal("client_id" in item, false);
+    assert.equal("clientId" in item, false);
+    assert.equal("isReviewed" in item, false);
+    assert.equal("ip" in item, false);
+  }
+
+  // Rate limit blocks after MAX_FEEDBACK_PER_WINDOW (5)
+  const ipSpam = "198.51.100.222";
+  for (let i = 0; i < 5; i += 1) {
+    const ok = await req(env, "POST", "/api/v1/feedback", {
+      ip: ipSpam,
+      body: { clientId: `pd_spammer_${i}_x`, comment: `Unique message ${i}` },
+    });
+    assert.equal(ok.status, 201);
+  }
+  const rateLimited = await req(env, "POST", "/api/v1/feedback", {
+    ip: ipSpam,
+    body: { clientId: "pd_spammer_9_x", comment: "One too many" },
+  });
+  assert.equal(rateLimited.status, 429);
+});
+
+test("admin feedback management enforces auth, filters, searches, sorts, reviews, and cascades delete", async () => {
+  const adminPwd = "AdminModPass#42";
+  const env = createTestEnv(await hashPassword(adminPwd));
+
+  // Unauthenticated blocked
+  const unauth = await req(env, "GET", "/api/v1/admin/feedback");
+  assert.equal(unauth.status, 401);
+
+  const login = await req(env, "POST", "/api/v1/admin/login", { body: { password: adminPwd } });
+  const token = login.data.token;
+
+  const fb1 = await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_mod_user_1", authorLabel: "Juma", reaction: "love", comment: "Mandhari ya Krismasi ni mazuri" },
+  });
+  const fb2 = await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_mod_user_2", authorLabel: "Neema", reaction: "sad", comment: "Notification inachelewa" },
+  });
+  await req(env, "POST", "/api/v1/feedback", {
+    body: { clientId: "pd_mod_user_3", authorLabel: "Salim", comment: "Tafadhali ongeza backup" },
+  });
+  const fb1Id = fb1.data.item.id;
+  const fb2Id = fb2.data.item.id;
+
+  // Filter by reaction
+  const loveOnly = await req(env, "GET", "/api/v1/admin/feedback?reaction=love", { token });
+  assert.equal(loveOnly.status, 200);
+  assert.equal(loveOnly.data.items.length, 1);
+  assert.equal(loveOnly.data.items[0].id, fb1Id);
+  assert.equal(loveOnly.data.stats.sentiment.positive, 1);
+  assert.equal(loveOnly.data.stats.sentiment.negative, 1);
+
+  // Filter comment_only
+  const commentsOnly = await req(env, "GET", "/api/v1/admin/feedback?reaction=comment_only", { token });
+  assert.equal(commentsOnly.data.items.length, 1);
+  assert.equal(commentsOnly.data.items[0].authorLabel, "Salim");
+
+  // Search query
+  const search = await req(env, "GET", "/api/v1/admin/feedback?q=notification", { token });
+  assert.equal(search.data.items.length, 1);
+  assert.equal(search.data.items[0].id, fb2Id);
+
+  // Mark reviewed -> filter by reviewed & pending
+  const reviewRes = await req(env, "POST", `/api/v1/admin/feedback/${fb1Id}/review`, {
+    token,
+    body: { reviewed: true },
+  });
+  assert.equal(reviewRes.status, 200);
+  assert.equal(reviewRes.data.isReviewed, true);
+
+  const reviewedList = await req(env, "GET", "/api/v1/admin/feedback?status=reviewed", { token });
+  assert.equal(reviewedList.data.items.length, 1);
+  assert.equal(reviewedList.data.stats.reviewedCount, 1);
+  assert.equal(reviewedList.data.stats.pendingCount, 2);
+
+  // Unreview
+  const unreviewRes = await req(env, "POST", `/api/v1/admin/feedback/${fb1Id}/review`, {
+    token,
+    body: { reviewed: false },
+  });
+  assert.equal(unreviewRes.data.isReviewed, false);
+
+  // Delete cascades to reactions
+  const delRes = await req(env, "DELETE", `/api/v1/admin/feedback/${fb2Id}`, { token });
+  assert.equal(delRes.status, 200);
+  const afterDel = await req(env, "GET", "/api/v1/admin/feedback", { token });
+  assert.equal(afterDel.data.items.length, 2);
+  assert.equal(afterDel.data.stats.sentiment.negative, 0);
+});
+
+test("static frontend preserves Admin Center, includes TOA MAONI YAKO, and obeys strict CSP", () => {
+  const html = readFileSync(join(__dirname, "public/index.html"), "utf8");
+  const js = readFileSync(join(__dirname, "public/app.js"), "utf8");
+
+  assert.ok(html.includes("TOA MAONI YAKO"), "Missing TOA MAONI YAKO button");
+  assert.ok(html.includes('id="latestUpdateLink"'), "Missing preserved update/download button");
+  assert.ok(html.includes('id="loginForm"'), "Missing preserved admin loginForm");
+  assert.ok(html.includes('id="composerForm"'), "Missing preserved announcement composerForm");
+  assert.ok(html.includes('id="adminFeedbackPanel"'), "Missing admin feedback management panel");
+
+  assert.equal(/\.innerHTML\b/.test(js), false, "app.js must not assign or read .innerHTML");
+  assert.equal(/\.outerHTML\b/.test(js), false, "app.js must not assign or read .outerHTML");
+  assert.equal(/\binsertAdjacentHTML\b/.test(js), false, "app.js must not call insertAdjacentHTML");
+  assert.equal(/\.style\./.test(js), false, "app.js must not mutate inline styles under strict CSP");
+  assert.equal(/\sstyle="/i.test(html), false, "index.html must not contain inline style attributes");
+  assert.equal(/<script[^>]*>[\s\S]+?<\/script>/i.test(html), false, "index.html must not contain inline scripts");
+});
+

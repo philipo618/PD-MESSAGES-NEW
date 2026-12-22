@@ -13,6 +13,13 @@ const VALID_CATEGORIES = new Set([
 const VALID_PRIORITIES = new Set(["LOW", "NORMAL", "HIGH", "URGENT"]);
 const VALID_AUDIENCES = new Set(["ALL", "ANDROID_APP", "BETA"]);
 const VALID_STATUSES = new Set(["DRAFT", "SCHEDULED", "PUBLISHED", "FAILED", "ARCHIVED"]);
+const VALID_REACTIONS = new Set(["love", "like", "funny", "wow", "sad", "dislike"]);
+const REACTION_ORDER = ["love", "like", "funny", "wow", "sad", "dislike"];
+const POSITIVE_REACTIONS = new Set(["love", "like", "funny"]);
+const NEUTRAL_REACTIONS = new Set(["wow"]);
+const NEGATIVE_REACTIONS = new Set(["sad", "dislike"]);
+const VALID_REACTION_TARGETS = new Set(["announcement", "feedback"]);
+const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
 
 const SCRIPT_STYLE_RE = /<(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\/\1>/gi;
 const HTML_TAG_RE = /<[^>]*>/g;
@@ -20,10 +27,18 @@ const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 
 const PBKDF2_ITERATIONS = 100_000;
 const MAX_AVATAR_BYTES = 512 * 1024;
+const MAX_COMMENT_LENGTH = 1000;
+const MAX_AUTHOR_LENGTH = 40;
 const DEFAULT_CHANNEL_NAME = "PD MESSAGES OFFICIAL";
 const DEFAULT_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
 const DEFAULT_RATE_WINDOW_MS = 15 * 60 * 1000;
+const DEFAULT_MAX_FEEDBACK_PER_WINDOW = 10;
+const DEFAULT_FEEDBACK_WINDOW_MS = 10 * 60 * 1000;
+const DEFAULT_MAX_REACTIONS_PER_WINDOW = 40;
+const DEFAULT_REACTION_WINDOW_MS = 5 * 60 * 1000;
+const DUPLICATE_COMMENT_WINDOW_MS = 60 * 1000;
+const DUPLICATE_REACTION_ONLY_WINDOW_MS = 15 * 1000;
 
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -63,6 +78,38 @@ const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, attempted_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time ON login_attempts (ip, attempted_at)`,
+  `CREATE TABLE IF NOT EXISTS feedback_items (
+    id TEXT PRIMARY KEY,
+    announcement_id TEXT,
+    client_id TEXT NOT NULL,
+    author_label TEXT NOT NULL DEFAULT 'PD User',
+    reaction_type TEXT,
+    comment TEXT NOT NULL DEFAULT '',
+    is_reviewed INTEGER NOT NULL DEFAULT 0,
+    reviewed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback_items (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_reaction ON feedback_items (reaction_type)`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_reviewed ON feedback_items (is_reviewed)`,
+  `CREATE TABLE IF NOT EXISTS reactions (
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    reaction_type TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (target_type, target_id, client_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_reactions_target ON reactions (target_type, target_id)`,
+  `CREATE TABLE IF NOT EXISTS feedback_rate_limits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    action TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_rate_ip_time ON feedback_rate_limits (ip, action, created_at)`,
 ];
 
 let initializedDbs = new WeakSet();
@@ -248,7 +295,7 @@ function corsHeadersFor(request, env, isPublic) {
     return {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers": "Content-Type",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     };
   }
   return {};
@@ -394,6 +441,162 @@ async function recordFailedAttempt(db, ip) {
 
 async function clearFailedAttempts(db, ip) {
   await db.prepare("DELETE FROM login_attempts WHERE ip = ?").bind(ip).run();
+}
+
+export function validateClientId(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  return CLIENT_ID_RE.test(trimmed) ? trimmed : "";
+}
+
+export function validateReaction(raw) {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw !== "string") return null;
+  const norm = raw.trim().toLowerCase();
+  if (!norm || norm === "none") return "";
+  return VALID_REACTIONS.has(norm) ? norm : null;
+}
+
+function createEmptyReactionCounts() {
+  return { love: 0, like: 0, funny: 0, wow: 0, sad: 0, dislike: 0 };
+}
+
+function computeSentimentFromCounts(counts) {
+  let positive = 0;
+  let neutral = 0;
+  let negative = 0;
+  for (const key of REACTION_ORDER) {
+    const val = Number(counts[key] || 0);
+    if (POSITIVE_REACTIONS.has(key)) positive += val;
+    else if (NEUTRAL_REACTIONS.has(key)) neutral += val;
+    else if (NEGATIVE_REACTIONS.has(key)) negative += val;
+  }
+  return { positive, neutral, negative };
+}
+
+function createEmptyReactionSummary() {
+  return { counts: createEmptyReactionCounts(), total: 0, myReaction: null };
+}
+
+async function getReactionSummaries(db, targetType, viewerClientId = "") {
+  const { results } = await db
+    .prepare("SELECT target_id, client_id, reaction_type FROM reactions WHERE target_type = ?")
+    .bind(targetType)
+    .all();
+  const map = new Map();
+  for (const row of results || []) {
+    const targetId = String(row.target_id);
+    const type = String(row.reaction_type || "").toLowerCase();
+    if (!VALID_REACTIONS.has(type)) continue;
+    let entry = map.get(targetId);
+    if (!entry) {
+      entry = createEmptyReactionSummary();
+      map.set(targetId, entry);
+    }
+    entry.counts[type] += 1;
+    entry.total += 1;
+    if (viewerClientId && String(row.client_id) === viewerClientId) {
+      entry.myReaction = type;
+    }
+  }
+  return map;
+}
+
+async function getReactionSummaryForTarget(db, targetType, targetId, viewerClientId = "") {
+  const { results } = await db
+    .prepare("SELECT client_id, reaction_type FROM reactions WHERE target_type = ? AND target_id = ?")
+    .bind(targetType, targetId)
+    .all();
+  const summary = createEmptyReactionSummary();
+  for (const row of results || []) {
+    const type = String(row.reaction_type || "").toLowerCase();
+    if (!VALID_REACTIONS.has(type)) continue;
+    summary.counts[type] += 1;
+    summary.total += 1;
+    if (viewerClientId && String(row.client_id) === viewerClientId) {
+      summary.myReaction = type;
+    }
+  }
+  return summary;
+}
+
+async function isFeedbackRateLimited(db, ip, action, env) {
+  const maxAllowed =
+    action === "reaction"
+      ? Number(env.MAX_REACTIONS_PER_WINDOW || DEFAULT_MAX_REACTIONS_PER_WINDOW)
+      : Number(env.MAX_FEEDBACK_PER_WINDOW || DEFAULT_MAX_FEEDBACK_PER_WINDOW);
+  const windowMs =
+    action === "reaction"
+      ? Number(env.REACTION_RATE_WINDOW_MS || DEFAULT_REACTION_WINDOW_MS)
+      : Number(env.FEEDBACK_RATE_WINDOW_MS || DEFAULT_FEEDBACK_WINDOW_MS);
+  const cutoff = Date.now() - windowMs;
+  await db
+    .prepare("DELETE FROM feedback_rate_limits WHERE action = ? AND created_at < ?")
+    .bind(action, cutoff)
+    .run();
+  const row = await db
+    .prepare("SELECT COUNT(*) AS cnt FROM feedback_rate_limits WHERE ip = ? AND action = ? AND created_at >= ?")
+    .bind(ip, action, cutoff)
+    .first();
+  return Number(row?.cnt || 0) >= maxAllowed;
+}
+
+async function recordFeedbackRateEvent(db, ip, action, now = Date.now()) {
+  await db
+    .prepare("INSERT INTO feedback_rate_limits (ip, action, created_at) VALUES (?, ?, ?)")
+    .bind(ip, action, now)
+    .run();
+}
+
+async function buildAggregateFeedbackSummary(db) {
+  const { results: fbRows } = await db
+    .prepare("SELECT id, reaction_type, comment, is_reviewed FROM feedback_items")
+    .all();
+  const { results: rxRows } = await db
+    .prepare("SELECT target_type, target_id, reaction_type FROM reactions")
+    .all();
+
+  const reactionCounts = createEmptyReactionCounts();
+  const feedbackReactionCounts = createEmptyReactionCounts();
+  const announcementReactionCounts = createEmptyReactionCounts();
+  let totalReactions = 0;
+
+  for (const r of rxRows || []) {
+    const type = String(r.reaction_type || "").toLowerCase();
+    if (!VALID_REACTIONS.has(type)) continue;
+    reactionCounts[type] += 1;
+    totalReactions += 1;
+    if (r.target_type === "announcement") announcementReactionCounts[type] += 1;
+    else if (r.target_type === "feedback") feedbackReactionCounts[type] += 1;
+  }
+
+  let totalSubmissions = 0;
+  let totalComments = 0;
+  let totalReactionOnly = 0;
+  let reviewedCount = 0;
+  let pendingCount = 0;
+
+  for (const row of fbRows || []) {
+    totalSubmissions += 1;
+    const hasComment = Boolean(String(row.comment || "").trim());
+    if (hasComment) totalComments += 1;
+    else totalReactionOnly += 1;
+    if (Number(row.is_reviewed) === 1) reviewedCount += 1;
+    else pendingCount += 1;
+  }
+
+  return {
+    totalSubmissions,
+    totalComments,
+    totalReactionOnly,
+    totalReactions,
+    reviewedCount,
+    pendingCount,
+    reactionCounts,
+    feedbackReactionCounts,
+    announcementReactionCounts,
+    sentiment: computeSentimentFromCounts(reactionCounts),
+  };
 }
 
 function validateAnnouncementPayload(body) {
@@ -576,6 +779,7 @@ export default {
       if (pathname === "/api/v1/announcements" && method === "GET") {
         const since = Number(url.searchParams.get("since") || "0") || 0;
         const deviceId = sanitizeText(url.searchParams.get("deviceId") || "", 80);
+        const viewerClientId = validateClientId(url.searchParams.get("clientId") || "");
         const audienceFilter = sanitizeText(url.searchParams.get("audience") || "", 24).toUpperCase();
 
         const conditions = ["status = 'PUBLISHED'"];
@@ -608,10 +812,14 @@ export default {
         }
 
         const channelProfile = await getPublicChannelProfile(db);
+        const reactionMap = await getReactionSummaries(db, "announcement", viewerClientId);
         return jsonResponse(
           200,
           {
-            announcements: rows.map((r) => rowToPublicAnnouncement(r, channelProfile.displayName)),
+            announcements: rows.map((r) => ({
+              ...rowToPublicAnnouncement(r, channelProfile.displayName),
+              reactions: reactionMap.get(String(r.id)) || createEmptyReactionSummary(),
+            })),
             channelProfile,
             serverTime: now,
           },
@@ -638,6 +846,267 @@ export default {
             .run();
         }
         return jsonResponse(200, { ok: true }, corsHeaders);
+      }
+
+      // ---- Public Feedback & Emoji Reactions ----
+      if (pathname === "/api/v1/feedback" && method === "GET") {
+        const viewerClientId = validateClientId(url.searchParams.get("clientId") || "");
+        const sort = url.searchParams.get("sort") === "oldest" ? "ASC" : "DESC";
+        const limitRaw = Number(url.searchParams.get("limit") || "60");
+        const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 200) : 60;
+        const offsetRaw = Number(url.searchParams.get("offset") || "0");
+        const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+
+        const { results } = await db
+          .prepare(
+            `SELECT id, announcement_id, author_label, reaction_type, comment, created_at, updated_at FROM feedback_items ORDER BY created_at ${sort}`
+          )
+          .all();
+        const allRows = results || [];
+        const reactionMap = await getReactionSummaries(db, "feedback", viewerClientId);
+
+        const commentRows = allRows.filter((r) => String(r.comment || "").trim().length > 0);
+        const paged = commentRows.slice(offset, offset + limit).map((r) => ({
+          id: r.id,
+          announcementId: r.announcement_id || null,
+          authorLabel: r.author_label || "PD User",
+          reaction: r.reaction_type || null,
+          comment: r.comment || "",
+          createdAt: Number(r.created_at),
+          updatedAt: Number(r.updated_at || r.created_at),
+          reactions: reactionMap.get(String(r.id)) || createEmptyReactionSummary(),
+        }));
+
+        const reactionOnlyMap = createEmptyReactionCounts();
+        for (const r of allRows) {
+          if (String(r.comment || "").trim().length > 0) continue;
+          const rt = String(r.reaction_type || "").toLowerCase();
+          if (VALID_REACTIONS.has(rt)) reactionOnlyMap[rt] += 1;
+        }
+
+        const summary = await buildAggregateFeedbackSummary(db);
+        return jsonResponse(
+          200,
+          {
+            items: paged,
+            reactionOnlyCounts: reactionOnlyMap,
+            totalCommentItems: commentRows.length,
+            summary: {
+              totalSubmissions: summary.totalSubmissions,
+              totalComments: summary.totalComments,
+              totalReactionOnly: summary.totalReactionOnly,
+              totalReactions: summary.totalReactions,
+              reactionCounts: summary.reactionCounts,
+              feedbackReactionCounts: summary.feedbackReactionCounts,
+              announcementReactionCounts: summary.announcementReactionCounts,
+              sentiment: summary.sentiment,
+            },
+          },
+          corsHeaders
+        );
+      }
+
+      if (pathname === "/api/v1/feedback" && method === "POST") {
+        const ip = getClientIp(request);
+        if (await isFeedbackRateLimited(db, ip, "feedback", env)) {
+          return jsonResponse(429, { error: "Too many feedback submissions. Please wait a few minutes." }, corsHeaders);
+        }
+
+        const body = await readJsonBody(request, 16 * 1024);
+        const clientId = validateClientId(body.clientId || "");
+        if (!clientId) {
+          return jsonResponse(400, { error: "A valid client session ID is required." }, corsHeaders);
+        }
+
+        const rawComment = typeof body.comment === "string" ? body.comment : "";
+        const sanitizedRawLen = rawComment.trim().length;
+        if (sanitizedRawLen > MAX_COMMENT_LENGTH) {
+          return jsonResponse(400, { error: `Comment must be ${MAX_COMMENT_LENGTH} characters or fewer.` }, corsHeaders);
+        }
+        const comment = sanitizeText(rawComment, MAX_COMMENT_LENGTH);
+        const reaction = validateReaction(body.reaction);
+        if (reaction === null) {
+          return jsonResponse(400, { error: "Invalid reaction type." }, corsHeaders);
+        }
+        if (!comment && !reaction) {
+          return jsonResponse(400, { error: "Please choose a reaction or write a feedback comment." }, corsHeaders);
+        }
+
+        const authorLabel = sanitizeText(body.authorLabel || "", MAX_AUTHOR_LENGTH) || "PD User";
+        let announcementId = null;
+        if (typeof body.announcementId === "string" && body.announcementId.trim()) {
+          const candId = sanitizeText(body.announcementId, 120);
+          const ann = await db
+            .prepare("SELECT id FROM announcements WHERE id = ? AND status = 'PUBLISHED'")
+            .bind(candId)
+            .first();
+          if (!ann) {
+            return jsonResponse(404, { error: "Referenced announcement was not found." }, corsHeaders);
+          }
+          announcementId = String(ann.id);
+        }
+
+        const now = Date.now();
+        if (comment) {
+          const dup = await db
+            .prepare("SELECT id FROM feedback_items WHERE client_id = ? AND comment = ? AND created_at >= ?")
+            .bind(clientId, comment, now - DUPLICATE_COMMENT_WINDOW_MS)
+            .first();
+          if (dup) {
+            return jsonResponse(409, { error: "You already submitted this feedback moments ago." }, corsHeaders);
+          }
+        } else {
+          const dupRx = await db
+            .prepare("SELECT id FROM feedback_items WHERE client_id = ? AND comment = '' AND reaction_type = ? AND created_at >= ?")
+            .bind(clientId, reaction, now - DUPLICATE_REACTION_ONLY_WINDOW_MS)
+            .first();
+          if (dupRx) {
+            return jsonResponse(409, { error: "You just sent this reaction moments ago." }, corsHeaders);
+          }
+        }
+
+        const id = `fb_${crypto.randomUUID()}`;
+        await db
+          .prepare(
+            `INSERT INTO feedback_items (
+              id, announcement_id, client_id, author_label, reaction_type, comment, is_reviewed, reviewed_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`
+          )
+          .bind(id, announcementId, clientId, authorLabel, reaction || null, comment, now, now)
+          .run();
+
+        if (reaction) {
+          await db
+            .prepare(
+              `INSERT INTO reactions (target_type, target_id, client_id, reaction_type, created_at, updated_at)
+               VALUES ('feedback', ?, ?, ?, ?, ?)
+               ON CONFLICT(target_type, target_id, client_id) DO UPDATE SET reaction_type = excluded.reaction_type, updated_at = excluded.updated_at`
+            )
+            .bind(id, clientId, reaction, now, now)
+            .run();
+        }
+
+        await recordFeedbackRateEvent(db, ip, "feedback", now);
+        const itemReactions = await getReactionSummaryForTarget(db, "feedback", id, clientId);
+        const summary = await buildAggregateFeedbackSummary(db);
+
+        return jsonResponse(
+          201,
+          {
+            item: {
+              id,
+              announcementId,
+              authorLabel,
+              reaction: reaction || null,
+              comment,
+              createdAt: now,
+              updatedAt: now,
+              reactions: itemReactions,
+            },
+            summary: {
+              totalSubmissions: summary.totalSubmissions,
+              totalComments: summary.totalComments,
+              totalReactionOnly: summary.totalReactionOnly,
+              totalReactions: summary.totalReactions,
+              reactionCounts: summary.reactionCounts,
+              feedbackReactionCounts: summary.feedbackReactionCounts,
+              announcementReactionCounts: summary.announcementReactionCounts,
+              sentiment: summary.sentiment,
+            },
+          },
+          corsHeaders
+        );
+      }
+
+      if (pathname === "/api/v1/reactions" && (method === "POST" || method === "PUT" || method === "DELETE")) {
+        const ip = getClientIp(request);
+        if (await isFeedbackRateLimited(db, ip, "reaction", env)) {
+          return jsonResponse(429, { error: "Too many reaction updates. Please slow down." }, corsHeaders);
+        }
+
+        let targetType = "";
+        let targetId = "";
+        let clientId = "";
+        let reaction = "";
+
+        if (method === "DELETE") {
+          const qsTargetType = url.searchParams.get("targetType") || "";
+          const qsTargetId = url.searchParams.get("targetId") || "";
+          const qsClientId = url.searchParams.get("clientId") || "";
+          const body = qsTargetId ? {} : await readJsonBody(request, 8 * 1024);
+          targetType = String(qsTargetType || body.targetType || "").trim().toLowerCase();
+          targetId = sanitizeText(String(qsTargetId || body.targetId || ""), 120);
+          clientId = validateClientId(qsClientId || body.clientId || "");
+          reaction = "";
+        } else {
+          const body = await readJsonBody(request, 8 * 1024);
+          targetType = String(body.targetType || "").trim().toLowerCase();
+          targetId = sanitizeText(String(body.targetId || ""), 120);
+          clientId = validateClientId(body.clientId || "");
+          const parsedReaction = validateReaction(body.reaction);
+          if (parsedReaction === null) {
+            return jsonResponse(400, { error: "Invalid reaction type." }, corsHeaders);
+          }
+          reaction = parsedReaction;
+        }
+
+        if (!VALID_REACTION_TARGETS.has(targetType) || !targetId) {
+          return jsonResponse(400, { error: "Valid targetType and targetId are required." }, corsHeaders);
+        }
+        if (!clientId) {
+          return jsonResponse(400, { error: "A valid client session ID is required." }, corsHeaders);
+        }
+
+        if (targetType === "announcement") {
+          const target = await db
+            .prepare("SELECT id FROM announcements WHERE id = ? AND status = 'PUBLISHED'")
+            .bind(targetId)
+            .first();
+          if (!target) {
+            return jsonResponse(404, { error: "Announcement not found." }, corsHeaders);
+          }
+        } else {
+          const target = await db
+            .prepare("SELECT id, client_id FROM feedback_items WHERE id = ?")
+            .bind(targetId)
+            .first();
+          if (!target) {
+            return jsonResponse(404, { error: "Feedback item not found." }, corsHeaders);
+          }
+        }
+
+        const now = Date.now();
+        if (!reaction) {
+          await db
+            .prepare("DELETE FROM reactions WHERE target_type = ? AND target_id = ? AND client_id = ?")
+            .bind(targetType, targetId, clientId)
+            .run();
+          if (targetType === "feedback") {
+            await db
+              .prepare("UPDATE feedback_items SET reaction_type = NULL, updated_at = ? WHERE id = ? AND client_id = ?")
+              .bind(now, targetId, clientId)
+              .run();
+          }
+        } else {
+          await db
+            .prepare(
+              `INSERT INTO reactions (target_type, target_id, client_id, reaction_type, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(target_type, target_id, client_id) DO UPDATE SET reaction_type = excluded.reaction_type, updated_at = excluded.updated_at`
+            )
+            .bind(targetType, targetId, clientId, reaction, now, now)
+            .run();
+          if (targetType === "feedback") {
+            await db
+              .prepare("UPDATE feedback_items SET reaction_type = ?, updated_at = ? WHERE id = ? AND client_id = ?")
+              .bind(reaction, now, targetId, clientId)
+              .run();
+          }
+        }
+
+        await recordFeedbackRateEvent(db, ip, "reaction", now);
+        const reactions = await getReactionSummaryForTarget(db, targetType, targetId, clientId);
+        return jsonResponse(200, { ok: true, targetType, targetId, reactions }, corsHeaders);
       }
 
       // ---- Password-only Admin Auth ----
@@ -952,6 +1421,93 @@ export default {
             .run();
           const updated = await db.prepare("SELECT * FROM announcements WHERE id = ?").bind(id).first();
           return jsonResponse(200, { announcement: await rowToAdminAnnouncement(db, updated) }, corsHeaders);
+        }
+
+        // ---- Admin Feedback Management ----
+        if (pathname === "/api/v1/admin/feedback" && method === "GET") {
+          const reactionFilter = sanitizeText(url.searchParams.get("reaction") || "all", 24).toLowerCase();
+          const statusFilter = sanitizeText(url.searchParams.get("status") || "all", 24).toLowerCase();
+          const searchQuery = sanitizeText(url.searchParams.get("q") || "", 120).toLowerCase();
+          const sortDir = url.searchParams.get("sort") === "oldest" ? "ASC" : "DESC";
+
+          const { results } = await db
+            .prepare(
+              `SELECT id, announcement_id, author_label, reaction_type, comment, is_reviewed, reviewed_at, created_at, updated_at
+               FROM feedback_items ORDER BY created_at ${sortDir}`
+            )
+            .all();
+          const reactionMap = await getReactionSummaries(db, "feedback");
+
+          const filtered = (results || []).filter((row) => {
+            const hasComment = Boolean(String(row.comment || "").trim());
+            const rt = String(row.reaction_type || "").toLowerCase();
+            if (reactionFilter && reactionFilter !== "all") {
+              if (reactionFilter === "comment_only") {
+                if (rt || !hasComment) return false;
+              } else if (VALID_REACTIONS.has(reactionFilter)) {
+                const itemCounts = reactionMap.get(String(row.id))?.counts;
+                if (rt !== reactionFilter && !(itemCounts && itemCounts[reactionFilter] > 0)) {
+                  return false;
+                }
+              }
+            }
+            if (statusFilter === "reviewed" && Number(row.is_reviewed) !== 1) return false;
+            if (statusFilter === "pending" && Number(row.is_reviewed) === 1) return false;
+            if (searchQuery) {
+              const haystack = `${row.comment || ""} ${row.author_label || ""}`.toLowerCase();
+              if (!haystack.includes(searchQuery)) return false;
+            }
+            return true;
+          });
+
+          const items = filtered.map((r) => ({
+            id: r.id,
+            announcementId: r.announcement_id || null,
+            authorLabel: r.author_label || "PD User",
+            reaction: r.reaction_type || null,
+            comment: r.comment || "",
+            isReviewed: Number(r.is_reviewed) === 1,
+            reviewedAt: r.reviewed_at ? Number(r.reviewed_at) : null,
+            createdAt: Number(r.created_at),
+            updatedAt: Number(r.updated_at || r.created_at),
+            reactions: reactionMap.get(String(r.id)) || createEmptyReactionSummary(),
+          }));
+
+          const stats = await buildAggregateFeedbackSummary(db);
+          return jsonResponse(200, { items, stats }, corsHeaders);
+        }
+
+        const fbReviewMatch = pathname.match(/^\/api\/v1\/admin\/feedback\/([^/]+)\/review$/);
+        if (fbReviewMatch && method === "POST") {
+          const id = decodeURIComponent(fbReviewMatch[1]);
+          const existing = await db.prepare("SELECT id, is_reviewed FROM feedback_items WHERE id = ?").bind(id).first();
+          if (!existing) {
+            return jsonResponse(404, { error: "Feedback item not found." }, corsHeaders);
+          }
+          const body = await readJsonBody(request, 4 * 1024);
+          const reviewed = typeof body.reviewed === "boolean" ? body.reviewed : Number(existing.is_reviewed) !== 1;
+          const now = Date.now();
+          await db
+            .prepare("UPDATE feedback_items SET is_reviewed = ?, reviewed_at = ?, updated_at = ? WHERE id = ?")
+            .bind(reviewed ? 1 : 0, reviewed ? now : null, now, id)
+            .run();
+          return jsonResponse(
+            200,
+            { ok: true, id, isReviewed: reviewed, reviewedAt: reviewed ? now : null },
+            corsHeaders
+          );
+        }
+
+        const fbItemMatch = pathname.match(/^\/api\/v1\/admin\/feedback\/([^/]+)$/);
+        if (fbItemMatch && method === "DELETE") {
+          const id = decodeURIComponent(fbItemMatch[1]);
+          const existing = await db.prepare("SELECT id FROM feedback_items WHERE id = ?").bind(id).first();
+          if (!existing) {
+            return jsonResponse(404, { error: "Feedback item not found." }, corsHeaders);
+          }
+          await db.prepare("DELETE FROM reactions WHERE target_type = 'feedback' AND target_id = ?").bind(id).run();
+          await db.prepare("DELETE FROM feedback_items WHERE id = ?").bind(id).run();
+          return jsonResponse(200, { ok: true, deletedId: id }, corsHeaders);
         }
 
         return jsonResponse(404, { error: "Admin endpoint not found." }, corsHeaders);
