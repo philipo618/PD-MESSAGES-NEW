@@ -109,6 +109,10 @@ fun AdminCenterScreen(
   onSaveProfile: (displayName: String, avatarUrl: String) -> Unit = { _, _ -> },
   onUploadAvatar: (Uri) -> Unit = {},
   onResetAvatar: () -> Unit = {},
+  adminFeedbackState: com.example.official.AdminFeedbackState = com.example.official.AdminFeedbackState(),
+  onRefreshAdminFeedback: (statusFilter: String, reactionFilter: String, searchQuery: String) -> Unit = { _, _, _ -> },
+  onToggleFeedbackReviewed: (id: String, reviewed: Boolean) -> Unit = { _, _ -> },
+  onDeleteAdminFeedback: (id: String) -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
@@ -147,6 +151,7 @@ fun AdminCenterScreen(
 
   // History filter & change password dialog
   var historyFilter by remember { mutableStateOf("ALL") }
+  var selectedAdminTab by remember { mutableStateOf("announcements") }
   var showChangePasswordDialog by remember { mutableStateOf(false) }
   var currentPwdInput by remember { mutableStateOf("") }
   var newPwdInput by remember { mutableStateOf("") }
@@ -316,6 +321,40 @@ fun AdminCenterScreen(
           }
         }
       } else {
+        // Admin Section Switcher: Announcements | Feedback Management
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AdminSectionTabButton(
+            label = "Announcements",
+            selected = selectedAdminTab == "announcements",
+            onClick = { selectedAdminTab = "announcements" },
+            modifier = Modifier.weight(1f).testTag("admin_tab_announcements"),
+          )
+          val fbBadge =
+            if (adminFeedbackState.stats.pendingReview > 0) " (${adminFeedbackState.stats.pendingReview})"
+            else ""
+          AdminSectionTabButton(
+            label = "Feedback$fbBadge",
+            selected = selectedAdminTab == "feedback",
+            onClick = {
+              selectedAdminTab = "feedback"
+              onRefreshAdminFeedback("all", "all", "")
+            },
+            modifier = Modifier.weight(1f).testTag("admin_tab_feedback"),
+          )
+        }
+
+        if (selectedAdminTab == "feedback") {
+          AdminFeedbackManagementSection(
+            state = adminFeedbackState,
+            is24Hour = is24Hour,
+            onFilterAndRefresh = onRefreshAdminFeedback,
+            onToggleReviewed = onToggleFeedbackReviewed,
+            onDelete = onDeleteAdminFeedback,
+          )
+        } else {
         // Stats row
         Surface(
           color = theme.surface,
@@ -666,6 +705,7 @@ fun AdminCenterScreen(
               }
             }
           }
+        }
         }
       }
     }

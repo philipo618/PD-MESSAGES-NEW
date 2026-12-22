@@ -168,6 +168,7 @@ private fun PdMessagesRoot(
   val adminSession by vm.adminSession.collectAsStateWithLifecycle()
   val officialAnnouncementReactions by vm.officialAnnouncementReactions.collectAsStateWithLifecycle()
   val officialFeedbackState by vm.officialFeedbackState.collectAsStateWithLifecycle()
+  val adminFeedbackState by vm.adminFeedbackState.collectAsStateWithLifecycle()
 
   val ownPhoneNumbers =
     remember(activeSims) {
@@ -782,6 +783,10 @@ private fun PdMessagesRoot(
                   },
                   onOpenAbout = { navController.navigate(PdRoute.About) },
                   onOpenHelp = { navController.navigate(PdRoute.HelpSupport) },
+                  onOpenOfficialFeedback = {
+                    vm.refreshOfficialFeedback()
+                    navController.navigate(PdRoute.OfficialAnnouncements)
+                  },
                   onOpenAdminCenter = { navController.navigate(PdRoute.AdminCenter) },
                 )
               },
@@ -1423,6 +1428,10 @@ private fun PdMessagesRoot(
               onSaveProfile = vm::saveAdminChannelProfile,
               onUploadAvatar = { uri -> vm.uploadAdminChannelAvatar(context, uri) },
               onResetAvatar = vm::resetAdminChannelAvatar,
+              adminFeedbackState = adminFeedbackState,
+              onRefreshAdminFeedback = vm::refreshAdminFeedback,
+              onToggleFeedbackReviewed = vm::toggleAdminFeedbackReviewed,
+              onDeleteAdminFeedback = vm::deleteAdminFeedback,
             )
           }
         }

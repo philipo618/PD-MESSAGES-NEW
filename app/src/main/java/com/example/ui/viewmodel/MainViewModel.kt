@@ -124,6 +124,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     officialRepo.announcementReactions
   val officialFeedbackState: StateFlow<com.example.official.OfficialFeedbackState> =
     officialRepo.feedbackState
+  val adminFeedbackState: StateFlow<com.example.official.AdminFeedbackState> =
+    officialRepo.adminFeedbackState
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepo.preferencesFlow.stateIn(
@@ -764,6 +766,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun refreshAdminDashboard() {
     viewModelScope.launch { officialRepo.refreshAdminDashboard() }
+  }
+
+  fun refreshAdminFeedback(
+    statusFilter: String = "all",
+    reactionFilter: String = "all",
+    searchQuery: String = "",
+  ) {
+    viewModelScope.launch {
+      officialRepo.fetchAdminFeedback(statusFilter, reactionFilter, searchQuery)
+    }
+  }
+
+  fun toggleAdminFeedbackReviewed(id: String, reviewed: Boolean) {
+    viewModelScope.launch {
+      when (val res = officialRepo.setAdminFeedbackReviewed(id, reviewed)) {
+        is OfficialApiResult.Success ->
+          _uiNotice.value = if (reviewed) "Marked as reviewed." else "Marked as pending."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun deleteAdminFeedback(id: String) {
+    viewModelScope.launch {
+      when (val res = officialRepo.deleteAdminFeedback(id)) {
+        is OfficialApiResult.Success -> _uiNotice.value = "Feedback deleted."
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
   }
 
   fun saveAdminAnnouncement(

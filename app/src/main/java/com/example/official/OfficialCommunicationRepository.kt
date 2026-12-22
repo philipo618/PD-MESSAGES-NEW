@@ -124,6 +124,9 @@ class OfficialCommunicationRepository(
   private val _feedbackState = MutableStateFlow(OfficialFeedbackState())
   val feedbackState: StateFlow<OfficialFeedbackState> = _feedbackState.asStateFlow()
 
+  private val _adminFeedbackState = MutableStateFlow(AdminFeedbackState())
+  val adminFeedbackState: StateFlow<AdminFeedbackState> = _adminFeedbackState.asStateFlow()
+
   // Strictly in-memory session token; never written to DataStore or Room.
   @Volatile private var adminToken: String? = null
 
@@ -421,6 +424,7 @@ class OfficialCommunicationRepository(
       val baseUrl = getConfiguredBaseUrl()
       adminToken = null
       _adminSession.value = AdminSessionState()
+      _adminFeedbackState.value = AdminFeedbackState()
       if (!token.isNullOrBlank() && !baseUrl.isNullOrBlank()) {
         runCatching {
           performRequest(
@@ -531,7 +535,138 @@ class OfficialCommunicationRepository(
           stats = stats,
           channelProfile = profile ?: _adminSession.value.channelProfile,
         )
+      fetchAdminFeedback()
       OfficialApiResult.Success(Unit)
+    }
+
+  suspend fun fetchAdminFeedback(
+    statusFilter: String = "all",
+    reactionFilter: String = "all",
+    searchQuery: String = "",
+    sortOrder: String = "newest",
+  ): OfficialApiResult<List<AdminFeedbackItem>> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Server URL is not configured.")
+      val token = adminToken ?: return@withContext OfficialApiResult.Error("Sign in required.", 401)
+      _adminFeedbackState.value = _adminFeedbackState.value.copy(isLoading = true, error = null)
+      val qs =
+        "status=${encodeQuery(statusFilter)}&reaction=${encodeQuery(reactionFilter)}&q=${encodeQuery(searchQuery.trim())}&sort=${encodeQuery(sortOrder)}"
+      val resp =
+        performRequest(
+          urlString = "$baseUrl/api/v1/admin/feedback?$qs",
+          method = "GET",
+          bearerToken = token,
+        )
+      when (resp) {
+        is OfficialApiResult.Error -> {
+          if (resp.code == 401) {
+            handleAdminError(resp)
+          }
+          _adminFeedbackState.value =
+            _adminFeedbackState.value.copy(isLoading = false, error = resp.message)
+          resp
+        }
+        is OfficialApiResult.Success -> {
+          val parsed =
+            runCatching { OfficialFeedbackParser.parseAdminFeedbackPayload(resp.value) }
+              .getOrElse {
+                val msg = "Could not parse admin feedback list."
+                _adminFeedbackState.value = _adminFeedbackState.value.copy(isLoading = false, error = msg)
+                return@withContext OfficialApiResult.Error(msg)
+              }
+          _adminFeedbackState.value =
+            _adminFeedbackState.value.copy(
+              isLoading = false,
+              items = parsed.first,
+              stats = parsed.second,
+              error = null,
+            )
+          OfficialApiResult.Success(parsed.first)
+        }
+      }
+    }
+
+  suspend fun setAdminFeedbackReviewed(
+    id: String,
+    reviewed: Boolean,
+  ): OfficialApiResult<Boolean> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Server URL is not configured.")
+      val token = adminToken ?: return@withContext OfficialApiResult.Error("Sign in required.", 401)
+      _adminFeedbackState.value = _adminFeedbackState.value.copy(busyItemId = id, error = null)
+      val resp =
+        performRequest(
+          urlString = "$baseUrl/api/v1/admin/feedback/${encodePathSegment(id)}/review",
+          method = "POST",
+          body = JSONObject().put("reviewed", reviewed),
+          bearerToken = token,
+        )
+      when (resp) {
+        is OfficialApiResult.Error -> {
+          if (resp.code == 401) handleAdminError(resp)
+          _adminFeedbackState.value = _adminFeedbackState.value.copy(busyItemId = null, error = resp.message)
+          resp
+        }
+        is OfficialApiResult.Success -> {
+          val updated =
+            _adminFeedbackState.value.items.map { item ->
+              if (item.id == id) item.copy(isReviewed = reviewed, reviewedAt = if (reviewed) System.currentTimeMillis() else null)
+              else item
+            }
+          val pending = updated.count { !it.isReviewed }
+          val revCount = updated.count { it.isReviewed }
+          _adminFeedbackState.value =
+            _adminFeedbackState.value.copy(
+              busyItemId = null,
+              items = updated,
+              stats = _adminFeedbackState.value.stats.copy(pendingReview = pending, reviewedCount = revCount),
+              error = null,
+            )
+          OfficialApiResult.Success(reviewed)
+        }
+      }
+    }
+
+  suspend fun deleteAdminFeedback(id: String): OfficialApiResult<Unit> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Server URL is not configured.")
+      val token = adminToken ?: return@withContext OfficialApiResult.Error("Sign in required.", 401)
+      _adminFeedbackState.value = _adminFeedbackState.value.copy(busyItemId = id, error = null)
+      val resp =
+        performRequest(
+          urlString = "$baseUrl/api/v1/admin/feedback/${encodePathSegment(id)}",
+          method = "DELETE",
+          bearerToken = token,
+        )
+      when (resp) {
+        is OfficialApiResult.Error -> {
+          if (resp.code == 401) handleAdminError(resp)
+          _adminFeedbackState.value = _adminFeedbackState.value.copy(busyItemId = null, error = resp.message)
+          resp
+        }
+        is OfficialApiResult.Success -> {
+          val remaining = _adminFeedbackState.value.items.filterNot { it.id == id }
+          _adminFeedbackState.value =
+            _adminFeedbackState.value.copy(
+              busyItemId = null,
+              items = remaining,
+              stats =
+                _adminFeedbackState.value.stats.copy(
+                  totalSubmissions = (_adminFeedbackState.value.stats.totalSubmissions - 1).coerceAtLeast(remaining.size),
+                  pendingReview = remaining.count { !it.isReviewed },
+                  reviewedCount = remaining.count { it.isReviewed },
+                ),
+              error = null,
+            )
+          OfficialApiResult.Success(Unit)
+        }
+      }
     }
 
   suspend fun saveAdminAnnouncement(

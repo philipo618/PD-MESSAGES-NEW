@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -96,6 +97,7 @@ fun SettingsScreen(
   onOpenUpdates: () -> Unit = {},
   onOpenAbout: () -> Unit,
   onOpenHelp: () -> Unit,
+  onOpenOfficialFeedback: () -> Unit = {},
   onOpenAdminCenter: () -> Unit = {},
 ) {
   val theme = LocalPdTheme.current
@@ -221,6 +223,14 @@ fun SettingsScreen(
         iconBg = Color(0xFF475569),
         tag = "settings_help",
         onClick = onOpenHelp,
+      ),
+      SettingsEntry(
+        title = "PD Official & Feedback",
+        subtitle = "Official announcements, reactions & send feedback",
+        icon = Icons.Default.Feedback,
+        iconBg = Color(0xFF0284C7),
+        tag = "settings_official_feedback",
+        onClick = onOpenOfficialFeedback,
       ),
       SettingsEntry(
         title = "Admin Center",

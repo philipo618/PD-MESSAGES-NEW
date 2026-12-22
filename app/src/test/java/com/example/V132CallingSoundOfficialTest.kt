@@ -387,6 +387,58 @@ class V132CallingSoundOfficialTest {
     assertEquals("Positive", summary.sentiment)
   }
 
+  @Test
+  fun adminFeedbackParserParsesItemsReviewStateAndStats() {
+    val json =
+      """
+      {
+        "items": [
+          {
+            "id": "fb_10",
+            "announcementId": "ann_1",
+            "authorLabel": "Juma",
+            "reaction": "love",
+            "comment": "Huduma nzuri sana!",
+            "isReviewed": false,
+            "reviewedAt": null,
+            "createdAt": 1700000001000,
+            "updatedAt": 1700000001000,
+            "reactions": { "counts": { "love": 2 }, "total": 2, "myReaction": null }
+          },
+          {
+            "id": "fb_11",
+            "authorLabel": "Neema",
+            "reaction": "like",
+            "comment": "",
+            "isReviewed": true,
+            "reviewedAt": 1700000002000,
+            "createdAt": 1700000001500,
+            "updatedAt": 1700000002000
+          }
+        ],
+        "stats": {
+          "totalSubmissions": 2,
+          "totalComments": 1,
+          "totalReactions": 3,
+          "pendingReview": 1,
+          "reviewedCount": 1,
+          "sentiment": "Positive"
+        }
+      }
+      """.trimIndent()
+    val (items, stats) = OfficialFeedbackParser.parseAdminFeedbackPayload(json)
+    assertEquals(2, items.size)
+    assertFalse(items[0].isReviewed)
+    assertEquals("Juma", items[0].authorLabel)
+    assertEquals(2, items[0].reactions.countFor(OfficialReactionType.LOVE))
+    assertTrue(items[1].isReviewed)
+    assertEquals(1, stats.pendingReview)
+    assertEquals(1, stats.reviewedCount)
+    assertEquals(2, stats.totalSubmissions)
+    assertEquals(3, stats.totalReactions)
+    assertEquals("Positive", stats.sentiment)
+  }
+
   private fun fakeCallAdapter(
     callId: String,
     state: ManagedCallState,
