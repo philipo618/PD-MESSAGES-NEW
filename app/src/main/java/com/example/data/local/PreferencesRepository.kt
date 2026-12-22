@@ -84,7 +84,7 @@ data class UserPreferences(
   val phoneKeypadDigitColorHex: String = "",
   val phoneSecondaryTextColorHex: String = "",
   val phoneDialInputColorHex: String = "",
-  val officialBackendUrl: String = "",
+  val officialBackendUrl: String = DEFAULT_OFFICIAL_BACKEND_URL,
   val officialSyncEnabled: Boolean = true,
   val officialLastSyncMs: Long = 0L,
   val officialChannelDisplayName: String = "PD MESSAGES OFFICIAL",
@@ -101,6 +101,8 @@ data class UserPreferences(
   val appLockPinHash: String = "",
   val appLockPinSalt: String = "",
 )
+
+const val DEFAULT_OFFICIAL_BACKEND_URL = "https://pd-messages-official.philipodickson96.workers.dev"
 
 class PreferencesRepository(private val context: Context) {
 
@@ -256,7 +258,8 @@ class PreferencesRepository(private val context: Context) {
             phoneKeypadDigitColorHex = p[Keys.PHONE_KEYPAD_DIGIT_COLOR_HEX] ?: "",
             phoneSecondaryTextColorHex = p[Keys.PHONE_SECONDARY_TEXT_COLOR_HEX] ?: "",
             phoneDialInputColorHex = p[Keys.PHONE_DIAL_INPUT_COLOR_HEX] ?: "",
-            officialBackendUrl = p[Keys.OFFICIAL_BACKEND_URL] ?: "",
+            officialBackendUrl =
+              p[Keys.OFFICIAL_BACKEND_URL]?.takeIf { it.isNotBlank() } ?: DEFAULT_OFFICIAL_BACKEND_URL,
             officialSyncEnabled = p[Keys.OFFICIAL_SYNC_ENABLED] ?: true,
             officialLastSyncMs = p[Keys.OFFICIAL_LAST_SYNC_MS] ?: 0L,
             officialChannelDisplayName =

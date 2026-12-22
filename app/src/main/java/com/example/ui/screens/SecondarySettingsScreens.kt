@@ -356,8 +356,8 @@ fun NotificationSettingsScreen(
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           SettingsSwitchRow(
-            title = "Incoming / Received Message Sound",
-            subtitle = "Play your chosen incoming chat sound while actively viewing a conversation (separate from Android SMS notifications)",
+            title = "Global Default Notification Sound",
+            subtitle = "Applies to all conversations without a custom override (also played while viewing a chat). Per-conversation sounds stay preserved and always take priority.",
             checked = preferences.inChatIncomingSoundEnabled,
             onCheckedChange = onToggleInChatIncomingSound,
             tag = "notif_chat_incoming_sound_switch",
@@ -370,7 +370,7 @@ fun NotificationSettingsScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Selected Incoming Sound",
+                text = "Selected Global Default Sound",
                 fontSize = 11.5.sp,
                 color = theme.primary,
                 fontWeight = FontWeight.SemiBold,

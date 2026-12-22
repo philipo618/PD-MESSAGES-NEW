@@ -22,6 +22,7 @@ class PdInCallService : InCallService() {
   private var proximityManager: CallProximityManager? = null
   private var stateCollectJob: Job? = null
   private var lastLaunchedCallId: String? = null
+  private var lastNotifiedCallId: String? = null
 
   override fun onCreate() {
     super.onCreate()
@@ -31,16 +32,25 @@ class PdInCallService : InCallService() {
     }
     proximityManager = CallProximityManager(this)
     CallNotificationHelper.ensureCallChannel(this)
+    if (!CallController.uiState.value.hasCalls) {
+      CallNotificationHelper.cancelAllCallNotifications(this)
+    }
 
     stateCollectJob =
       serviceScope.launch {
         CallController.uiState.collectLatest { state ->
           val primary = state.primaryCall
           proximityManager?.updateForCallState(state.shouldUseProximitySensor)
-          if (primary == null) {
-            CallNotificationHelper.cancelCallNotification(this@PdInCallService)
+          val prevId = lastNotifiedCallId
+          if (primary == null || primary.state.isTerminal) {
+            CallNotificationHelper.cancelAllCallNotifications(this@PdInCallService)
             lastLaunchedCallId = null
+            lastNotifiedCallId = null
           } else {
+            if (prevId != null && prevId != primary.callId) {
+              CallNotificationHelper.cancelCallNotification(this@PdInCallService, prevId)
+            }
+            lastNotifiedCallId = primary.callId
             CallNotificationHelper.postCallNotification(this@PdInCallService, primary)
           }
         }
@@ -58,7 +68,7 @@ class PdInCallService : InCallService() {
         runCatching { app?.preferencesRepository?.preferencesFlow?.first()?.pdCallInterfaceEnabled ?: false }
           .getOrDefault(false)
       val primary = CallController.uiState.value.primaryCall
-      if (callInterfaceEnabled && primary != null && lastLaunchedCallId != primary.callId) {
+      if (callInterfaceEnabled && primary != null && !primary.state.isTerminal && lastLaunchedCallId != primary.callId) {
         lastLaunchedCallId = primary.callId
         val launchIntent =
           Intent(this@PdInCallService, CallActivity::class.java).apply {
@@ -77,7 +87,16 @@ class PdInCallService : InCallService() {
 
   override fun onCallRemoved(call: Call) {
     super.onCallRemoved(call)
+    val removedId = CallController.resolveCallId(call)
     CallController.onCallRemoved(call)
+    if (removedId != null) {
+      CallNotificationHelper.cancelCallNotification(this, removedId)
+      if (lastNotifiedCallId == removedId) lastNotifiedCallId = null
+      if (lastLaunchedCallId == removedId) lastLaunchedCallId = null
+    }
+    if (!CallController.uiState.value.hasCalls) {
+      CallNotificationHelper.cancelAllCallNotifications(this)
+    }
   }
 
   @Deprecated("Deprecated in API 34 in favor of CallEndpoint callbacks; retained for minSdk 24..33 compatibility")
@@ -111,7 +130,9 @@ class PdInCallService : InCallService() {
     proximityManager?.releaseProximity()
     proximityManager = null
     CallController.attachAudioHost(null)
-    CallNotificationHelper.cancelCallNotification(this)
+    CallNotificationHelper.cancelAllCallNotifications(this)
+    lastNotifiedCallId = null
+    lastLaunchedCallId = null
     serviceScope.cancel()
     super.onDestroy()
   }

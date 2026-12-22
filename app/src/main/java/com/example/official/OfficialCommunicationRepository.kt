@@ -118,6 +118,12 @@ class OfficialCommunicationRepository(
   private val _adminSession = MutableStateFlow(AdminSessionState())
   val adminSession: StateFlow<AdminSessionState> = _adminSession.asStateFlow()
 
+  private val _announcementReactions = MutableStateFlow<Map<String, OfficialReactionSummary>>(emptyMap())
+  val announcementReactions: StateFlow<Map<String, OfficialReactionSummary>> = _announcementReactions.asStateFlow()
+
+  private val _feedbackState = MutableStateFlow(OfficialFeedbackState())
+  val feedbackState: StateFlow<OfficialFeedbackState> = _feedbackState.asStateFlow()
+
   // Strictly in-memory session token; never written to DataStore or Room.
   @Volatile private var adminToken: String? = null
 
@@ -186,9 +192,10 @@ class OfficialCommunicationRepository(
         _syncStatus.value.copy(isSyncing = true, lastError = null, isConfigured = true)
 
       val sinceParam = if (prefs.officialLastSyncMs > 0L) prefs.officialLastSyncMs - 60_000L else 0L
+      val encodedClientId = encodeQuery(clientDeviceId)
       val response =
         performRequest(
-          urlString = "$baseUrl/api/v1/announcements?since=$sinceParam&deviceId=${encodeQuery(clientDeviceId)}",
+          urlString = "$baseUrl/api/v1/announcements?since=$sinceParam&deviceId=$encodedClientId&clientId=$encodedClientId",
           method = "GET",
         )
 
@@ -217,6 +224,10 @@ class OfficialCommunicationRepository(
               return@withContext OfficialApiResult.Error(msg)
             }
           val insertedNew = dao.upsertSyncedBatch(parsed)
+          val parsedReactions = OfficialFeedbackParser.parseAnnouncementReactionsMap(response.value)
+          if (parsedReactions.isNotEmpty()) {
+            _announcementReactions.value = _announcementReactions.value + parsedReactions
+          }
           if (parsedProfile != null) {
             preferencesRepository.updateOfficialChannelProfile(
               displayName = parsedProfile.displayName,
@@ -234,6 +245,132 @@ class OfficialCommunicationRepository(
               isConfigured = true,
             )
           OfficialApiResult.Success(insertedNew)
+        }
+      }
+    }
+
+  // ---- Public Feedback & Reactions (no admin auth required) ----
+
+  suspend fun toggleAnnouncementReaction(
+    announcementId: String,
+    reaction: OfficialReactionType,
+  ): OfficialApiResult<OfficialReactionSummary> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Official server URL is not configured.")
+      val current = _announcementReactions.value[announcementId]
+      val isRemoving = current?.myReaction == reaction.apiKey
+      val resp =
+        if (isRemoving) {
+          performRequest(
+            urlString =
+              "$baseUrl/api/v1/reactions?targetType=announcement&targetId=${encodeQuery(announcementId)}&clientId=${encodeQuery(clientDeviceId)}",
+            method = "DELETE",
+          )
+        } else {
+          performRequest(
+            urlString = "$baseUrl/api/v1/reactions",
+            method = "POST",
+            body =
+              JSONObject()
+                .put("targetType", "announcement")
+                .put("targetId", announcementId)
+                .put("clientId", clientDeviceId)
+                .put("reaction", reaction.apiKey),
+          )
+        }
+      when (resp) {
+        is OfficialApiResult.Error -> resp
+        is OfficialApiResult.Success -> {
+          val summary =
+            runCatching {
+              OfficialFeedbackParser.parseReactionSummary(JSONObject(resp.value).optJSONObject("reactions"))
+            }.getOrDefault(OfficialReactionSummary())
+          _announcementReactions.value = _announcementReactions.value + (announcementId to summary)
+          OfficialApiResult.Success(summary)
+        }
+      }
+    }
+
+  suspend fun fetchPublicFeedback(): OfficialApiResult<List<OfficialFeedbackItem>> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Official server URL is not configured.")
+      _feedbackState.value = _feedbackState.value.copy(isLoading = true, error = null)
+      val resp =
+        performRequest(
+          urlString = "$baseUrl/api/v1/feedback?clientId=${encodeQuery(clientDeviceId)}",
+          method = "GET",
+        )
+      when (resp) {
+        is OfficialApiResult.Error -> {
+          _feedbackState.value = _feedbackState.value.copy(isLoading = false, error = resp.message)
+          resp
+        }
+        is OfficialApiResult.Success -> {
+          val parsed =
+            runCatching { OfficialFeedbackParser.parseFeedbackListPayload(resp.value) }
+              .getOrElse {
+                val msg = "Invalid feedback response from server."
+                _feedbackState.value = _feedbackState.value.copy(isLoading = false, error = msg)
+                return@withContext OfficialApiResult.Error(msg)
+              }
+          _feedbackState.value =
+            _feedbackState.value.copy(
+              isLoading = false,
+              items = parsed.first,
+              summary = parsed.second,
+              error = null,
+            )
+          OfficialApiResult.Success(parsed.first)
+        }
+      }
+    }
+
+  suspend fun submitPublicFeedback(
+    authorLabel: String,
+    reaction: OfficialReactionType?,
+    comment: String,
+    announcementId: String? = null,
+  ): OfficialApiResult<Unit> =
+    withContext(Dispatchers.IO) {
+      val baseUrl =
+        getConfiguredBaseUrl()
+          ?: return@withContext OfficialApiResult.Error("Official server URL is not configured.")
+      val cleanComment = OfficialSanitizer.sanitizeText(comment, OfficialFeedbackParser.MAX_FEEDBACK_COMMENT_LENGTH)
+      if (cleanComment.isBlank() && reaction == null) {
+        return@withContext OfficialApiResult.Error("Choose a reaction or write a feedback comment.")
+      }
+      val cleanAuthor =
+        OfficialSanitizer.sanitizeText(authorLabel, OfficialFeedbackParser.MAX_FEEDBACK_AUTHOR_LENGTH)
+          .ifBlank { "PD User" }
+      val payload =
+        JSONObject()
+          .put("clientId", clientDeviceId)
+          .put("authorLabel", cleanAuthor)
+          .put("comment", cleanComment)
+          .apply {
+            if (reaction != null) put("reaction", reaction.apiKey)
+            if (!announcementId.isNullOrBlank()) put("announcementId", announcementId)
+          }
+      _feedbackState.value = _feedbackState.value.copy(isSubmitting = true, error = null)
+      val resp =
+        performRequest(
+          urlString = "$baseUrl/api/v1/feedback",
+          method = "POST",
+          body = payload,
+        )
+      when (resp) {
+        is OfficialApiResult.Error -> {
+          _feedbackState.value = _feedbackState.value.copy(isSubmitting = false, error = resp.message)
+          resp
+        }
+        is OfficialApiResult.Success -> {
+          _feedbackState.value = _feedbackState.value.copy(isSubmitting = false, error = null)
+          fetchPublicFeedback()
+          OfficialApiResult.Success(Unit)
         }
       }
     }

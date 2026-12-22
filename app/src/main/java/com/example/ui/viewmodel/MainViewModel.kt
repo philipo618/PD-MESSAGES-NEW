@@ -120,6 +120,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   val officialSyncStatus: StateFlow<OfficialSyncStatus> = officialRepo.syncStatus
   val adminSession: StateFlow<AdminSessionState> = officialRepo.adminSession
+  val officialAnnouncementReactions: StateFlow<Map<String, com.example.official.OfficialReactionSummary>> =
+    officialRepo.announcementReactions
+  val officialFeedbackState: StateFlow<com.example.official.OfficialFeedbackState> =
+    officialRepo.feedbackState
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepo.preferencesFlow.stateIn(
@@ -709,6 +713,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       officialRepo.clearAllLocally()
       _uiNotice.value = "Cleared local official announcements."
+    }
+  }
+
+  fun reactToOfficialAnnouncement(
+    announcementId: String,
+    reaction: com.example.official.OfficialReactionType,
+  ) {
+    viewModelScope.launch {
+      when (val res = officialRepo.toggleAnnouncementReaction(announcementId, reaction)) {
+        is OfficialApiResult.Success -> {}
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
+    }
+  }
+
+  fun refreshOfficialFeedback() {
+    viewModelScope.launch {
+      officialRepo.fetchPublicFeedback()
+    }
+  }
+
+  fun submitOfficialFeedback(
+    authorLabel: String,
+    reaction: com.example.official.OfficialReactionType?,
+    comment: String,
+    onSuccess: () -> Unit,
+  ) {
+    viewModelScope.launch {
+      when (val res = officialRepo.submitPublicFeedback(authorLabel, reaction, comment)) {
+        is OfficialApiResult.Success -> {
+          onSuccess()
+          _uiNotice.value = "Feedback submitted. Asante!"
+        }
+        is OfficialApiResult.Error -> _uiNotice.value = res.message
+      }
     }
   }
 

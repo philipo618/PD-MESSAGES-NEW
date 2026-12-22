@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
@@ -63,6 +64,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.OfficialAnnouncementEntity
+import com.example.official.OfficialFeedbackState
+import com.example.official.OfficialReactionSummary
+import com.example.official.OfficialReactionType
 import com.example.official.OfficialSanitizer
 import com.example.official.OfficialSyncStatus
 import com.example.ui.components.PdDateFormatter
@@ -85,6 +89,11 @@ fun OfficialAnnouncementsScreen(
   onShowNotice: (String) -> Unit,
   channelDisplayName: String = "PD MESSAGES OFFICIAL",
   channelAvatarUrl: String = "",
+  announcementReactions: Map<String, OfficialReactionSummary> = emptyMap(),
+  feedbackState: OfficialFeedbackState = OfficialFeedbackState(),
+  onReactToAnnouncement: (String, OfficialReactionType) -> Unit = { _, _ -> },
+  onOpenFeedback: () -> Unit = {},
+  onSubmitFeedback: (String, OfficialReactionType?, String, () -> Unit) -> Unit = { _, _, _, _ -> },
 ) {
   BackHandler(onBack = onBack)
   val theme = LocalPdTheme.current
@@ -93,6 +102,7 @@ fun OfficialAnnouncementsScreen(
 
   var confirmClearAll by remember { mutableStateOf(false) }
   var pendingDeleteItem by remember { mutableStateOf<OfficialAnnouncementEntity?>(null) }
+  var showFeedbackDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(announcements.size) {
     if (announcements.any { !it.isRead }) {
@@ -108,6 +118,19 @@ fun OfficialAnnouncementsScreen(
       subtitle = "Verified App Announcements • Not Carrier SMS",
       onBack = onBack,
       actions = {
+        IconButton(
+          onClick = {
+            showFeedbackDialog = true
+            onOpenFeedback()
+          },
+          modifier = Modifier.testTag("official_feedback_btn"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Feedback,
+            contentDescription = "Send feedback",
+            tint = theme.onHeader,
+          )
+        }
         IconButton(
           onClick = onSyncNow,
           enabled = !syncStatus.isSyncing,
@@ -382,6 +405,12 @@ fun OfficialAnnouncementsScreen(
                 }
               }
 
+              AnnouncementReactionBar(
+                announcementId = item.id,
+                summary = announcementReactions[item.id],
+                onReact = onReactToAnnouncement,
+              )
+
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -470,6 +499,16 @@ fun OfficialAnnouncementsScreen(
       dismissButton = {
         TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
       },
+    )
+  }
+
+  if (showFeedbackDialog) {
+    OfficialFeedbackDialog(
+      state = feedbackState,
+      is24Hour = is24Hour,
+      onDismiss = { showFeedbackDialog = false },
+      onRefresh = onOpenFeedback,
+      onSubmit = onSubmitFeedback,
     )
   }
 }

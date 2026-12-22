@@ -166,6 +166,8 @@ private fun PdMessagesRoot(
   val officialUnreadCount by vm.officialUnreadCount.collectAsStateWithLifecycle()
   val officialSyncStatus by vm.officialSyncStatus.collectAsStateWithLifecycle()
   val adminSession by vm.adminSession.collectAsStateWithLifecycle()
+  val officialAnnouncementReactions by vm.officialAnnouncementReactions.collectAsStateWithLifecycle()
+  val officialFeedbackState by vm.officialFeedbackState.collectAsStateWithLifecycle()
 
   val ownPhoneNumbers =
     remember(activeSims) {
@@ -1396,6 +1398,11 @@ private fun PdMessagesRoot(
               onShowNotice = vm::showNotice,
               channelDisplayName = preferences.officialChannelDisplayName,
               channelAvatarUrl = preferences.officialChannelAvatarUrl,
+              announcementReactions = officialAnnouncementReactions,
+              feedbackState = officialFeedbackState,
+              onReactToAnnouncement = vm::reactToOfficialAnnouncement,
+              onOpenFeedback = vm::refreshOfficialFeedback,
+              onSubmitFeedback = vm::submitOfficialFeedback,
             )
           }
 

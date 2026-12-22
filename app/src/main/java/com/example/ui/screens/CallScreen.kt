@@ -103,6 +103,8 @@ import com.example.data.local.UserPreferences
 import com.example.domain.ContactInfo
 import com.example.telecom.CallBackgroundOption
 import com.example.telecom.CallCardStyle
+import com.example.telecom.CallAvatarModel
+import com.example.telecom.CallAvatarResolver
 import com.example.telecom.CallDialerHelper
 import com.example.telecom.CallSessionSnapshot
 import com.example.telecom.CallUiState
@@ -635,26 +637,80 @@ private fun PulsingIncomingAvatar(
       )
     }
 
-    Box(
-      modifier =
-        Modifier.size(136.dp)
-          .clip(CircleShape)
-          .background(Color(0xFF0E1B33)),
-      contentAlignment = Alignment.Center,
-    ) {
-      if (!call.contactPhotoUri.isNullOrBlank()) {
-        AsyncImage(
-          model = call.contactPhotoUri,
-          contentDescription = call.contactDisplayName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().clip(CircleShape),
+    CallContactAvatar(
+      call = call,
+      size = 136.dp,
+      backgroundColor = Color(0xFF0E1B33),
+      initialsColor = Color(0xFFE0F2FE),
+      initialsFontSize = 46.sp,
+      iconTint = Color(0xFFE0F2FE),
+      iconSize = 82.dp,
+      fontFamily = FontFamily.SansSerif,
+    )
+  }
+}
+
+@Composable
+private fun CallContactAvatar(
+  call: CallSessionSnapshot,
+  size: androidx.compose.ui.unit.Dp,
+  backgroundColor: Color,
+  initialsColor: Color,
+  initialsFontSize: androidx.compose.ui.unit.TextUnit,
+  iconTint: Color,
+  iconSize: androidx.compose.ui.unit.Dp,
+  fontFamily: FontFamily,
+  modifier: Modifier = Modifier,
+) {
+  var photoLoadFailed by remember(call.contactPhotoUri) { mutableStateOf(false) }
+  val resolvedModel =
+    remember(call.contactDisplayName, call.phoneNumber, call.contactPhotoUri, call.isSavedContact, photoLoadFailed) {
+      if (photoLoadFailed) {
+        CallAvatarResolver.resolveFallbackAvatar(
+          displayName = call.contactDisplayName,
+          phoneNumber = call.phoneNumber,
+          isSavedContact = call.isSavedContact,
         )
       } else {
+        CallAvatarResolver.resolve(
+          displayName = call.contactDisplayName,
+          phoneNumber = call.phoneNumber,
+          photoUri = call.contactPhotoUri,
+          isSavedContact = call.isSavedContact,
+        )
+      }
+    }
+
+  Box(
+    modifier = modifier.size(size).clip(CircleShape).background(backgroundColor),
+    contentAlignment = Alignment.Center,
+  ) {
+    when (resolvedModel) {
+      is CallAvatarModel.Photo -> {
+        AsyncImage(
+          model = resolvedModel.uri,
+          contentDescription = call.contactDisplayName,
+          contentScale = ContentScale.Crop,
+          onError = { photoLoadFailed = true },
+          modifier = Modifier.fillMaxSize().clip(CircleShape),
+        )
+      }
+      is CallAvatarModel.Initials -> {
+        Text(
+          text = resolvedModel.text,
+          color = initialsColor,
+          fontFamily = fontFamily,
+          fontSize = initialsFontSize,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.testTag("call_avatar_initials"),
+        )
+      }
+      CallAvatarModel.DefaultPerson -> {
         Icon(
           imageVector = Icons.Default.Person,
           contentDescription = call.contactDisplayName,
-          tint = Color(0xFFE0F2FE),
-          modifier = Modifier.size(86.dp),
+          tint = iconTint,
+          modifier = Modifier.size(iconSize).testTag("call_avatar_default_icon"),
         )
       }
     }
@@ -868,32 +924,17 @@ private fun ActiveCallerHero(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier.fillMaxWidth().testTag("call_caller_card"),
   ) {
-    Box(
-      modifier =
-        Modifier.size(116.dp)
-          .clip(CircleShape)
-          .background(accentColor.copy(alpha = 0.2f))
-          .border(2.dp, accentColor.copy(alpha = 0.45f), CircleShape),
-      contentAlignment = Alignment.Center,
-    ) {
-      if (!call.contactPhotoUri.isNullOrBlank()) {
-        AsyncImage(
-          model = call.contactPhotoUri,
-          contentDescription = call.contactDisplayName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().clip(CircleShape),
-        )
-      } else {
-        val initial = call.contactDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-        Text(
-          text = initial,
-          color = textColor,
-          fontFamily = fontFamily,
-          fontSize = 40.sp,
-          fontWeight = FontWeight.Bold,
-        )
-      }
-    }
+    CallContactAvatar(
+      call = call,
+      size = 116.dp,
+      backgroundColor = accentColor.copy(alpha = 0.2f),
+      initialsColor = textColor,
+      initialsFontSize = 38.sp,
+      iconTint = textColor.copy(alpha = 0.92f),
+      iconSize = 64.dp,
+      fontFamily = fontFamily,
+      modifier = Modifier.border(2.dp, accentColor.copy(alpha = 0.45f), CircleShape),
+    )
 
     Spacer(modifier = Modifier.height(18.dp))
 

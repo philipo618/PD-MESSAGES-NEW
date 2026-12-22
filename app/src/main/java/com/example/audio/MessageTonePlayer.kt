@@ -166,8 +166,12 @@ object MessageTonePlayer {
   private val resToSoundId = ConcurrentHashMap<Int, Int>()
   private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
 
-  private var activeStreamId: Int = 0
-  private var activeMediaPlayer: MediaPlayer? = null
+  private var activeIncomingStreamId: Int = 0
+  private var activeSentStreamId: Int = 0
+  private var activePreviewStreamId: Int = 0
+  private var activeIncomingMediaPlayer: MediaPlayer? = null
+  private var activeSentMediaPlayer: MediaPlayer? = null
+  private var activePreviewMediaPlayer: MediaPlayer? = null
 
   private val _activePreviewKey = MutableStateFlow<String?>(null)
   val activePreviewKey: StateFlow<String?> = _activePreviewKey.asStateFlow()
@@ -220,22 +224,58 @@ object MessageTonePlayer {
     }
   }
 
-  fun stopPlayback() {
+  fun stopInChatIncomingPlayback() {
     synchronized(playbackLock) {
-      mainHandler.removeCallbacksAndMessages(handlerToken)
-      if (activeStreamId != 0) {
-        runCatching { soundPool?.stop(activeStreamId) }
-        activeStreamId = 0
+      if (activeIncomingStreamId != 0) {
+        runCatching { soundPool?.stop(activeIncomingStreamId) }
+        activeIncomingStreamId = 0
       }
-      activeMediaPlayer?.let { mp ->
-        runCatching {
-          if (mp.isPlaying) mp.stop()
-        }
+      activeIncomingMediaPlayer?.let { mp ->
+        runCatching { if (mp.isPlaying) mp.stop() }
         runCatching { mp.reset() }
         runCatching { mp.release() }
       }
-      activeMediaPlayer = null
+      activeIncomingMediaPlayer = null
+    }
+  }
+
+  private fun stopSentPlaybackOnly() {
+    synchronized(playbackLock) {
+      if (activeSentStreamId != 0) {
+        runCatching { soundPool?.stop(activeSentStreamId) }
+        activeSentStreamId = 0
+      }
+      activeSentMediaPlayer?.let { mp ->
+        runCatching { if (mp.isPlaying) mp.stop() }
+        runCatching { mp.reset() }
+        runCatching { mp.release() }
+      }
+      activeSentMediaPlayer = null
+    }
+  }
+
+  private fun stopPreviewPlaybackOnly() {
+    synchronized(playbackLock) {
+      if (activePreviewStreamId != 0) {
+        runCatching { soundPool?.stop(activePreviewStreamId) }
+        activePreviewStreamId = 0
+      }
+      activePreviewMediaPlayer?.let { mp ->
+        runCatching { if (mp.isPlaying) mp.stop() }
+        runCatching { mp.reset() }
+        runCatching { mp.release() }
+      }
+      activePreviewMediaPlayer = null
       _activePreviewKey.value = null
+    }
+  }
+
+  fun stopPlayback() {
+    synchronized(playbackLock) {
+      mainHandler.removeCallbacksAndMessages(handlerToken)
+      stopInChatIncomingPlayback()
+      stopSentPlaybackOnly()
+      stopPreviewPlaybackOnly()
     }
   }
 
@@ -437,6 +477,38 @@ object MessageTonePlayer {
     return false
   }
 
+  private enum class PlaybackChannel { INCOMING, SENT, PREVIEW }
+
+  private fun getMediaPlayer(channel: PlaybackChannel): MediaPlayer? =
+    when (channel) {
+      PlaybackChannel.INCOMING -> activeIncomingMediaPlayer
+      PlaybackChannel.SENT -> activeSentMediaPlayer
+      PlaybackChannel.PREVIEW -> activePreviewMediaPlayer
+    }
+
+  private fun setMediaPlayer(channel: PlaybackChannel, mp: MediaPlayer?) {
+    when (channel) {
+      PlaybackChannel.INCOMING -> activeIncomingMediaPlayer = mp
+      PlaybackChannel.SENT -> activeSentMediaPlayer = mp
+      PlaybackChannel.PREVIEW -> activePreviewMediaPlayer = mp
+    }
+  }
+
+  private fun getStreamId(channel: PlaybackChannel): Int =
+    when (channel) {
+      PlaybackChannel.INCOMING -> activeIncomingStreamId
+      PlaybackChannel.SENT -> activeSentStreamId
+      PlaybackChannel.PREVIEW -> activePreviewStreamId
+    }
+
+  private fun setStreamId(channel: PlaybackChannel, streamId: Int) {
+    when (channel) {
+      PlaybackChannel.INCOMING -> activeIncomingStreamId = streamId
+      PlaybackChannel.SENT -> activeSentStreamId = streamId
+      PlaybackChannel.PREVIEW -> activePreviewStreamId = streamId
+    }
+  }
+
   private fun playSentToneInternal(
     context: Context,
     option: SentToneOption,
@@ -445,8 +517,16 @@ object MessageTonePlayer {
     if (previewKey == null && isAudioMutedBySystem(context)) return
     val appContext = context.applicationContext
     warmUp(appContext)
-    stopPlayback()
-    _activePreviewKey.value = previewKey
+    val channel =
+      if (previewKey != null) {
+        stopPlayback()
+        _activePreviewKey.value = previewKey
+        PlaybackChannel.PREVIEW
+      } else {
+        // Outgoing sound MUST NOT overwrite or cancel an active incoming sound
+        stopSentPlaybackOnly()
+        PlaybackChannel.SENT
+      }
 
     playRawAsset(
       context = appContext,
@@ -454,6 +534,7 @@ object MessageTonePlayer {
       gain = 0.72f,
       maxDurationMs = 450L,
       previewKey = previewKey,
+      channel = channel,
     )
   }
 
@@ -468,8 +549,15 @@ object MessageTonePlayer {
     if (previewKey == null && isAudioMutedBySystem(context)) return
     val appContext = context.applicationContext
     warmUp(appContext)
-    stopPlayback()
-    _activePreviewKey.value = previewKey
+    val channel =
+      if (previewKey != null) {
+        stopPlayback()
+        _activePreviewKey.value = previewKey
+        PlaybackChannel.PREVIEW
+      } else {
+        stopInChatIncomingPlayback()
+        PlaybackChannel.INCOMING
+      }
 
     val isCustomStorage = ReceivedToneOption.isCustomStorage(toneId)
     val fallbackOption = ReceivedToneOption.fromId(toneId)
@@ -482,6 +570,7 @@ object MessageTonePlayer {
         gain = 0.90f,
         maxDurationMs = maxCustomDurationMs,
         previewKey = previewKey,
+        channel = channel,
         onErrorFallback = onErrorFallback,
       )
       return
@@ -497,6 +586,7 @@ object MessageTonePlayer {
       gain = 0.88f,
       maxDurationMs = 900L,
       previewKey = previewKey,
+      channel = channel,
     )
   }
 
@@ -507,13 +597,14 @@ object MessageTonePlayer {
     gain: Float,
     maxDurationMs: Long,
     previewKey: String?,
+    channel: PlaybackChannel,
     onErrorFallback: ((String) -> Unit)? = null,
   ) {
     runOnMainThread {
       val parsedUri = runCatching { android.net.Uri.parse(uriString) }.getOrNull()
       if (parsedUri == null) {
         onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
-        playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+        playRawAsset(context, fallbackResId, gain, 900L, previewKey, channel)
         return@runOnMainThread
       }
       val started =
@@ -524,40 +615,44 @@ object MessageTonePlayer {
           mp.setDataSource(context, parsedUri)
           mp.setOnCompletionListener { completed ->
             synchronized(playbackLock) {
-              if (activeMediaPlayer === completed) {
-                activeMediaPlayer = null
-                if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+              if (getMediaPlayer(channel) === completed) {
+                setMediaPlayer(channel, null)
+                if (previewKey != null && _activePreviewKey.value == previewKey) {
+                  _activePreviewKey.value = null
+                }
               }
             }
             runCatching { completed.release() }
           }
           mp.setOnErrorListener { errored, _, _ ->
             synchronized(playbackLock) {
-              if (activeMediaPlayer === errored) {
-                activeMediaPlayer = null
+              if (getMediaPlayer(channel) === errored) {
+                setMediaPlayer(channel, null)
               }
             }
             runCatching { errored.release() }
             onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
-            playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+            playRawAsset(context, fallbackResId, gain, 900L, previewKey, channel)
             true
           }
           mp.prepare()
           synchronized(playbackLock) {
-            activeMediaPlayer?.let { old ->
+            getMediaPlayer(channel)?.let { old ->
               runCatching { old.stop() }
               runCatching { old.release() }
             }
-            activeMediaPlayer = mp
+            setMediaPlayer(channel, mp)
           }
           mp.start()
           postDelayedToken(maxDurationMs) {
             synchronized(playbackLock) {
-              if (activeMediaPlayer === mp) {
+              if (getMediaPlayer(channel) === mp) {
                 runCatching { if (mp.isPlaying) mp.stop() }
                 runCatching { mp.release() }
-                activeMediaPlayer = null
-                if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+                setMediaPlayer(channel, null)
+                if (previewKey != null && _activePreviewKey.value == previewKey) {
+                  _activePreviewKey.value = null
+                }
               }
             }
           }
@@ -566,7 +661,7 @@ object MessageTonePlayer {
 
       if (!started) {
         onErrorFallback?.invoke("Custom audio unavailable. Using default incoming sound.")
-        playRawAsset(context, fallbackResId, gain, 900L, previewKey)
+        playRawAsset(context, fallbackResId, gain, 900L, previewKey, channel)
       }
     }
   }
@@ -577,6 +672,7 @@ object MessageTonePlayer {
     gain: Float,
     maxDurationMs: Long,
     previewKey: String?,
+    channel: PlaybackChannel,
   ) {
     val soundId = resToSoundId[resId]
     val pool = soundPool
@@ -584,13 +680,15 @@ object MessageTonePlayer {
       val streamId = runCatching { pool.play(soundId, gain, gain, 1, 0, 1.0f) }.getOrDefault(0)
       if (streamId != 0) {
         synchronized(playbackLock) {
-          activeStreamId = streamId
+          setStreamId(channel, streamId)
         }
         postDelayedToken(maxDurationMs) {
           synchronized(playbackLock) {
-            if (activeStreamId == streamId) {
-              activeStreamId = 0
-              if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+            if (getStreamId(channel) == streamId) {
+              setStreamId(channel, 0)
+              if (previewKey != null && _activePreviewKey.value == previewKey) {
+                _activePreviewKey.value = null
+              }
             }
           }
         }
@@ -612,18 +710,22 @@ object MessageTonePlayer {
         }
         mp.setOnCompletionListener { completed ->
           synchronized(playbackLock) {
-            if (activeMediaPlayer === completed) {
-              activeMediaPlayer = null
-              if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+            if (getMediaPlayer(channel) === completed) {
+              setMediaPlayer(channel, null)
+              if (previewKey != null && _activePreviewKey.value == previewKey) {
+                _activePreviewKey.value = null
+              }
             }
           }
           runCatching { completed.release() }
         }
         mp.setOnErrorListener { errored, _, _ ->
           synchronized(playbackLock) {
-            if (activeMediaPlayer === errored) {
-              activeMediaPlayer = null
-              if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+            if (getMediaPlayer(channel) === errored) {
+              setMediaPlayer(channel, null)
+              if (previewKey != null && _activePreviewKey.value == previewKey) {
+                _activePreviewKey.value = null
+              }
             }
           }
           runCatching { errored.release() }
@@ -631,26 +733,30 @@ object MessageTonePlayer {
         }
         mp.prepare()
         synchronized(playbackLock) {
-          activeMediaPlayer?.let { old ->
+          getMediaPlayer(channel)?.let { old ->
             runCatching { old.stop() }
             runCatching { old.release() }
           }
-          activeMediaPlayer = mp
+          setMediaPlayer(channel, mp)
         }
         mp.start()
         postDelayedToken(maxDurationMs + 150L) {
           synchronized(playbackLock) {
-            if (activeMediaPlayer === mp) {
+            if (getMediaPlayer(channel) === mp) {
               runCatching { if (mp.isPlaying) mp.stop() }
               runCatching { mp.release() }
-              activeMediaPlayer = null
-              if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+              setMediaPlayer(channel, null)
+              if (previewKey != null && _activePreviewKey.value == previewKey) {
+                _activePreviewKey.value = null
+              }
             }
           }
         }
       }.onFailure {
         synchronized(playbackLock) {
-          if (_activePreviewKey.value == previewKey) _activePreviewKey.value = null
+          if (previewKey != null && _activePreviewKey.value == previewKey) {
+            _activePreviewKey.value = null
+          }
         }
       }
     }

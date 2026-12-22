@@ -317,6 +317,9 @@ fun ConversationScreen(
         Lifecycle.Event.ON_PAUSE,
         Lifecycle.Event.ON_STOP -> {
           ActiveChatTracker.clearActiveChatIfMatches(address, sessionToken)
+          if (sessionToken != 0L) {
+            MessageTonePlayer.stopInChatIncomingPlayback()
+          }
           sessionToken = 0L
         }
         else -> {}
@@ -326,6 +329,9 @@ fun ConversationScreen(
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
       ActiveChatTracker.clearActiveChatIfMatches(address, sessionToken)
+      if (sessionToken != 0L) {
+        MessageTonePlayer.stopInChatIncomingPlayback()
+      }
     }
   }
 

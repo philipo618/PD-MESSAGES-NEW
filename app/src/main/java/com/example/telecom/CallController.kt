@@ -85,6 +85,7 @@ data class CallSessionSnapshot(
   val canSwap: Boolean,
   val canMerge: Boolean,
   val disconnectReason: String? = null,
+  val isSavedContact: Boolean = false,
 )
 
 data class CallUiState(
@@ -194,16 +195,41 @@ object CallController {
     val callback =
       object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-          rebuildState()
           if (state == Call.STATE_DISCONNECTED) {
+            // Remove immediately so terminal calls never emit an ongoing call notification
             removePlatformCall(call)
+          } else {
+            rebuildState()
           }
         }
 
         override fun onDetailsChanged(call: Call, details: Call.Details) {
-          rebuildState()
+          val rawState =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+              details.state
+            } else {
+              @Suppress("DEPRECATION")
+              call.state
+            }
+          if (rawState == Call.STATE_DISCONNECTED) {
+            removePlatformCall(call)
+          } else {
+            rebuildState()
+          }
         }
       }
+    val initialRawState =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        call.details?.state ?: Call.STATE_NEW
+      } else {
+        @Suppress("DEPRECATION")
+        call.state
+      }
+    if (initialRawState == Call.STATE_DISCONNECTED) {
+      // Never register a call that is already disconnected
+      platformCallToId.remove(call)
+      return
+    }
     callbacksByCall[call] = callback
     call.registerCallback(callback)
     activeAdapters[id] = adapter
@@ -216,6 +242,8 @@ object CallController {
   fun onCallRemoved(call: Call) {
     removePlatformCall(call)
   }
+
+  internal fun resolveCallId(call: Call): String? = platformCallToId[call]
 
   private fun removePlatformCall(call: Call) {
     callbacksByCall.remove(call)?.let { cb -> runCatching { call.unregisterCallback(cb) } }
@@ -349,13 +377,19 @@ object CallController {
     activeAdapters[primaryId]?.answer()
   }
 
+  fun answerCall(callId: String) {
+    val adapter = activeAdapters[callId] ?: _uiState.value.primaryCall?.callId?.let { activeAdapters[it] }
+    adapter?.answer()
+  }
+
   fun rejectOrEndPrimaryCall() {
     val primaryId = _uiState.value.primaryCall?.callId ?: return
     activeAdapters[primaryId]?.rejectOrDisconnect()
   }
 
   fun rejectOrEndCall(callId: String) {
-    activeAdapters[callId]?.rejectOrDisconnect()
+    val adapter = activeAdapters[callId] ?: _uiState.value.primaryCall?.callId?.let { activeAdapters[it] }
+    adapter?.rejectOrDisconnect()
   }
 
   fun toggleHoldPrimaryCall() {
@@ -521,6 +555,7 @@ object CallController {
         } else {
           null
         }
+      val hasSavedContact = !contactMatch?.name.isNullOrBlank()
       return CallSessionSnapshot(
         callId = callId,
         state = mappedState,
@@ -535,6 +570,7 @@ object CallController {
         canSwap = (capabilities and Call.Details.CAPABILITY_SWAP_CONFERENCE) != 0,
         canMerge = (capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0,
         disconnectReason = disconnectLabel,
+        isSavedContact = hasSavedContact,
       )
     }
 
