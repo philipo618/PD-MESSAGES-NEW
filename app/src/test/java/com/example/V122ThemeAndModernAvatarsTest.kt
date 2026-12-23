@@ -68,8 +68,8 @@ class V122ThemeAndModernAvatarsTest {
 
   @Test
   fun versionMetadataMatchesV122AndAutoUpdateComparatorSupportsUpgradePaths() {
-    assertEquals("1.3.2", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.3", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
     assertTrue(VersionComparator.isNewer("v1.2.3", "1.2.2"))
     assertTrue(VersionComparator.isNewer("v1.3.1", "1.3.0"))
@@ -79,20 +79,20 @@ class V122ThemeAndModernAvatarsTest {
   @Test
   fun blueThemeIsFirstAndDefaultWhileGalaxyThemeIsRetainedAsOptional(): Unit = runBlocking {
     val all = PdThemeCatalog.allThemes
-    assertEquals(12, all.size)
+    assertEquals(16, all.size)
     assertEquals("christmas_midnight", all.first().id)
     assertEquals("Christmas Midnight", all.first().name)
     assertEquals("Default", all.first().subtitle)
 
-    val galaxyIndex = all.indexOfFirst { it.id == "purple_galaxy" }
-    assertTrue("Purple Galaxy theme must remain available in catalog", galaxyIndex > 0)
+    val galaxyIndex = all.indexOfFirst { it.id == "royal_purple" }
+    assertTrue("Royal Purple theme must remain available in catalog", galaxyIndex > 0)
     assertEquals("", all[galaxyIndex].subtitle)
 
     // Invalid / blank IDs safely fall back to Christmas Midnight without throwing
     assertEquals("christmas_midnight", PdThemeCatalog.findById("").id)
     assertEquals("christmas_midnight", PdThemeCatalog.findById("unknown_theme_xyz").id)
-    // Legacy saved Galaxy ID maps accurately to Purple Galaxy
-    assertEquals("purple_galaxy", PdThemeCatalog.findById("galaxy").id)
+    // Legacy saved Galaxy ID maps accurately to Royal Purple
+    assertEquals("royal_purple", PdThemeCatalog.findById("galaxy").id)
   }
 
   @Test
@@ -102,9 +102,9 @@ class V122ThemeAndModernAvatarsTest {
     assertEquals("christmas_midnight", initial.themeId)
     assertEquals(ModernAvatarStyle.CLASSIC, initial.defaultAvatarStyle)
 
-    // Legacy galaxy ID resolves cleanly and persists as purple_galaxy
+    // Legacy galaxy ID resolves cleanly and persists as royal_purple
     prefsRepo.updateTheme("galaxy")
-    assertEquals("purple_galaxy", prefsRepo.preferencesFlow.first().themeId)
+    assertEquals("royal_purple", prefsRepo.preferencesFlow.first().themeId)
 
     // Default avatar style persists across all modern options including Galaxy
     ModernAvatarStyle.entries.forEach { style ->
@@ -216,11 +216,11 @@ class V122ThemeAndModernAvatarsTest {
 
     composeRule.onNodeWithTag("theme_card_christmas_midnight").assertIsDisplayed()
     composeRule.onNodeWithTag("theme_default_badge_christmas_midnight", useUnmergedTree = true).assertIsDisplayed()
-    composeRule.onNodeWithTag("theme_card_purple_galaxy").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("theme_card_royal_purple").performScrollTo().assertIsDisplayed()
 
-    composeRule.onNodeWithTag("theme_card_purple_galaxy").performClick()
+    composeRule.onNodeWithTag("theme_card_royal_purple").performClick()
     composeRule.onNodeWithTag("apply_theme_button").performClick()
-    assertEquals("purple_galaxy", appliedThemeId)
+    assertEquals("royal_purple", appliedThemeId)
   }
 
   @Test

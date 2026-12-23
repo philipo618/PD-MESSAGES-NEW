@@ -217,6 +217,8 @@ fun ConversationScreen(
     ),
   customNotificationSoundUri: String? = null,
   customNotificationSoundLabel: String? = null,
+  customInChatSoundUri: String? = null,
+  customInChatSoundLabel: String? = null,
   activeSims: List<SimCardInfo>,
   simEnvironmentState: SimEnvironmentState = SimEnvironmentState(),
   selectedSubId: Int,
@@ -238,6 +240,7 @@ fun ConversationScreen(
   onUpdateChatWallpaperDimAndFit: (dimAlpha: Float, fitMode: String) -> Unit = { _, _ -> },
   onResetChatWallpaper: () -> Unit = {},
   onUpdateNotificationSound: (soundUri: String?, soundLabel: String?) -> Unit = { _, _ -> },
+  onUpdateInChatSound: (soundUri: String?, soundLabel: String?) -> Unit = { _, _ -> },
   onRefreshContacts: () -> Unit = {},
   onReactToMessage: (message: ChatMessage, emoji: String) -> Unit = { _, _ -> },
   onRecordRecentPickerEmoji: (String) -> Unit = {},
@@ -667,10 +670,10 @@ fun ConversationScreen(
             DropdownMenuItem(
               text = {
                 Text(
-                  if (!customNotificationSoundUri.isNullOrBlank()) {
-                    "Notification Sound (Custom)"
+                  if (!customNotificationSoundUri.isNullOrBlank() || !customInChatSoundUri.isNullOrBlank()) {
+                    "Notification & Chat Sounds (Custom)"
                   } else {
-                    "Notification Sound"
+                    "Notification & Chat Sounds"
                   }
                 )
               },
@@ -1711,9 +1714,12 @@ fun ConversationScreen(
     ConversationSoundPickerDialog(
       contactDisplayName = displayTitle,
       preferences = preferences,
-      customSoundUri = customNotificationSoundUri,
-      customSoundLabel = customNotificationSoundLabel,
-      onUpdateNotificationSound = onUpdateNotificationSound,
+      customOutsideSoundUri = customNotificationSoundUri,
+      customOutsideSoundLabel = customNotificationSoundLabel,
+      customInChatSoundUri = customInChatSoundUri,
+      customInChatSoundLabel = customInChatSoundLabel,
+      onUpdateOutsideSound = onUpdateNotificationSound,
+      onUpdateInChatSound = onUpdateInChatSound,
       onShowNotice = onShowNotice,
       onDismiss = { showSoundPickerDialog = false },
     )
@@ -1759,20 +1765,30 @@ fun ConversationScreen(
 private fun ConversationSoundPickerDialog(
   contactDisplayName: String,
   preferences: UserPreferences,
-  customSoundUri: String?,
-  customSoundLabel: String?,
-  onUpdateNotificationSound: (soundUri: String?, soundLabel: String?) -> Unit,
+  customOutsideSoundUri: String?,
+  customOutsideSoundLabel: String?,
+  customInChatSoundUri: String?,
+  customInChatSoundLabel: String?,
+  onUpdateOutsideSound: (soundUri: String?, soundLabel: String?) -> Unit,
+  onUpdateInChatSound: (soundUri: String?, soundLabel: String?) -> Unit,
   onShowNotice: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val theme = LocalPdTheme.current
   val context = LocalContext.current
   val activePreviewKey by MessageTonePlayer.activePreviewKey.collectAsStateWithLifecycle()
+  var selectedTab by remember { mutableIntStateOf(0) } // 0 = Outside App, 1 = Inside Chat
 
   DisposableEffect(Unit) {
     MessageTonePlayer.warmUp(context)
     onDispose { MessageTonePlayer.stopPlayback() }
   }
+
+  val isInChatTab = selectedTab == 1
+  val activeUri = if (isInChatTab) customInChatSoundUri else customOutsideSoundUri
+  val activeLabel = if (isInChatTab) customInChatSoundLabel else customOutsideSoundLabel
+  val onSelectSound = if (isInChatTab) onUpdateInChatSound else onUpdateOutsideSound
+  val previewPrefix = if (isInChatTab) "conv_in_chat" else "conv_outside"
 
   val pickAudioLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1784,26 +1800,34 @@ private fun ConversationSoundPickerDialog(
           )
         }
         val label = resolveAudioDisplayName(context, uri)
-        onUpdateNotificationSound(uri.toString(), label)
+        onSelectSound(uri.toString(), label)
       }
     }
 
   val globalLabel =
-    if (ReceivedToneOption.isCustomStorage(preferences.receivedToneId)) {
-      preferences.receivedToneCustomLabel.ifBlank { ReceivedToneOption.CUSTOM_STORAGE_LABEL }
+    if (isInChatTab) {
+      if (ReceivedToneOption.isCustomStorage(preferences.inChatReceivedToneId)) {
+        preferences.inChatReceivedToneCustomLabel.ifBlank { ReceivedToneOption.CUSTOM_STORAGE_LABEL }
+      } else {
+        ReceivedToneOption.fromId(preferences.inChatReceivedToneId).label
+      }
     } else {
-      ReceivedToneOption.fromId(preferences.receivedToneId).label
+      if (ReceivedToneOption.isCustomStorage(preferences.receivedToneId)) {
+        preferences.receivedToneCustomLabel.ifBlank { ReceivedToneOption.CUSTOM_STORAGE_LABEL }
+      } else {
+        ReceivedToneOption.fromId(preferences.receivedToneId).label
+      }
     }
-  val isUsingGlobal = customSoundUri.isNullOrBlank()
-  val isStorageOverride = !isUsingGlobal && !customSoundUri.startsWith("builtin:")
+  val isUsingGlobal = activeUri.isNullOrBlank()
+  val isStorageOverride = !isUsingGlobal && !activeUri.startsWith("builtin:")
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = {
       Column {
-        Text("Notification Sound", fontWeight = FontWeight.Bold)
+        Text("Notification & Chat Sounds", fontWeight = FontWeight.Bold)
         Text(
-          text = "For $contactDisplayName",
+          text = "Separate sounds for $contactDisplayName",
           fontSize = 12.sp,
           color = theme.textSecondary,
         )
@@ -1811,126 +1835,193 @@ private fun ConversationSoundPickerDialog(
     },
     text = {
       Column(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Row(
           modifier =
             Modifier.fillMaxWidth()
               .clip(RoundedCornerShape(12.dp))
-              .background(if (isUsingGlobal) theme.primary.copy(alpha = 0.12f) else theme.background)
-              .border(
-                width = 1.dp,
-                color = if (isUsingGlobal) theme.primary else theme.cardBorder,
-                shape = RoundedCornerShape(12.dp),
-              )
-              .clickable { onUpdateNotificationSound(null, null) }
-              .padding(horizontal = 10.dp, vertical = 8.dp)
-              .testTag("conv_sound_global_default"),
-          verticalAlignment = Alignment.CenterVertically,
+              .background(theme.background)
+              .border(1.dp, theme.cardBorder, RoundedCornerShape(12.dp))
+              .padding(3.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          RadioButton(selected = isUsingGlobal, onClick = { onUpdateNotificationSound(null, null) })
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Use Global Default", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = theme.textPrimary)
-            Text("Currently: $globalLabel", fontSize = 11.5.sp, color = theme.textSecondary)
+          val tabs = listOf("Outside App" to "conv_sound_tab_outside", "Inside Chat" to "conv_sound_tab_in_chat")
+          tabs.forEachIndexed { idx, (label, tag) ->
+            val selected = selectedTab == idx
+            Box(
+              modifier =
+                Modifier.weight(1f)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(if (selected) theme.primary else Color.Transparent)
+                  .clickable {
+                    MessageTonePlayer.stopPlayback()
+                    selectedTab = idx
+                  }
+                  .padding(vertical = 8.dp)
+                  .testTag(tag),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) Color.White else theme.textSecondary,
+              )
+            }
           }
         }
 
-        ReceivedToneOption.entries.forEach { option ->
-          val isSelected = customSoundUri == "builtin:${option.id}"
-          val isPlaying = activePreviewKey == "received:${option.id}"
+        Text(
+          text =
+            if (isInChatTab) {
+              "Soft sound played only while this chat screen is open."
+            } else {
+              "Notification sound played when outside this chat, in another app, or screen off."
+            },
+          fontSize = 11.5.sp,
+          color = theme.textSecondary,
+        )
+
+        Column(
+          modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Row(
             modifier =
               Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isSelected) theme.primary.copy(alpha = 0.12f) else theme.background)
+                .background(if (isUsingGlobal) theme.primary.copy(alpha = 0.12f) else theme.background)
                 .border(
                   width = 1.dp,
-                  color = if (isSelected) theme.primary else theme.cardBorder,
+                  color = if (isUsingGlobal) theme.primary else theme.cardBorder,
                   shape = RoundedCornerShape(12.dp),
                 )
-                .clickable { onUpdateNotificationSound("builtin:${option.id}", option.label) }
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .testTag("conv_sound_option_${option.id}"),
+                .clickable { onSelectSound(null, null) }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag(if (isInChatTab) "conv_in_chat_sound_global_default" else "conv_sound_global_default"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            RadioButton(
-              selected = isSelected,
-              onClick = { onUpdateNotificationSound("builtin:${option.id}", option.label) },
-            )
+            RadioButton(selected = isUsingGlobal, onClick = { onSelectSound(null, null) })
             Column(modifier = Modifier.weight(1f)) {
-              Text(option.label, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = theme.textPrimary)
-            }
-            IconButton(
-              onClick = {
-                MessageTonePlayer.previewReceivedTone(
-                  context = context,
-                  toneId = option.id,
-                  onErrorFallback = onShowNotice,
-                )
-              },
-            ) {
-              Icon(
-                imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                contentDescription = if (isPlaying) "Stop" else "Preview ${option.label}",
-                tint = theme.primary,
+              Text(
+                text = if (isInChatTab) "Use Global In-Chat Default" else "Use Global Default",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp,
+                color = theme.textPrimary,
               )
+              Text("Currently: $globalLabel", fontSize = 11.5.sp, color = theme.textSecondary)
             }
           }
-        }
 
-        if (isStorageOverride) {
-          Surface(
-            color = theme.primary.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, theme.primary, RoundedCornerShape(12.dp)),
-          ) {
+          ReceivedToneOption.entries.forEach { option ->
+            val isSelected = activeUri == "builtin:${option.id}"
+            val isPlaying = activePreviewKey == "$previewPrefix:${option.id}"
             Row(
-              modifier = Modifier.padding(10.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(if (isSelected) theme.primary.copy(alpha = 0.12f) else theme.background)
+                  .border(
+                    width = 1.dp,
+                    color = if (isSelected) theme.primary else theme.cardBorder,
+                    shape = RoundedCornerShape(12.dp),
+                  )
+                  .clickable { onSelectSound("builtin:${option.id}", option.label) }
+                  .padding(horizontal = 10.dp, vertical = 6.dp)
+                  .testTag(
+                    if (isInChatTab) "conv_in_chat_sound_option_${option.id}"
+                    else "conv_sound_option_${option.id}"
+                  ),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
-              Spacer(modifier = Modifier.width(8.dp))
+              RadioButton(
+                selected = isSelected,
+                onClick = { onSelectSound("builtin:${option.id}", option.label) },
+              )
               Column(modifier = Modifier.weight(1f)) {
-                Text("Custom Audio File", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
-                Text(
-                  text = customSoundLabel?.takeIf { it.isNotBlank() } ?: "Selected audio",
-                  fontSize = 11.5.sp,
-                  color = theme.textSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
+                Text(option.label, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = theme.textPrimary)
               }
               IconButton(
                 onClick = {
                   MessageTonePlayer.previewReceivedTone(
                     context = context,
-                    toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
-                    customUri = customSoundUri.orEmpty(),
+                    toneId = option.id,
+                    previewKeyPrefix = previewPrefix,
                     onErrorFallback = onShowNotice,
                   )
                 },
               ) {
-                val isPlayingCustom =
-                  activePreviewKey == "received:${ReceivedToneOption.CUSTOM_STORAGE_ID}"
                 Icon(
-                  imageVector = if (isPlayingCustom) Icons.Default.Stop else Icons.Default.PlayArrow,
-                  contentDescription = "Preview custom audio",
+                  imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                  contentDescription = if (isPlaying) "Stop" else "Preview ${option.label}",
                   tint = theme.primary,
                 )
               }
             }
           }
-        }
 
-        OutlinedButton(
-          onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().testTag("conv_sound_storage_btn"),
-        ) {
-          Icon(Icons.Default.Folder, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Choose Audio File From Storage", color = theme.primary, fontSize = 12.5.sp)
+          if (isStorageOverride) {
+            Surface(
+              color = theme.primary.copy(alpha = 0.12f),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.fillMaxWidth().border(1.dp, theme.primary, RoundedCornerShape(12.dp)),
+            ) {
+              Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Default.MusicNote, contentDescription = null, tint = theme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Custom Audio File", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = theme.textPrimary)
+                  Text(
+                    text = activeLabel?.takeIf { it.isNotBlank() } ?: "Selected audio",
+                    fontSize = 11.5.sp,
+                    color = theme.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                IconButton(
+                  onClick = {
+                    MessageTonePlayer.previewReceivedTone(
+                      context = context,
+                      toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+                      customUri = activeUri.orEmpty(),
+                      previewKeyPrefix = previewPrefix,
+                      onErrorFallback = onShowNotice,
+                    )
+                  },
+                ) {
+                  val isPlayingCustom =
+                    activePreviewKey == "$previewPrefix:${ReceivedToneOption.CUSTOM_STORAGE_ID}"
+                  Icon(
+                    imageVector = if (isPlayingCustom) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    contentDescription = "Preview custom audio",
+                    tint = theme.primary,
+                  )
+                }
+              }
+            }
+          }
+
+          OutlinedButton(
+            onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
+            shape = RoundedCornerShape(12.dp),
+            modifier =
+              Modifier.fillMaxWidth()
+                .testTag(if (isInChatTab) "conv_in_chat_sound_storage_btn" else "conv_sound_storage_btn"),
+          ) {
+            Icon(Icons.Default.Folder, contentDescription = null, tint = theme.primary, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = if (isInChatTab) "Choose In-Chat Audio File" else "Choose Audio File From Storage",
+              color = theme.primary,
+              fontSize = 12.5.sp,
+            )
+          }
         }
       }
     },

@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
       OfficialAnnouncementEntity::class,
       OfficialAnnouncementTombstoneEntity::class,
     ],
-  version = 9,
+  version = 10,
   exportSchema = false,
 )
 abstract class PdDatabase : RoomDatabase() {
@@ -344,6 +344,18 @@ abstract class PdDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_9_10 =
+      object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE thread_preferences ADD COLUMN customInChatSoundUri TEXT DEFAULT NULL"
+          )
+          db.execSQL(
+            "ALTER TABLE thread_preferences ADD COLUMN customInChatSoundLabel TEXT DEFAULT NULL"
+          )
+        }
+      }
+
     fun getInstance(context: Context): PdDatabase =
       INSTANCE
         ?: synchronized(this) {
@@ -362,6 +374,7 @@ abstract class PdDatabase : RoomDatabase() {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
+                MIGRATION_9_10,
               )
               .build()
               .also { INSTANCE = it }

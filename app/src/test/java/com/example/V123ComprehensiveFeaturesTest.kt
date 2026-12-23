@@ -101,8 +101,8 @@ class V123ComprehensiveFeaturesTest {
 
   @Test
   fun brandingAssetsAndNotificationMonochromeDrawableArePresentAndValid() {
-    assertEquals("1.3.2", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.3", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("PD MESSAGES", context.getString(R.string.app_name))
     assertNotNull(ContextCompat.getDrawable(context, R.drawable.pd_messages_logo))
     assertNotNull(ContextCompat.getDrawable(context, R.drawable.pd_launcher_emblem))
@@ -399,6 +399,7 @@ class V123ComprehensiveFeaturesTest {
           PdDatabase.MIGRATION_6_7,
           PdDatabase.MIGRATION_7_8,
           PdDatabase.MIGRATION_8_9,
+          PdDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()
@@ -739,6 +740,7 @@ class V123ComprehensiveFeaturesTest {
           PdDatabase.MIGRATION_6_7,
           PdDatabase.MIGRATION_7_8,
           PdDatabase.MIGRATION_8_9,
+          PdDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()

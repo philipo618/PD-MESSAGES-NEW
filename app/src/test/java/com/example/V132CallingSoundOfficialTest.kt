@@ -66,8 +66,8 @@ class V132CallingSoundOfficialTest {
 
   @Test
   fun versionMetadataUpgradedToV132Code10WithPreservedIdentity() {
-    assertEquals("1.3.2", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.3", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
     assertEquals("PD MESSAGES", context.getString(R.string.app_name))
   }

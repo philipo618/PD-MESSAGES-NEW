@@ -38,6 +38,8 @@ class OfficialAnnouncementSyncWorker(
               title = latest.title,
               body = latest.body,
               announcementId = latest.id,
+              soundEnabled = prefs.notificationSoundEnabled,
+              vibrate = prefs.notificationVibrate,
             )
           }
         }

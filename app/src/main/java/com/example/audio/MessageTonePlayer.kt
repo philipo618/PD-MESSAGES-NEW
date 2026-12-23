@@ -336,12 +336,13 @@ object MessageTonePlayer {
     context: Context,
     toneId: String,
     customUri: String = "",
+    previewKeyPrefix: String = "received",
     onErrorFallback: ((String) -> Unit)? = null,
   ) {
     val canonicalId =
       if (ReceivedToneOption.isCustomStorage(toneId)) ReceivedToneOption.CUSTOM_STORAGE_ID
       else ReceivedToneOption.fromId(toneId).id
-    val key = "received:$canonicalId"
+    val key = "$previewKeyPrefix:$canonicalId"
     if (_activePreviewKey.value == key) {
       stopPlayback()
       return

@@ -111,6 +111,7 @@ fun NotificationSettingsScreen(
   onBack: () -> Unit,
   onRequestNotificationPermission: () -> Unit,
   onToggleNotifications: (Boolean) -> Unit,
+  onToggleNotificationSound: (Boolean) -> Unit = {},
   onTogglePreview: (Boolean) -> Unit,
   onToggleVibrate: (Boolean) -> Unit,
   onToggleSentSound: (Boolean) -> Unit,
@@ -121,6 +122,9 @@ fun NotificationSettingsScreen(
   onSelectReceivedTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
   onRestoreDefaultSentTone: () -> Unit = {},
   onRestoreDefaultReceivedTone: () -> Unit = {},
+  onSelectInChatReceivedTone: (toneId: String, customUri: String?) -> Unit = { _, _ -> },
+  onSelectCustomInChatIncomingSound: (uri: String, label: String) -> Unit = { _, _ -> },
+  onRestoreDefaultInChatReceivedTone: () -> Unit = {},
   onToggleEdgeLighting: (Boolean) -> Unit = {},
   onSelectEdgeLightingStyle: (String) -> Unit = {},
   onSelectEdgeLightingPattern: (String) -> Unit = {},
@@ -148,6 +152,20 @@ fun NotificationSettingsScreen(
       }
     }
 
+  val pickInChatIncomingAudioLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
+        val displayLabel = resolveAudioDisplayName(context, uri)
+        onSelectCustomInChatIncomingSound(uri.toString(), displayLabel)
+      }
+    }
+
   DisposableEffect(Unit) {
     MessageTonePlayer.warmUp(context)
     onDispose {
@@ -162,6 +180,12 @@ fun NotificationSettingsScreen(
     remember(preferences.receivedToneId) { ReceivedToneOption.fromId(preferences.receivedToneId) }
   val activeReceivedToneId =
     if (isCustomStorageIncoming) ReceivedToneOption.CUSTOM_STORAGE_ID else currentReceivedOption.id
+  val isCustomStorageInChat =
+    remember(preferences.inChatReceivedToneId) { ReceivedToneOption.isCustomStorage(preferences.inChatReceivedToneId) }
+  val currentInChatReceivedOption =
+    remember(preferences.inChatReceivedToneId) { ReceivedToneOption.fromId(preferences.inChatReceivedToneId) }
+  val activeInChatReceivedToneId =
+    if (isCustomStorageInChat) ReceivedToneOption.CUSTOM_STORAGE_ID else currentInChatReceivedOption.id
   val currentEdgeStyle =
     remember(preferences.edgeLightingStyle) { EdgeLightingStyle.fromId(preferences.edgeLightingStyle) }
 
@@ -227,6 +251,15 @@ fun NotificationSettingsScreen(
             enabled = preferences.notificationsEnabled,
             onCheckedChange = onTogglePreview,
             tag = "notif_preview_switch",
+          )
+          HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.6f))
+          SettingsSwitchRow(
+            title = "Notification Sound",
+            subtitle = "Play sound for incoming notifications. When off, alerts stay visible and silent (vibration stays independent) while per-conversation sounds are preserved.",
+            checked = preferences.notificationSoundEnabled,
+            enabled = preferences.notificationsEnabled,
+            onCheckedChange = onToggleNotificationSound,
+            tag = "notif_sound_enable_switch",
           )
           HorizontalDivider(color = theme.cardBorder.copy(alpha = 0.6f))
           SettingsSwitchRow(
@@ -348,20 +381,26 @@ fun NotificationSettingsScreen(
         }
       }
 
-      // Incoming / Received Message Alert Sound Card
+      // Outside-App Notification Sound Card
       Surface(
         color = theme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(16.dp)),
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          SettingsSwitchRow(
-            title = "Global Default Notification Sound",
-            subtitle = "Applies to all conversations without a custom override (also played while viewing a chat). Per-conversation sounds stay preserved and always take priority.",
-            checked = preferences.inChatIncomingSoundEnabled,
-            onCheckedChange = onToggleInChatIncomingSound,
-            tag = "notif_chat_incoming_sound_switch",
-          )
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "Outside-App Notification Sound",
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp,
+              color = theme.textPrimary,
+            )
+            Text(
+              text = "Played when you are in another app, outside the chat, or when the screen is off. Per-chat outside-app sounds override this.",
+              fontSize = 12.sp,
+              color = theme.textSecondary,
+            )
+          }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -370,7 +409,7 @@ fun NotificationSettingsScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Selected Global Default Sound",
+                text = "Selected Outside-App Sound",
                 fontSize = 11.5.sp,
                 color = theme.primary,
                 fontWeight = FontWeight.SemiBold,
@@ -517,6 +556,182 @@ fun NotificationSettingsScreen(
               },
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.testTag("restore_default_received_tone_btn"),
+            ) {
+              Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
+            }
+          }
+        }
+      }
+
+      // Inside-Chat Incoming Sound Card (independent from Outside-App Notification Sound)
+      Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, theme.cardBorder, RoundedCornerShape(16.dp)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          SettingsSwitchRow(
+            title = "In-Chat Incoming Sound",
+            subtitle = "Soft sound played only while actively viewing a conversation. Completely separate from outside-app notifications above.",
+            checked = preferences.inChatIncomingSoundEnabled,
+            onCheckedChange = onToggleInChatIncomingSound,
+            tag = "notif_chat_incoming_sound_switch",
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Selected Inside-Chat Sound",
+                fontSize = 11.5.sp,
+                color = theme.primary,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text =
+                  if (isCustomStorageInChat) {
+                    if (preferences.inChatReceivedToneCustomLabel.isNotBlank()) {
+                      "${ReceivedToneOption.CUSTOM_STORAGE_LABEL} (${preferences.inChatReceivedToneCustomLabel})"
+                    } else {
+                      ReceivedToneOption.CUSTOM_STORAGE_LABEL
+                    }
+                  } else {
+                    currentInChatReceivedOption.label
+                  },
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.5.sp,
+                color = theme.textPrimary,
+              )
+            }
+            OutlinedButton(
+              onClick = {
+                MessageTonePlayer.previewReceivedTone(
+                  context = context,
+                  toneId = activeInChatReceivedToneId,
+                  customUri = preferences.inChatReceivedToneCustomUri,
+                  previewKeyPrefix = "in_chat",
+                  onErrorFallback = {
+                    onToneNotice("Could not play chosen audio file. Falling back to Default Sound.")
+                  },
+                )
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("preview_in_chat_received_tone_btn"),
+            ) {
+              val isPlayingCurrent = activePreviewKey == "in_chat:$activeInChatReceivedToneId"
+              Icon(
+                imageVector = if (isPlayingCurrent) Icons.Default.Stop else Icons.Default.PlayArrow,
+                contentDescription = if (isPlayingCurrent) "Stop preview" else "Preview selected in-chat tone",
+                tint = theme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(if (isPlayingCurrent) "Stop" else "Preview", color = theme.primary)
+            }
+          }
+
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReceivedToneOption.entries.forEach { option ->
+              key("in_chat_${option.id}") {
+                val isSelected = !isCustomStorageInChat && currentInChatReceivedOption == option
+                val isPlaying = activePreviewKey == "in_chat:${option.id}"
+                ToneOptionSelectorRow(
+                  label = option.label,
+                  description = option.description,
+                  selected = isSelected,
+                  isPlaying = isPlaying,
+                  onSelect = { onSelectInChatReceivedTone(option.id, null) },
+                  onPreviewClick = {
+                    MessageTonePlayer.previewReceivedTone(
+                      context = context,
+                      toneId = option.id,
+                      previewKeyPrefix = "in_chat",
+                    )
+                  },
+                  rowTag = "in_chat_received_tone_chip_${option.id}",
+                  previewTag = "preview_in_chat_received_tone_${option.id}",
+                )
+              }
+            }
+
+            key("in_chat_${ReceivedToneOption.CUSTOM_STORAGE_ID}") {
+              val customDescription =
+                when {
+                  preferences.inChatReceivedToneCustomLabel.isNotBlank() ->
+                    "Selected audio: ${preferences.inChatReceivedToneCustomLabel}"
+                  preferences.inChatReceivedToneCustomUri.isNotBlank() ->
+                    "Storage audio file selected"
+                  else -> "Pick a soft audio file from device storage"
+                }
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ToneOptionSelectorRow(
+                  label = ReceivedToneOption.CUSTOM_STORAGE_LABEL,
+                  description = customDescription,
+                  selected = isCustomStorageInChat,
+                  isPlaying = activePreviewKey == "in_chat:${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                  onSelect = {
+                    onSelectInChatReceivedTone(
+                      ReceivedToneOption.CUSTOM_STORAGE_ID,
+                      preferences.inChatReceivedToneCustomUri.ifBlank { null },
+                    )
+                  },
+                  onPreviewClick = {
+                    if (preferences.inChatReceivedToneCustomUri.isBlank()) {
+                      pickInChatIncomingAudioLauncher.launch(arrayOf("audio/*"))
+                    } else {
+                      MessageTonePlayer.previewReceivedTone(
+                        context = context,
+                        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+                        customUri = preferences.inChatReceivedToneCustomUri,
+                        previewKeyPrefix = "in_chat",
+                        onErrorFallback = {
+                          onToneNotice("Could not play chosen audio file. Falling back to Default Sound.")
+                        },
+                      )
+                    }
+                  },
+                  rowTag = "in_chat_received_tone_chip_${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                  previewTag = "preview_in_chat_received_tone_${ReceivedToneOption.CUSTOM_STORAGE_ID}",
+                )
+                OutlinedButton(
+                  onClick = { pickInChatIncomingAudioLauncher.launch(arrayOf("audio/*")) },
+                  shape = RoundedCornerShape(12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(start = 12.dp)
+                      .testTag("choose_in_chat_storage_sound_btn"),
+                ) {
+                  Text(
+                    text =
+                      if (preferences.inChatReceivedToneCustomLabel.isNotBlank()) {
+                        "Change In-Chat Audio (${preferences.inChatReceivedToneCustomLabel})"
+                      } else {
+                        "Choose In-Chat Audio File"
+                      },
+                    color = theme.primary,
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+          ) {
+            OutlinedButton(
+              onClick = {
+                MessageTonePlayer.stopPlayback()
+                onRestoreDefaultInChatReceivedTone()
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.testTag("restore_default_in_chat_received_tone_btn"),
             ) {
               Text("Restore Default", color = theme.textPrimary, fontSize = 12.5.sp)
             }

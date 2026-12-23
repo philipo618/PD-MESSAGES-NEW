@@ -43,8 +43,8 @@ class V131UpgradeThemeEmojiTest {
 
   @Test
   fun versionMetadataUpgradedToV131Code9WithPreservedIdentity() {
-    assertEquals("1.3.2", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.3", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
     assertEquals("PD MESSAGES", context.getString(R.string.app_name))
   }
@@ -99,29 +99,39 @@ class V131UpgradeThemeEmojiTest {
   @Test
   fun twelveThemeCatalogHasUniqueIdsValidContrastAndLegacyAliases() {
     val all = PdThemeCatalog.allThemes
-    assertEquals(12, all.size)
-    assertEquals(12, all.map { it.id }.toSet().size)
+    assertEquals(16, all.size)
+    assertEquals(16, all.map { it.id }.toSet().size)
     assertEquals(PdThemeCatalog.ChristmasMidnight.id, all.first().id)
     assertEquals("Default", all.first().subtitle)
 
     // Required preserved & redesigned themes
-    assertEquals("black", PdThemeCatalog.Black.id)
-    assertEquals("classic_dark", PdThemeCatalog.ClassicDark.id)
     assertEquals("blue", PdThemeCatalog.BlueDefault.id)
-    assertEquals("night_green_forest", PdThemeCatalog.NightGreenForest.id)
+    assertEquals("black", PdThemeCatalog.Black.id)
     assertEquals("deep_ocean", PdThemeCatalog.DeepOcean.id)
-    assertEquals("purple_galaxy", PdThemeCatalog.PurpleGalaxy.id)
-    assertEquals("emerald_luxury", PdThemeCatalog.EmeraldLuxury.id)
-    assertEquals("midnight_rose", PdThemeCatalog.MidnightRose.id)
-    assertEquals("sunset_orange", PdThemeCatalog.SunsetOrange.id)
-    assertEquals("arctic_blue", PdThemeCatalog.ArcticBlue.id)
-    assertEquals("pure_light", PdThemeCatalog.PureLight.id)
+    assertEquals("aurora", PdThemeCatalog.Aurora.id)
+    assertEquals("cyber_neon", PdThemeCatalog.CyberNeon.id)
+    assertEquals("royal_purple", PdThemeCatalog.RoyalPurple.id)
+    assertEquals("emerald", PdThemeCatalog.Emerald.id)
+    assertEquals("sunset", PdThemeCatalog.Sunset.id)
+    assertEquals("ocean", PdThemeCatalog.Ocean.id)
+    assertEquals("rose_gold", PdThemeCatalog.RoseGold.id)
+    assertEquals("sakura", PdThemeCatalog.Sakura.id)
+    assertEquals("arctic_frost", PdThemeCatalog.ArcticFrost.id)
+    assertEquals("lava", PdThemeCatalog.Lava.id)
+    assertEquals("desert", PdThemeCatalog.Desert.id)
+    assertEquals("pearl_light", PdThemeCatalog.PearlLight.id)
 
     // Legacy IDs resolve cleanly without crashing
     assertEquals("deep_ocean", PdThemeCatalog.findById("dark_blue").id)
-    assertEquals("purple_galaxy", PdThemeCatalog.findById("galaxy").id)
-    assertEquals("pure_light", PdThemeCatalog.findById("diamond").id)
-    assertEquals("midnight_rose", PdThemeCatalog.findById("pink").id)
+    assertEquals("royal_purple", PdThemeCatalog.findById("galaxy").id)
+    assertEquals("pearl_light", PdThemeCatalog.findById("diamond").id)
+    assertEquals("sakura", PdThemeCatalog.findById("pink").id)
+    assertEquals("emerald", PdThemeCatalog.findById("night_green_forest").id)
+    assertEquals("emerald", PdThemeCatalog.findById("emerald_luxury").id)
+    assertEquals("rose_gold", PdThemeCatalog.findById("midnight_rose").id)
+    assertEquals("sunset", PdThemeCatalog.findById("sunset_orange").id)
+    assertEquals("arctic_frost", PdThemeCatalog.findById("arctic_blue").id)
+    assertEquals("pearl_light", PdThemeCatalog.findById("pure_light").id)
     assertEquals("christmas_midnight", PdThemeCatalog.findById("unknown_xyz").id)
   }
 

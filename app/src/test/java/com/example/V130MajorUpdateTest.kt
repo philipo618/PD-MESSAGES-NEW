@@ -103,8 +103,8 @@ class V130MajorUpdateTest {
 
   @Test
   fun versionMetadataIsBumpedToV130AndAppIdentityIsPreserved() {
-    assertEquals("1.3.2", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.3.3", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("com.aistudio.pdmessages.pdxsmq", BuildConfig.APPLICATION_ID)
     assertEquals("PD MESSAGES", context.getString(R.string.app_name))
     assertEquals("Inbox", context.getString(R.string.nav_chats))
@@ -399,6 +399,7 @@ class V130MajorUpdateTest {
           PdDatabase.MIGRATION_6_7,
           PdDatabase.MIGRATION_7_8,
           PdDatabase.MIGRATION_8_9,
+          PdDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()
@@ -883,7 +884,7 @@ class V130MajorUpdateTest {
     // Open overflow -> Notification Sound dialog
     composeRule.onNodeWithTag("conversation_more_btn").performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithText("Notification Sound").performClick()
+    composeRule.onNodeWithText("Notification & Chat Sounds").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("conv_sound_global_default").assertIsDisplayed()
 
@@ -950,7 +951,7 @@ class V130MajorUpdateTest {
     repo.updateDefaultAvatarStyle(ModernAvatarStyle.GALAXY)
     repo.updateCallBackground(CallBackgroundOption.SPACE_EARTH.id)
     val updated = repo.preferencesFlow.first()
-    assertEquals("purple_galaxy", updated.themeId)
+    assertEquals("royal_purple", updated.themeId)
     assertEquals(ModernAvatarStyle.GALAXY, updated.defaultAvatarStyle)
     assertEquals(CallBackgroundOption.SPACE_EARTH.id, updated.callBackgroundId)
   }

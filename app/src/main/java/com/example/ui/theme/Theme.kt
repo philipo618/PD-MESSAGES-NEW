@@ -45,6 +45,7 @@ val LocalPdTheme = staticCompositionLocalOf { PdThemeCatalog.ChristmasMidnight }
 val LocalPdFontWeight = staticCompositionLocalOf { FontWeightOption.REGULAR }
 val LocalPdDefaultAvatarStyle = staticCompositionLocalOf { ModernAvatarStyle.DEFAULT }
 val LocalPdPhoneTypography = staticCompositionLocalOf { PhoneTypographySpec() }
+val LocalPdThemeAnimationsEnabled = staticCompositionLocalOf { true }
 
 object PdSpacing {
   val xs = 4.dp
@@ -62,6 +63,9 @@ val PdShapes =
     large = RoundedCornerShape(22.dp),
   )
 
+private fun contrastOnColor(bg: Color): Color =
+  if (bg.luminance() > 0.55f) Color(0xFF0F172A) else Color.White
+
 @Composable
 fun PdMessagesTheme(
   pdTheme: PdThemeSpec = PdThemeCatalog.ChristmasMidnight,
@@ -70,15 +74,18 @@ fun PdMessagesTheme(
   fontSizeSp: Float = 15f,
   defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   phoneTypography: PhoneTypographySpec = PhoneTypographySpec(),
+  themeAnimationsEnabled: Boolean = true,
   content: @Composable () -> Unit,
 ) {
+  val onPrimaryColor = contrastOnColor(pdTheme.primary)
+  val onSecondaryColor = contrastOnColor(pdTheme.secondary)
   val colorScheme =
     if (pdTheme.isDark) {
       darkColorScheme(
         primary = pdTheme.primary,
-        onPrimary = Color.White,
+        onPrimary = onPrimaryColor,
         secondary = pdTheme.secondary,
-        onSecondary = Color.White,
+        onSecondary = onSecondaryColor,
         tertiary = pdTheme.accent,
         background = pdTheme.background,
         onBackground = pdTheme.textPrimary,
@@ -92,9 +99,9 @@ fun PdMessagesTheme(
     } else {
       lightColorScheme(
         primary = pdTheme.primary,
-        onPrimary = Color.White,
+        onPrimary = onPrimaryColor,
         secondary = pdTheme.secondary,
-        onSecondary = Color.White,
+        onSecondary = onSecondaryColor,
         tertiary = pdTheme.accent,
         background = pdTheme.background,
         onBackground = pdTheme.textPrimary,
@@ -124,6 +131,7 @@ fun PdMessagesTheme(
     LocalPdFontWeight provides fontWeightOption,
     LocalPdDefaultAvatarStyle provides defaultAvatarStyle,
     LocalPdPhoneTypography provides phoneTypography,
+    LocalPdThemeAnimationsEnabled provides themeAnimationsEnabled,
   ) {
     MaterialTheme(
       colorScheme = colorScheme,

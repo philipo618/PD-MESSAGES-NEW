@@ -30,6 +30,7 @@ object CallNotificationHelper {
 
   private const val TAG_PREFIX = "pd_call:"
   private val activeTags: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+  private val alertedRingingCallIds: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
   fun notificationTagFor(callId: String): String {
     val safeId = callId.trim().ifBlank { "primary" }
@@ -140,6 +141,13 @@ object CallNotificationHelper {
         .build()
 
     val isRinging = snapshot.state == ManagedCallState.RINGING
+    val shouldOnlyAlertOnce =
+      if (isRinging) {
+        !alertedRingingCallIds.add(safeCallId)
+      } else {
+        alertedRingingCallIds.remove(safeCallId)
+        true
+      }
     val subtitle = "${snapshot.carrierName.ifBlank { "Phone" }} • ${snapshot.state.footerLabel}"
 
     val builder =
@@ -151,7 +159,7 @@ object CallNotificationHelper {
         .setCategory(NotificationCompat.CATEGORY_CALL)
         .setOngoing(true)
         .setAutoCancel(false)
-        .setOnlyAlertOnce(!isRinging)
+        .setOnlyAlertOnce(shouldOnlyAlertOnce)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setContentIntent(contentPendingIntent)
 
@@ -178,11 +186,13 @@ object CallNotificationHelper {
   }
 
   fun cancelCallNotification(context: Context, callId: String) {
+    val safeCallId = callId.trim().ifBlank { "primary" }
     val nm = NotificationManagerCompat.from(context)
-    val tag = notificationTagFor(callId)
+    val tag = notificationTagFor(safeCallId)
     nm.cancel(tag, NOTIFICATION_ID_CALL)
     nm.cancel(NOTIFICATION_ID_CALL)
     activeTags.remove(tag)
+    alertedRingingCallIds.remove(safeCallId)
   }
 
   fun cancelCallNotification(context: Context) {
@@ -201,6 +211,7 @@ object CallNotificationHelper {
         activeTags.clear()
         copy
       }
+    alertedRingingCallIds.clear()
     snapshotTags.forEach { tag ->
       nmCompat.cancel(tag, NOTIFICATION_ID_CALL)
     }

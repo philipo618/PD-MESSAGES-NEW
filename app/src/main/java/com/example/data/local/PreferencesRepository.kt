@@ -31,6 +31,7 @@ private val Context.pdDataStore: DataStore<Preferences> by preferencesDataStore(
 data class UserPreferences(
   val themeId: String = PdThemeCatalog.ChristmasMidnight.id,
   val themeAppearanceMode: ThemeAppearanceMode = ThemeAppearanceMode.CUSTOM,
+  val themeAnimationsEnabled: Boolean = true,
   val defaultAvatarStyle: ModernAvatarStyle = ModernAvatarStyle.DEFAULT,
   val fontSizeSp: Float = 15f,
   val fontStyle: FontStyleOption = FontStyleOption.SYSTEM_DEFAULT,
@@ -51,6 +52,7 @@ data class UserPreferences(
   val deliverySoundAlert: Boolean = false,
   val showDeliveryTimestamp: Boolean = true,
   val notificationsEnabled: Boolean = true,
+  val notificationSoundEnabled: Boolean = true,
   val notificationShowPreview: Boolean = true,
   val notificationVibrate: Boolean = true,
   val sentMessageSoundEnabled: Boolean = true,
@@ -62,6 +64,9 @@ data class UserPreferences(
   val receivedToneId: String = ReceivedToneOption.DEFAULT.id,
   val receivedToneCustomUri: String = "",
   val receivedToneCustomLabel: String = "",
+  val inChatReceivedToneId: String = ReceivedToneOption.DEFAULT.id,
+  val inChatReceivedToneCustomUri: String = "",
+  val inChatReceivedToneCustomLabel: String = "",
   val recentReactionEmojis: String = "❤️,👍,😂,😮,😢,🙏",
   val recentPickerEmojis: String = "😂,😍,🥳,❤️,🎁,🎉,👍,🙏",
   val sendReactionsAsSms: Boolean = true,
@@ -109,6 +114,7 @@ class PreferencesRepository(private val context: Context) {
   private object Keys {
     val THEME_ID = stringPreferencesKey("theme_id")
     val THEME_APPEARANCE_MODE = stringPreferencesKey("theme_appearance_mode")
+    val THEME_ANIMATIONS_ENABLED = booleanPreferencesKey("theme_animations_enabled")
     val THEME_MIGRATION_V131_COMPLETED = booleanPreferencesKey("theme_migration_v131_completed")
     val DEFAULT_AVATAR_STYLE = stringPreferencesKey("default_avatar_style")
     val FONT_SIZE_SP = floatPreferencesKey("font_size_sp")
@@ -130,6 +136,7 @@ class PreferencesRepository(private val context: Context) {
     val DELIVERY_SOUND_ALERT = booleanPreferencesKey("delivery_sound_alert")
     val SHOW_DELIVERY_TIMESTAMP = booleanPreferencesKey("show_delivery_timestamp")
     val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    val NOTIFICATION_SOUND_ENABLED = booleanPreferencesKey("notification_sound_enabled")
     val NOTIFICATION_PREVIEW = booleanPreferencesKey("notification_preview")
     val NOTIFICATION_VIBRATE = booleanPreferencesKey("notification_vibrate")
     val SENT_MESSAGE_SOUND = booleanPreferencesKey("sent_message_sound")
@@ -141,6 +148,9 @@ class PreferencesRepository(private val context: Context) {
     val RECEIVED_TONE_ID = stringPreferencesKey("received_tone_id")
     val RECEIVED_TONE_CUSTOM_URI = stringPreferencesKey("received_tone_custom_uri")
     val RECEIVED_TONE_CUSTOM_LABEL = stringPreferencesKey("received_tone_custom_label")
+    val IN_CHAT_RECEIVED_TONE_ID = stringPreferencesKey("in_chat_received_tone_id")
+    val IN_CHAT_RECEIVED_TONE_CUSTOM_URI = stringPreferencesKey("in_chat_received_tone_custom_uri")
+    val IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL = stringPreferencesKey("in_chat_received_tone_custom_label")
     val RECENT_REACTION_EMOJIS = stringPreferencesKey("recent_reaction_emojis")
     val RECENT_PICKER_EMOJIS = stringPreferencesKey("recent_picker_emojis")
     val SEND_REACTIONS_AS_SMS = booleanPreferencesKey("send_reactions_as_sms")
@@ -195,6 +205,7 @@ class PreferencesRepository(private val context: Context) {
           UserPreferences(
             themeId = resolvedThemeId,
             themeAppearanceMode = ThemeAppearanceMode.fromId(p[Keys.THEME_APPEARANCE_MODE]),
+            themeAnimationsEnabled = p[Keys.THEME_ANIMATIONS_ENABLED] ?: true,
             defaultAvatarStyle = ModernAvatarStyle.fromId(p[Keys.DEFAULT_AVATAR_STYLE]),
             fontSizeSp = (p[Keys.FONT_SIZE_SP] ?: 15f).coerceIn(12f, 22f),
             fontStyle = FontStyleOption.fromId(p[Keys.FONT_STYLE] ?: FontStyleOption.SYSTEM_DEFAULT.id),
@@ -216,6 +227,7 @@ class PreferencesRepository(private val context: Context) {
             deliverySoundAlert = p[Keys.DELIVERY_SOUND_ALERT] ?: false,
             showDeliveryTimestamp = p[Keys.SHOW_DELIVERY_TIMESTAMP] ?: true,
             notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            notificationSoundEnabled = p[Keys.NOTIFICATION_SOUND_ENABLED] ?: true,
             notificationShowPreview = p[Keys.NOTIFICATION_PREVIEW] ?: true,
             notificationVibrate = p[Keys.NOTIFICATION_VIBRATE] ?: true,
             sentMessageSoundEnabled = p[Keys.SENT_MESSAGE_SOUND] ?: true,
@@ -236,6 +248,14 @@ class PreferencesRepository(private val context: Context) {
                 ?: ReceivedToneOption.DEFAULT.id,
             receivedToneCustomUri = p[Keys.RECEIVED_TONE_CUSTOM_URI] ?: "",
             receivedToneCustomLabel = p[Keys.RECEIVED_TONE_CUSTOM_LABEL] ?: "",
+            inChatReceivedToneId =
+              p[Keys.IN_CHAT_RECEIVED_TONE_ID]?.let { raw ->
+                if (ReceivedToneOption.isCustomStorage(raw)) ReceivedToneOption.CUSTOM_STORAGE_ID
+                else ReceivedToneOption.fromId(raw).id
+              }
+                ?: ReceivedToneOption.DEFAULT.id,
+            inChatReceivedToneCustomUri = p[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] ?: "",
+            inChatReceivedToneCustomLabel = p[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] ?: "",
             recentReactionEmojis = p[Keys.RECENT_REACTION_EMOJIS] ?: "❤️,👍,😂,😮,😢,🙏",
             recentPickerEmojis = p[Keys.RECENT_PICKER_EMOJIS] ?: "😂,😍,🥳,❤️,🎁,🎉,👍,🙏",
             sendReactionsAsSms = p[Keys.SEND_REACTIONS_AS_SMS] ?: true,
@@ -293,6 +313,12 @@ class PreferencesRepository(private val context: Context) {
     context.pdDataStore.edit {
       it[Keys.THEME_APPEARANCE_MODE] = mode.id
       it[Keys.THEME_MIGRATION_V131_COMPLETED] = true
+    }
+  }
+
+  suspend fun updateThemeAnimationsEnabled(enabled: Boolean) {
+    context.pdDataStore.edit {
+      it[Keys.THEME_ANIMATIONS_ENABLED] = enabled
     }
   }
 
@@ -430,6 +456,10 @@ class PreferencesRepository(private val context: Context) {
     context.pdDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
   }
 
+  suspend fun updateNotificationSoundEnabled(enabled: Boolean) {
+    context.pdDataStore.edit { it[Keys.NOTIFICATION_SOUND_ENABLED] = enabled }
+  }
+
   suspend fun updateNotificationPreview(enabled: Boolean) {
     context.pdDataStore.edit { it[Keys.NOTIFICATION_PREVIEW] = enabled }
   }
@@ -512,6 +542,47 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.RECEIVED_TONE_ID] = ReceivedToneOption.DEFAULT.id
       it[Keys.RECEIVED_TONE_CUSTOM_URI] = ""
       it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = ""
+    }
+  }
+
+  suspend fun updateInChatReceivedTone(
+    toneId: String,
+    customUri: String? = null,
+    customLabel: String? = null,
+  ) {
+    val isCustom = ReceivedToneOption.isCustomStorage(toneId)
+    val safeId =
+      if (isCustom) ReceivedToneOption.CUSTOM_STORAGE_ID
+      else ReceivedToneOption.fromId(toneId).id
+    context.pdDataStore.edit {
+      it[Keys.IN_CHAT_RECEIVED_TONE_ID] = safeId
+      if (isCustom) {
+        if (customUri != null) {
+          it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] = customUri
+        }
+        if (customLabel != null) {
+          it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] = customLabel
+        }
+      } else {
+        it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] = ""
+        it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] = ""
+      }
+    }
+  }
+
+  suspend fun updateCustomInChatIncomingSound(uri: String, label: String) {
+    context.pdDataStore.edit {
+      it[Keys.IN_CHAT_RECEIVED_TONE_ID] = ReceivedToneOption.CUSTOM_STORAGE_ID
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] = uri
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] = label.trim().ifBlank { "Custom Audio" }
+    }
+  }
+
+  suspend fun restoreDefaultInChatReceivedTone() {
+    context.pdDataStore.edit {
+      it[Keys.IN_CHAT_RECEIVED_TONE_ID] = ReceivedToneOption.DEFAULT.id
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] = ""
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] = ""
     }
   }
 
@@ -706,6 +777,7 @@ class PreferencesRepository(private val context: Context) {
       it[Keys.DELIVERY_SOUND_ALERT] = restored.deliverySoundAlert
       it[Keys.SHOW_DELIVERY_TIMESTAMP] = restored.showDeliveryTimestamp
       it[Keys.NOTIFICATIONS_ENABLED] = restored.notificationsEnabled
+      it[Keys.NOTIFICATION_SOUND_ENABLED] = restored.notificationSoundEnabled
       it[Keys.NOTIFICATION_PREVIEW] = restored.notificationShowPreview
       it[Keys.NOTIFICATION_VIBRATE] = restored.notificationVibrate
       it[Keys.SENT_MESSAGE_SOUND] = restored.sentMessageSoundEnabled
@@ -722,6 +794,14 @@ class PreferencesRepository(private val context: Context) {
         }
       it[Keys.RECEIVED_TONE_CUSTOM_URI] = restored.receivedToneCustomUri
       it[Keys.RECEIVED_TONE_CUSTOM_LABEL] = restored.receivedToneCustomLabel
+      it[Keys.IN_CHAT_RECEIVED_TONE_ID] =
+        if (ReceivedToneOption.isCustomStorage(restored.inChatReceivedToneId)) {
+          ReceivedToneOption.CUSTOM_STORAGE_ID
+        } else {
+          ReceivedToneOption.fromId(restored.inChatReceivedToneId).id
+        }
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_URI] = restored.inChatReceivedToneCustomUri
+      it[Keys.IN_CHAT_RECEIVED_TONE_CUSTOM_LABEL] = restored.inChatReceivedToneCustomLabel
       it[Keys.RECENT_REACTION_EMOJIS] = restored.recentReactionEmojis
       it[Keys.SEND_REACTIONS_AS_SMS] = restored.sendReactionsAsSms
       it[Keys.EDGE_LIGHTING_ENABLED] = restored.edgeLightingEnabled

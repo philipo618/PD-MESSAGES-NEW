@@ -37,6 +37,7 @@ class MmsWapPushReceiver : BroadcastReceiver() {
           // Notify only when enabled; carrier MMSC download/parsing of binary WAP MMS PDUs
           // is handled by Android's MmsService when autoRetrieveMms / system MMS is active.
           if (prefs.notificationsEnabled) {
+            val deliverySound = NotificationHelper.resolveNotificationSoundForDelivery(prefs, null)
             NotificationHelper.postIncomingSmsNotification(
               context = appContext,
               address = "mms_incoming",
@@ -47,7 +48,9 @@ class MmsWapPushReceiver : BroadcastReceiver() {
               threadId = -1L,
               showPreview = prefs.notificationShowPreview,
               vibrate = prefs.notificationVibrate,
-              soundEnabled = prefs.notificationsEnabled,
+              soundEnabled = deliverySound.soundEnabled,
+              toneId = deliverySound.toneId,
+              customToneUri = deliverySound.customUri,
             )
           }
           // Touch DB safely to ensure instance stays initialized if needed

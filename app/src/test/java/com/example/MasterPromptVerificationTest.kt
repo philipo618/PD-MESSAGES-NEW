@@ -68,7 +68,7 @@ class MasterPromptVerificationTest {
     assertFalse(forcedLight.isDark)
     assertTrue(forcedDark.isDark)
 
-    assertEquals(12, PdThemeCatalog.allThemes.size)
+    assertEquals(16, PdThemeCatalog.allThemes.size)
     PdThemeCatalog.allThemes.forEach { spec ->
       val resolved = PdThemeCatalog.resolveEffectiveTheme(ThemeAppearanceMode.CUSTOM, spec.id, systemIsDark = false)
       assertEquals(spec.id, resolved.id)

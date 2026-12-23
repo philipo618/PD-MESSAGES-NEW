@@ -59,11 +59,17 @@ class CallActivity : ComponentActivity() {
         proximityManager?.updateForCallState(callState.shouldUseProximitySensor)
       }
 
+      val isRinging = callState.primaryCall?.state == ManagedCallState.RINGING
+      LaunchedEffect(isRinging) {
+        updateKeepScreenOn(isRinging)
+      }
+
       LaunchedEffect(callState.hasCalls) {
         if (!callState.hasCalls) {
+          updateKeepScreenOn(false)
           delay(650L)
           if (!CallController.uiState.value.hasCalls) {
-            finish()
+            finishAndRemoveTask()
           }
         }
       }
@@ -106,13 +112,19 @@ class CallActivity : ComponentActivity() {
             )
           },
           onClearStatusMessage = { CallController.clearStatusMessage() },
-          onDismissCallScreen = { finish() },
+          onDismissCallScreen = { finishAndRemoveTask() },
         )
       }
     }
   }
 
-  private fun configureLockScreenWindow() {
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    configureLockScreenWindow()
+  }
+
+  internal fun configureLockScreenWindow() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       setShowWhenLocked(true)
       setTurnScreenOn(true)
@@ -120,13 +132,21 @@ class CallActivity : ComponentActivity() {
       @Suppress("DEPRECATION")
       window.addFlags(
         WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-          WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+          WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
       )
     }
   }
 
+  private fun updateKeepScreenOn(keepOn: Boolean) {
+    if (keepOn) {
+      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
   override fun onDestroy() {
+    updateKeepScreenOn(false)
     proximityManager?.releaseProximity()
     proximityManager = null
     super.onDestroy()

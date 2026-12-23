@@ -82,6 +82,33 @@ interface ThreadPreferenceDao {
       )
     }
   }
+
+  @Transaction
+  suspend fun setCustomInChatSound(
+    addressKey: String,
+    threadId: Long,
+    soundUri: String?,
+    soundLabel: String?,
+  ) {
+    val existing = getByKey(addressKey)
+    if (existing != null) {
+      upsert(
+        existing.copy(
+          customInChatSoundUri = soundUri?.takeIf { it.isNotBlank() },
+          customInChatSoundLabel = soundLabel?.takeIf { it.isNotBlank() },
+        )
+      )
+    } else if (!soundUri.isNullOrBlank()) {
+      upsert(
+        ThreadPreferenceEntity(
+          addressKey = addressKey,
+          threadId = threadId,
+          customInChatSoundUri = soundUri,
+          customInChatSoundLabel = soundLabel?.takeIf { it.isNotBlank() },
+        )
+      )
+    }
+  }
 }
 
 @Dao

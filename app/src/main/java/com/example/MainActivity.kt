@@ -265,10 +265,10 @@ private fun PdMessagesRoot(
           event.isActiveChat &&
             ActiveChatTracker.isConversationVisibleToUser(context, event.senderAddress)
         if (visibleInActiveChat && p.inChatIncomingSoundEnabled) {
-          val resolvedToneId = event.effectiveToneId.ifBlank { p.receivedToneId }
+          val resolvedToneId = event.effectiveToneId.ifBlank { p.inChatReceivedToneId }
           val resolvedCustomUri =
             if (event.effectiveToneId.isNotBlank()) event.effectiveCustomUri
-            else p.receivedToneCustomUri
+            else p.inChatReceivedToneCustomUri
           MessageTonePlayer.playReceivedIfEnabled(
             context = context,
             enabled = true,
@@ -524,6 +524,7 @@ private fun PdMessagesRoot(
     fontSizeSp = preferences.fontSizeSp,
     defaultAvatarStyle = preferences.defaultAvatarStyle,
     phoneTypography = phoneTypography,
+    themeAnimationsEnabled = preferences.themeAnimationsEnabled,
   ) {
     Scaffold(
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -1133,6 +1134,8 @@ private fun PdMessagesRoot(
               resolvedWallpaper = resolvedWallpaper,
               customNotificationSoundUri = threadPref?.customNotificationSoundUri,
               customNotificationSoundLabel = threadPref?.customNotificationSoundLabel,
+              customInChatSoundUri = threadPref?.customInChatSoundUri,
+              customInChatSoundLabel = threadPref?.customInChatSoundLabel,
               activeSims = activeSims,
               simEnvironmentState = simEnvironmentState,
               selectedSubId = selectedSimOverride ?: preferences.defaultSubscriptionId,
@@ -1184,6 +1187,9 @@ private fun PdMessagesRoot(
               onUpdateNotificationSound = { soundUri, soundLabel ->
                 vm.updateConversationNotificationSound(args.address, args.threadId, soundUri, soundLabel)
               },
+              onUpdateInChatSound = { soundUri, soundLabel ->
+                vm.updateConversationInChatSound(args.address, args.threadId, soundUri, soundLabel)
+              },
               onRefreshContacts = { vm.refreshEnvironmentState() },
               onReactToMessage = { msg, emoji ->
                 vm.toggleOrSetMessageReaction(args.address, msg, emoji)
@@ -1197,10 +1203,12 @@ private fun PdMessagesRoot(
             ThemesScreen(
               activeThemeId = preferences.themeId,
               activeAppearanceMode = preferences.themeAppearanceMode,
+              themeAnimationsEnabled = preferences.themeAnimationsEnabled,
               showBackButton = true,
               onBack = { safePopBackStack() },
               onSelectTheme = vm::selectTheme,
               onSelectAppearanceMode = vm::selectThemeAppearanceMode,
+              onToggleThemeAnimations = vm::updateThemeAnimationsEnabled,
               onOpenCustomization = { navController.navigate(PdRoute.Customization) },
               onApplyCompleted = { safePopBackStack() },
             )
@@ -1267,6 +1275,7 @@ private fun PdMessagesRoot(
                 }
               },
               onToggleNotifications = vm::updateNotificationsEnabled,
+              onToggleNotificationSound = vm::updateNotificationSoundEnabled,
               onTogglePreview = vm::updateNotificationPreview,
               onToggleVibrate = vm::updateNotificationVibrate,
               onToggleSentSound = vm::updateSentMessageSound,
@@ -1276,6 +1285,9 @@ private fun PdMessagesRoot(
               onSelectReceivedTone = vm::updateReceivedTone,
               onRestoreDefaultSentTone = vm::restoreDefaultSentTone,
               onRestoreDefaultReceivedTone = vm::restoreDefaultReceivedTone,
+              onSelectInChatReceivedTone = vm::updateInChatReceivedTone,
+              onSelectCustomInChatIncomingSound = vm::updateCustomInChatIncomingSound,
+              onRestoreDefaultInChatReceivedTone = vm::restoreDefaultInChatReceivedTone,
               onToggleEdgeLighting = vm::updateEdgeLightingEnabled,
               onSelectEdgeLightingStyle = vm::updateEdgeLightingStyle,
               onSelectEdgeLightingPattern = vm::updateEdgeLightingPattern,

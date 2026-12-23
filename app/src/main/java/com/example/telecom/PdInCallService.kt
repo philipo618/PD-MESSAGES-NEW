@@ -70,12 +70,15 @@ class PdInCallService : InCallService() {
       val primary = CallController.uiState.value.primaryCall
       if (callInterfaceEnabled && primary != null && !primary.state.isTerminal && lastLaunchedCallId != primary.callId) {
         lastLaunchedCallId = primary.callId
+        val safeCallId = primary.callId.trim().ifBlank { "primary" }
         val launchIntent =
           Intent(this@PdInCallService, CallActivity::class.java).apply {
             flags =
               Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            data = android.net.Uri.parse("pdcall://${android.net.Uri.encode(safeCallId)}/ui")
+            putExtra(CallNotificationHelper.EXTRA_CALL_ID, safeCallId)
           }
         // On Android 14+, CallStyle notification carries fullScreenIntent for incoming calls when permitted.
         if (primary.state != ManagedCallState.RINGING || CallNotificationHelper.canUseFullScreenIntentCompat(this@PdInCallService)) {

@@ -622,6 +622,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateThemeAppearanceMode(mode) }
   }
 
+  fun updateThemeAnimationsEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateThemeAnimationsEnabled(enabled) }
+  }
+
   fun recordRecentPickerEmoji(emoji: String) {
     viewModelScope.launch { prefsRepo.recordRecentPickerEmoji(emoji) }
   }
@@ -1447,6 +1451,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { prefsRepo.updateNotificationsEnabled(enabled) }
   }
 
+  fun updateNotificationSoundEnabled(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.updateNotificationSoundEnabled(enabled) }
+  }
+
   fun updateNotificationPreview(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.updateNotificationPreview(enabled) }
   }
@@ -1517,9 +1525,51 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
       _uiNotice.value =
         if (soundUri.isNullOrBlank()) {
-          "Notification sound reset to Global Default."
+          "Outside-app notification sound reset to Global Default."
         } else {
-          "Conversation sound set to ${soundLabel ?: "Custom sound"}."
+          "Outside-app sound set to ${soundLabel ?: "Custom sound"}."
+        }
+    }
+  }
+
+  fun updateInChatReceivedTone(toneId: String, customUri: String? = null) {
+    viewModelScope.launch { prefsRepo.updateInChatReceivedTone(toneId, customUri) }
+  }
+
+  fun updateCustomInChatIncomingSound(uri: String, label: String) {
+    viewModelScope.launch {
+      prefsRepo.updateCustomInChatIncomingSound(uri, label)
+      _uiNotice.value = "In-chat incoming sound set to $label."
+    }
+  }
+
+  fun restoreDefaultInChatReceivedTone() {
+    viewModelScope.launch {
+      prefsRepo.restoreDefaultInChatReceivedTone()
+      _uiNotice.value = "Restored default in-chat incoming sound."
+    }
+  }
+
+  fun updateConversationInChatSound(
+    address: String,
+    threadId: Long,
+    soundUri: String?,
+    soundLabel: String?,
+  ) {
+    viewModelScope.launch {
+      val key = Categorizer.matchKey(address).ifBlank { address.trim() }
+      db.threadPreferenceDao()
+        .setCustomInChatSound(
+          addressKey = key,
+          threadId = threadId,
+          soundUri = soundUri,
+          soundLabel = soundLabel,
+        )
+      _uiNotice.value =
+        if (soundUri.isNullOrBlank()) {
+          "In-chat sound reset to Global Default."
+        } else {
+          "In-chat sound set to ${soundLabel ?: "Custom sound"}."
         }
     }
   }

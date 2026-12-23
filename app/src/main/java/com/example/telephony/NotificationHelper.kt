@@ -31,6 +31,14 @@ data class EffectiveIncomingSound(
   val isConversationOverride: Boolean,
 )
 
+data class EffectiveNotificationSound(
+  val soundEnabled: Boolean,
+  val toneId: String,
+  val customUri: String,
+  val displayLabel: String,
+  val isConversationOverride: Boolean,
+)
+
 object NotificationHelper {
 
   const val CHANNEL_INCOMING_SMS = "pd_incoming_sms_v2"
@@ -40,6 +48,7 @@ object NotificationHelper {
   const val CHANNEL_DELIVERY = "pd_delivery_reports"
   const val CHANNEL_APP_UPDATES = "pd_app_updates"
   const val CHANNEL_OFFICIAL_ANNOUNCEMENTS = "pd_official_announcements_v1"
+  const val CHANNEL_OFFICIAL_ANNOUNCEMENTS_SILENT = "pd_official_announcements_silent_v1"
 
   const val EXTRA_ADDRESS = "extra_address"
   const val EXTRA_THREAD_ID = "extra_thread_id"
@@ -109,6 +118,90 @@ object NotificationHelper {
       customUri = "",
       displayLabel = globalOption.label,
       isConversationOverride = false,
+    )
+  }
+
+  /**
+   * Resolves the effective IN-CHAT incoming sound (played strictly while actively viewing
+   * the conversation inside PD MESSAGES). Completely separated from outside-app notification sound:
+   * 1. Per-conversation custom in-chat override (`customInChatSoundUri`).
+   * 2. Global in-chat custom storage audio (`inChatReceivedToneCustomUri`).
+   * 3. Global in-chat built-in soft tone (`inChatReceivedToneId`, default SOFT_INCOMING_CHIME).
+   */
+  fun resolveEffectiveInChatSound(
+    preferences: UserPreferences,
+    threadPref: ThreadPreferenceEntity?,
+  ): EffectiveIncomingSound {
+    val threadSoundUri = threadPref?.customInChatSoundUri?.trim().orEmpty()
+    if (threadSoundUri.isNotBlank()) {
+      if (threadSoundUri.startsWith("builtin:")) {
+        val option = ReceivedToneOption.fromId(threadSoundUri.removePrefix("builtin:"))
+        val label =
+          threadPref?.customInChatSoundLabel?.takeIf { it.isNotBlank() } ?: option.label
+        return EffectiveIncomingSound(
+          toneId = option.id,
+          customUri = "",
+          displayLabel = label,
+          isConversationOverride = true,
+        )
+      }
+      val label =
+        threadPref?.customInChatSoundLabel?.takeIf { it.isNotBlank() } ?: "Custom Audio"
+      return EffectiveIncomingSound(
+        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+        customUri = threadSoundUri,
+        displayLabel = label,
+        isConversationOverride = true,
+      )
+    }
+
+    if (ReceivedToneOption.isCustomStorage(preferences.inChatReceivedToneId) &&
+      preferences.inChatReceivedToneCustomUri.isNotBlank()
+    ) {
+      return EffectiveIncomingSound(
+        toneId = ReceivedToneOption.CUSTOM_STORAGE_ID,
+        customUri = preferences.inChatReceivedToneCustomUri,
+        displayLabel = preferences.inChatReceivedToneCustomLabel.ifBlank { "Custom Audio" },
+        isConversationOverride = false,
+      )
+    }
+
+    val globalOption = ReceivedToneOption.fromId(preferences.inChatReceivedToneId)
+    return EffectiveIncomingSound(
+      toneId = globalOption.id,
+      customUri = "",
+      displayLabel = globalOption.label,
+      isConversationOverride = false,
+    )
+  }
+
+  /**
+   * Resolves the effective OS notification sound strictly following priority:
+   * 1. Global notification sound disabled -> SILENT (preserves per-conversation override untouched).
+   * 2. Per-conversation custom sound override.
+   * 3. Global default custom sound.
+   * 4. Global built-in / default sound.
+   */
+  fun resolveNotificationSoundForDelivery(
+    preferences: UserPreferences,
+    threadPref: ThreadPreferenceEntity?,
+  ): EffectiveNotificationSound {
+    val resolved = resolveEffectiveIncomingSound(preferences, threadPref)
+    if (!preferences.notificationSoundEnabled) {
+      return EffectiveNotificationSound(
+        soundEnabled = false,
+        toneId = resolved.toneId,
+        customUri = resolved.customUri,
+        displayLabel = resolved.displayLabel,
+        isConversationOverride = resolved.isConversationOverride,
+      )
+    }
+    return EffectiveNotificationSound(
+      soundEnabled = true,
+      toneId = resolved.toneId,
+      customUri = resolved.customUri,
+      displayLabel = resolved.displayLabel,
+      isConversationOverride = resolved.isConversationOverride,
     )
   }
 
@@ -294,8 +387,30 @@ object NotificationHelper {
             setShowBadge(true)
           }
 
+      val officialSilentChannel =
+        NotificationChannel(
+            CHANNEL_OFFICIAL_ANNOUNCEMENTS_SILENT,
+            "${context.getString(R.string.notification_channel_official_name)} (Silent)",
+            NotificationManager.IMPORTANCE_DEFAULT,
+          )
+          .apply {
+            description = context.getString(R.string.notification_channel_official_desc)
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(true)
+          }
+
       manager.createNotificationChannels(
-        listOf(smsDefault, smsNoVib, smsSilent, smsMuted, deliveryChannel, updateChannel, officialChannel)
+        listOf(
+          smsDefault,
+          smsNoVib,
+          smsSilent,
+          smsMuted,
+          deliveryChannel,
+          updateChannel,
+          officialChannel,
+          officialSilentChannel,
+        )
       )
     }
   }
@@ -490,6 +605,9 @@ object NotificationHelper {
     }
     if (onlyAlertOnce || !soundEnabled) {
       builder.setSound(null)
+      if (!vibrate) {
+        builder.setSilent(true)
+      }
     } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       val legacyUri = resolveSoundUriForChannel(context, toneId, customToneUri)
       if (legacyUri != null) {
@@ -704,6 +822,8 @@ object NotificationHelper {
     title: String,
     body: String,
     announcementId: String,
+    soundEnabled: Boolean = true,
+    vibrate: Boolean = true,
   ) {
     ensureChannels(context)
     if (!hasNotificationPermission(context)) return
@@ -723,8 +843,9 @@ object NotificationHelper {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
+    val channelId = if (soundEnabled) CHANNEL_OFFICIAL_ANNOUNCEMENTS else CHANNEL_OFFICIAL_ANNOUNCEMENTS_SILENT
     val builder =
-      NotificationCompat.Builder(context, CHANNEL_OFFICIAL_ANNOUNCEMENTS)
+      NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.ic_notification_pd)
         .setColor(android.graphics.Color.parseColor("#2563EB"))
         .setContentTitle("PD MESSAGES OFFICIAL: $title")
@@ -734,6 +855,13 @@ object NotificationHelper {
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         .setAutoCancel(true)
         .setContentIntent(openPendingIntent)
+
+    if (!soundEnabled) {
+      builder.setSound(null)
+      if (!vibrate) {
+        builder.setSilent(true)
+      }
+    }
 
     try {
       NotificationManagerCompat.from(context).notify(OFFICIAL_ANNOUNCEMENT_NOTIFICATION_ID, builder.build())

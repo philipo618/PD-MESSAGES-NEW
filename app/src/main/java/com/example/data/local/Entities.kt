@@ -12,6 +12,8 @@ data class ThreadPreferenceEntity(
   val isArchived: Boolean = false,
   val customNotificationSoundUri: String? = null,
   val customNotificationSoundLabel: String? = null,
+  val customInChatSoundUri: String? = null,
+  val customInChatSoundLabel: String? = null,
   val wallpaperId: String? = null,
   val customWallpaperPath: String? = null,
   val wallpaperDimAlpha: Float? = null,

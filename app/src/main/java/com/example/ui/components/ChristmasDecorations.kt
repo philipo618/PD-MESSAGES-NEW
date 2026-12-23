@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -51,7 +53,8 @@ private val XmasPineDark = Color(0xFF0A331C)
 @Composable
 fun rememberReducedMotion(): Boolean {
   val context = LocalContext.current
-  return remember(context) {
+  val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+  fun readScale(): Boolean =
     runCatching {
       Settings.Global.getFloat(
         context.contentResolver,
@@ -59,7 +62,18 @@ fun rememberReducedMotion(): Boolean {
         1f,
       ) == 0f
     }.getOrDefault(false)
+
+  var reduced by remember(context) { mutableStateOf(readScale()) }
+  androidx.compose.runtime.DisposableEffect(context, lifecycleOwner) {
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+      if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        reduced = readScale()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
+  return reduced
 }
 
 /**

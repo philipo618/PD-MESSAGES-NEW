@@ -664,6 +664,7 @@ class GroupAndBulkFeatureTest {
           PdDatabase.MIGRATION_6_7,
           PdDatabase.MIGRATION_7_8,
           PdDatabase.MIGRATION_8_9,
+          PdDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()
